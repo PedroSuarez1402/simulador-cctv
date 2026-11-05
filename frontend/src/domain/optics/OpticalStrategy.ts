@@ -1,0 +1,358 @@
+/**
+ * Behavioral Pattern: Strategy (refactoring.guru/design-patterns/strategy)
+ * Client-side 60fps optical FOV, IEC 62676-4 DORI, and 2D angular raycast occlusion engine,
+ * mathematically identical to backend-python's Iec62676DoriStrategy + AngularRaycastVisibilityStrategy.
+ */
+import {
+  CameraAnalysisResult,
+  DoriBand,
+  PlacedCamera,
+  PlacedSceneObject,
+  PlacedWall,
+} from "../types";
+
+export interface ParsedLensInfo {
+  kind: "fixed" | "varifocal" | "multifocal";
+  minMm: number;
+  maxMm: number;
+  optionsMm: number[];
+}
+
+export function parseLensSpec(rawSpec: string): ParsedLensInfo {
+  const cleaned = String(rawSpec || "2.8").replace(/mm/gi, "").trim();
+  if (cleaned.includes("-")) {
+    const parts = cleaned
+      .split("-")
+      .map((v) => parseFloat(v.trim()))
+      .filter((n) => Number.isFinite(n) && n > 0.4);
+    if (parts.length >= 2) {
+      const lo = Math.min(parts[0], parts[1]);
+      const hi = Math.max(parts[0], parts[1]);
+      return { kind: "varifocal", minMm: lo, maxMm: hi, optionsMm: [lo, hi] };
+    }
+  }
+  const nums = cleaned
+    .split(/[\s,/]+/)
+    .map((v) => parseFloat(v.trim()))
+    .filter((n) => Number.isFinite(n) && n > 0.4);
+  if (nums.length > 1) {
+    return {
+      kind: "multifocal",
+      minMm: Math.min(...nums),
+      maxMm: Math.max(...nums),
+      optionsMm: nums,
+    };
+  }
+  const f = nums[0] || 2.8;
+  return { kind: "fixed", minMm: f, maxMm: f, optionsMm: [f] };
+}
+
+export function getHorizontalPixelsFromMp(mp: number): { hPx: number; vPx: number } {
+  const table: Array<[number, number, number]> = [
+    [1, 1280, 720],
+    [2, 1920, 1080],
+    [4, 2560, 1440],
+    [5, 2592, 1944],
+    [6, 3072, 2048],
+    [8, 3840, 2160],
+    [12, 4000, 3000],
+    [16, 5320, 3000],
+    [32, 7680, 4320],
+  ];
+  for (const [m, w, h] of table) {
+    if (Math.abs(mp - m) < 0.25) return { hPx: w, vPx: h };
+  }
+  const w = Math.round(Math.sqrt(Math.max(0.3, mp) * 1_000_000 * (16 / 9)));
+  return { hPx: w, vPx: Math.round(w * (9 / 16)) };
+}
+
+interface Seg2D {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  h: number;
+}
+
+function raySegmentHit(
+  ox: number,
+  oy: number,
+  dx: number,
+  dy: number,
+  s: Seg2D
+): number | null {
+  const sx = s.x2 - s.x1;
+  const sy = s.y2 - s.y1;
+  const denom = dx * sy - dy * sx;
+  if (Math.abs(denom) < 1e-9) return null;
+  const qpx = s.x1 - ox;
+  const qpy = s.y1 - oy;
+  const t = (qpx * sy - qpy * sx) / denom;
+  const u = (qpx * dy - qpy * dx) / denom;
+  if (t >= 0.02 && u >= -1e-6 && u <= 1.000001) return t;
+  return null;
+}
+
+function obstacleToSegments(o: PlacedSceneObject): Seg2D[] {
+  const hw = o.widthM / 2;
+  const hd = o.depthM / 2;
+  const rad = (o.rotationDeg * Math.PI) / 180;
+  const ca = Math.cos(rad);
+  const sa = Math.sin(rad);
+  const local: Array<[number, number]> = [
+    [-hw, -hd],
+    [hw, -hd],
+    [hw, hd],
+    [-hw, hd],
+  ];
+  const world = local.map(([lx, ly]) => [
+    o.xMeters + lx * ca - ly * sa,
+    o.yMeters + lx * sa + ly * ca,
+  ]);
+  const out: Seg2D[] = [];
+  for (let i = 0; i < 4; i++) {
+    const [x1, y1] = world[i];
+    const [x2, y2] = world[(i + 1) % 4];
+    out.push({ x1, y1, x2, y2, h: o.heightM });
+  }
+  return out;
+}
+
+function polygonArea(pts: Array<[number, number]>): number {
+  if (pts.length < 3) return 0;
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    a += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(a) * 0.5;
+}
+
+export interface OpticalStrategy {
+  analyzeCamera(
+    cam: PlacedCamera,
+    walls: PlacedWall[],
+    objects: PlacedSceneObject[]
+  ): CameraAnalysisResult;
+}
+
+export class Iec62676OpticalStrategy implements OpticalStrategy {
+  private static readonly DORI_LEVELS: Array<{
+    level: DoriBand["level"];
+    labelEs: string;
+    ppm: number;
+    color: string;
+  }> = [
+    { level: "identification", labelEs: "Identificación", ppm: 250, color: "#ef4444" },
+    { level: "recognition", labelEs: "Reconocimiento", ppm: 125, color: "#f59e0b" },
+    { level: "observation", labelEs: "Observación", ppm: 62, color: "#10b981" },
+    { level: "detection", labelEs: "Detección", ppm: 25, color: "#3b82f6" },
+  ];
+
+  public analyzeCamera(
+    cam: PlacedCamera,
+    walls: PlacedWall[],
+    objects: PlacedSceneObject[]
+  ): CameraAnalysisResult {
+    const focal = Math.max(0.5, cam.focalLengthMm);
+    const sw = Math.max(1.0, cam.sensorWidthMm);
+    const sh = Math.max(0.75, cam.sensorHeightMm);
+
+    const hfovRad = 2 * Math.atan(sw / (2 * focal));
+    const vfovRad = 2 * Math.atan(sh / (2 * focal));
+    const hfovDeg = (hfovRad * 180) / Math.PI;
+    const vfovDeg = (vfovRad * 180) / Math.PI;
+
+    const tiltRad = (Math.max(0, Math.min(89.5, cam.tiltDeg)) * Math.PI) / 180;
+    const tanH2 = Math.tan(hfovRad / 2);
+
+    const alphaLow = tiltRad + vfovRad / 2;
+    let deadZoneM = 0;
+    if (alphaLow < (89.5 * Math.PI) / 180) {
+      deadZoneM = alphaLow <= 1e-3 ? cam.maxReachM : Math.max(0, cam.mountHeightM / Math.tan(alphaLow));
+    }
+    deadZoneM = Number(Math.min(deadZoneM, cam.maxReachM).toFixed(2));
+
+    const zDz = deadZoneM * Math.cos(tiltRad) + cam.mountHeightM * Math.sin(tiltRad);
+    const deadZoneWidthM = Number((2 * zDz * tanH2).toFixed(2));
+
+    const effectiveReachM = cam.maxReachM;
+    const zReach =
+      effectiveReachM * Math.cos(tiltRad) +
+      Math.max(0, cam.mountHeightM - 1.6) * Math.sin(tiltRad);
+    const fovWidthAtReachM = Number((2 * zReach * tanH2).toFixed(2));
+
+    const { hPx } = getHorizontalPixelsFromMp(cam.megapixels);
+    const cosT = Math.max(0.1, Math.cos(tiltRad));
+    const dySin = Math.max(0, cam.mountHeightM - 0.8) * Math.sin(tiltRad);
+
+    const doriBands: DoriBand[] = [];
+    let prevEnd = deadZoneM;
+    for (const spec of Iec62676OpticalStrategy.DORI_LEVELS) {
+      const maxSceneW = hPx / spec.ppm;
+      const zMax = maxSceneW / Math.max(1e-5, 2 * tanH2);
+      const rawX = (zMax - dySin) / cosT;
+      const clampedEnd = Number(Math.max(deadZoneM, Math.min(effectiveReachM, rawX)).toFixed(2));
+      const startM = Number(Math.min(prevEnd, clampedEnd).toFixed(2));
+      const zEnd = clampedEnd * Math.cos(tiltRad) + dySin;
+      const widthAtEndM = Number((2 * zEnd * tanH2).toFixed(2));
+      doriBands.push({
+        level: spec.level,
+        labelEs: spec.labelEs,
+        ppmThreshold: spec.ppm,
+        startM,
+        endM: clampedEnd,
+        widthAtEndM,
+        colorHex: spec.color,
+      });
+      prevEnd = Math.max(prevEnd, clampedEnd);
+    }
+
+    // 2D Angular Raycast Visibility & Blind-Spot Occlusion
+    const panRad = (cam.panDeg * Math.PI) / 180;
+    const halfFov = Math.min((179 * Math.PI) / 180, hfovRad) / 2;
+    const startAng = panRad - halfFov;
+    const endAng = panRad + halfFov;
+
+    const segs: Seg2D[] = [];
+    for (const w of walls) {
+      if (w.wallType !== "vidrio" && w.heightM > 0.3) {
+        segs.push({
+          x1: w.x1Meters,
+          y1: w.y1Meters,
+          x2: w.x2Meters,
+          y2: w.y2Meters,
+          h: w.heightM,
+        });
+      }
+    }
+    for (const o of objects) {
+      if (o.blocksVision && o.heightM >= 0.8) {
+        segs.push(...obstacleToSegments(o));
+      }
+    }
+
+    const baseSamples = 84;
+    const angles: number[] = [];
+    for (let i = 0; i <= baseSamples; i++) {
+      angles.push(startAng + (endAng - startAng) * (i / baseSamples));
+    }
+
+    const normDelta = (a: number) => Math.atan2(Math.sin(a - panRad), Math.cos(a - panRad));
+    for (const s of segs) {
+      for (const [vx, vy] of [
+        [s.x1, s.y1],
+        [s.x2, s.y2],
+      ]) {
+        const ang = Math.atan2(vy - cam.yMeters, vx - cam.xMeters);
+        for (const eps of [-1e-4, 0, 1e-4]) {
+          const cand = ang + eps;
+          if (Math.abs(normDelta(cand)) <= halfFov) {
+            angles.push(cand);
+          }
+        }
+      }
+    }
+    angles.sort((a, b) => normDelta(a) - normDelta(b));
+
+    const visibilityPolygonM: Array<[number, number]> = [[cam.xMeters, cam.yMeters]];
+    const unoccludedConeM: Array<[number, number]> = [[cam.xMeters, cam.yMeters]];
+
+    for (let i = 0; i <= baseSamples; i++) {
+      const a = startAng + (endAng - startAng) * (i / baseSamples);
+      unoccludedConeM.push([
+        cam.xMeters + effectiveReachM * Math.cos(a),
+        cam.yMeters + effectiveReachM * Math.sin(a),
+      ]);
+    }
+
+    const targetEvalH = 1.0;
+    for (const ang of angles) {
+      const dx = Math.cos(ang);
+      const dy = Math.sin(ang);
+      let minT = effectiveReachM;
+      for (const s of segs) {
+        const t = raySegmentHit(cam.xMeters, cam.yMeters, dx, dy, s);
+        if (t !== null && t < minT) {
+          const rayH =
+            cam.mountHeightM -
+            (cam.mountHeightM - targetEvalH) * (t / Math.max(0.1, effectiveReachM));
+          if (s.h >= Math.min(rayH, cam.mountHeightM - 0.15) || s.h >= 1.7) {
+            minT = t;
+          }
+        }
+      }
+      visibilityPolygonM.push([cam.xMeters + minT * dx, cam.yMeters + minT * dy]);
+    }
+
+    const coneArea = polygonArea(unoccludedConeM);
+    const visArea = polygonArea(visibilityPolygonM);
+    const occludedAreaRatio =
+      coneArea > 1e-4 ? Number(Math.max(0, Math.min(1, 1 - visArea / coneArea)).toFixed(4)) : 0;
+
+    return {
+      cameraId: cam.id,
+      hfovDeg: Number(hfovDeg.toFixed(1)),
+      vfovDeg: Number(vfovDeg.toFixed(1)),
+      deadZoneM,
+      deadZoneWidthM,
+      effectiveReachM: Number(effectiveReachM.toFixed(2)),
+      fovWidthAtReachM,
+      doriBands,
+      visibilityPolygonM,
+      unoccludedConeM,
+      occludedAreaRatio,
+    };
+  }
+}
+
+export function evaluateTargetTelemetry(
+  cam: PlacedCamera,
+  targetX: number,
+  targetY: number,
+  targetH = 1.6
+): { distanceM: number; ppm: number; doriLabel: string; doriColor: string; inHorizontalCone: boolean } {
+  const dx = targetX - cam.xMeters;
+  const dy = targetY - cam.yMeters;
+  const dist2d = Math.hypot(dx, dy);
+  const focal = Math.max(0.5, cam.focalLengthMm);
+  const hfovRad = 2 * Math.atan(Math.max(1, cam.sensorWidthMm) / (2 * focal));
+  const panRad = (cam.panDeg * Math.PI) / 180;
+  const angleToTarget = Math.atan2(dy, dx);
+  const deltaAng = Math.abs(Math.atan2(Math.sin(angleToTarget - panRad), Math.cos(angleToTarget - panRad)));
+  const inHorizontalCone = deltaAng <= hfovRad / 2;
+
+  const tiltRad = (cam.tiltDeg * Math.PI) / 180;
+  const opticalDepth = Math.max(
+    0.2,
+    dist2d * Math.cos(tiltRad) + Math.max(0, cam.mountHeightM - targetH * 0.5) * Math.sin(tiltRad)
+  );
+  const sceneWidth = 2 * opticalDepth * Math.tan(hfovRad / 2);
+  const { hPx } = getHorizontalPixelsFromMp(cam.megapixels);
+  const ppm = Math.round(hPx / Math.max(0.1, sceneWidth));
+
+  let doriLabel = "Sub-estándar (<25 PPM)";
+  let doriColor = "#94a3b8";
+  if (ppm >= 250) {
+    doriLabel = "Identificación (≥250 PPM)";
+    doriColor = "#ef4444";
+  } else if (ppm >= 125) {
+    doriLabel = "Reconocimiento (≥125 PPM)";
+    doriColor = "#f59e0b";
+  } else if (ppm >= 62) {
+    doriLabel = "Observación (≥62 PPM)";
+    doriColor = "#10b981";
+  } else if (ppm >= 25) {
+    doriLabel = "Detección (≥25 PPM)";
+    doriColor = "#3b82f6";
+  }
+
+  return {
+    distanceM: Number(dist2d.toFixed(2)),
+    ppm,
+    doriLabel,
+    doriColor,
+    inHorizontalCone,
+  };
+}

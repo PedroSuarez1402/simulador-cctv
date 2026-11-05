@@ -1,0 +1,225 @@
+/**
+ * Structural Pattern: Adapter (refactoring.guru/design-patterns/adapter)
+ * Adapts the camelCase TypeScript domain model of Node.js into the snake_case REST contract
+ * of the Python FastAPI Optical & Report Engine (http://127.0.0.1:8001/api/v1).
+ */
+import { getResolutionPixelsFromMp } from "../../domain/entities/CameraCatalogItem";
+import { PlacedCamera, PlacedSceneObject, PlacedWall } from "../../domain/entities/ProjectModel";
+
+export interface PythonDoriBandDto {
+  level: string;
+  ppm_threshold: number;
+  start_m: number;
+  end_m: number;
+  width_at_end_m: number;
+  color_hex: string;
+}
+
+export interface PythonCameraAnalysisDto {
+  camera_id: string;
+  hfov_deg: number;
+  vfov_deg: number;
+  dead_zone_m: number;
+  dead_zone_width_m: number;
+  effective_reach_m: number;
+  fov_width_at_reach_m: number;
+  dori_bands: PythonDoriBandDto[];
+  visibility_polygon_m: number[][];
+  unoccluded_cone_m: number[][];
+  occluded_area_ratio: number;
+}
+
+export interface ExportCameraSnapshotInput {
+  camera: PlacedCamera;
+  hfovDeg: number;
+  vfovDeg: number;
+  deadZoneM: number;
+  identificationM: number;
+  recognitionM: number;
+  observationM: number;
+  detectionM: number;
+  occludedPct: number;
+  povSnapshotDataUrl?: string | null;
+}
+
+export interface ExportReportAdapterInput {
+  format: "pdf" | "docx";
+  projectName: string;
+  author: string;
+  organization: string;
+  notes: string;
+  scalePxPerMeter: number;
+  totalWalls: number;
+  totalObstacles: number;
+  plan2dDataUrl?: string | null;
+  cameras: ExportCameraSnapshotInput[];
+}
+
+export class PythonEngineAdapter {
+  private readonly baseUrl: string;
+
+  constructor(baseUrl?: string) {
+    this.baseUrl = (baseUrl ?? process.env.PYTHON_ENGINE_URL ?? "http://127.0.0.1:8001/api/v1").replace(
+      /\/+$/,
+      ""
+    );
+  }
+
+  public async checkHealth(): Promise<{ status: string; service: string }> {
+    const res = await fetch(`${this.baseUrl}/health`);
+    if (!res.ok) {
+      throw new Error(`Python Engine health failed (${res.status})`);
+    }
+    return (await res.json()) as { status: string; service: string };
+  }
+
+  public async analyzeScene(
+    cameras: PlacedCamera[],
+    walls: PlacedWall[],
+    objects: PlacedSceneObject[]
+  ): Promise<PythonCameraAnalysisDto[]> {
+    const body = {
+      cameras: cameras.map((c) => {
+        const px = getResolutionPixelsFromMp(c.megapixels);
+        return {
+          id: c.id,
+          name: c.name,
+          x_m: c.xMeters,
+          y_m: c.yMeters,
+          mount_height_m: c.mountHeightM,
+          tilt_deg: c.tiltDeg,
+          pan_deg: c.panDeg,
+          focal_length_mm: c.focalLengthMm,
+          sensor_width_mm: c.sensorWidthMm,
+          sensor_height_mm: c.sensorHeightMm,
+          resolution_mp: c.megapixels,
+          horizontal_pixels: px.horizontalPixels,
+          vertical_pixels: px.verticalPixels,
+          max_reach_m: c.maxReachM,
+          target_height_m: 1.6,
+        };
+      }),
+      walls: walls.map((w) => ({
+        id: w.id,
+        x1_m: w.x1Meters,
+        y1_m: w.y1Meters,
+        x2_m: w.x2Meters,
+        y2_m: w.y2Meters,
+        height_m: w.heightM,
+        wall_type: w.wallType,
+      })),
+      obstacles: objects.map((o) => ({
+        id: o.id,
+        x_m: o.xMeters,
+        y_m: o.yMeters,
+        width_m: o.widthM,
+        depth_m: o.depthM,
+        height_m: o.heightM,
+        rotation_deg: o.rotationDeg,
+        blocks_vision: o.blocksVision,
+      })),
+    };
+
+    const res = await fetch(`${this.baseUrl}/optics/analyze`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const detail = await res.text();
+      throw new Error(`Python Engine analyze error (${res.status}): ${detail}`);
+    }
+    const data = (await res.json()) as { results: PythonCameraAnalysisDto[] };
+    return data.results;
+  }
+
+  public async convertPdfToPng(
+    pdfBase64: string,
+    pageIndex = 0,
+    scale = 2.0
+  ): Promise<{ dataUrl: string; width: number; height: number; pageCount: number }> {
+    const res = await fetch(`${this.baseUrl}/floorplan/pdf-to-png`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pdf_base64: pdfBase64,
+        page_index: pageIndex,
+        scale,
+      }),
+    });
+    if (!res.ok) {
+      const detail = await res.text();
+      throw new Error(`Python PDF raster error (${res.status}): ${detail}`);
+    }
+    const raw = (await res.json()) as {
+      data_url: string;
+      width: number;
+      height: number;
+      page_count: number;
+    };
+    return {
+      dataUrl: raw.data_url,
+      width: raw.width,
+      height: raw.height,
+      pageCount: raw.page_count,
+    };
+  }
+
+  public async generateReport(
+    input: ExportReportAdapterInput
+  ): Promise<{ buffer: Buffer; contentType: string; contentDisposition: string }> {
+    const body = {
+      format: input.format,
+      project_name: input.projectName,
+      author: input.author,
+      organization: input.organization,
+      notes: input.notes,
+      scale_px_per_meter: input.scalePxPerMeter,
+      total_walls: input.totalWalls,
+      total_obstacles: input.totalObstacles,
+      plan_2d_data_url: input.plan2dDataUrl ?? null,
+      cameras: input.cameras.map((item) => ({
+        id: item.camera.id,
+        name: item.camera.name,
+        brand: item.camera.brand,
+        model: item.camera.model,
+        x_m: item.camera.xMeters,
+        y_m: item.camera.yMeters,
+        mount_height_m: item.camera.mountHeightM,
+        tilt_deg: item.camera.tiltDeg,
+        pan_deg: item.camera.panDeg,
+        focal_length_mm: item.camera.focalLengthMm,
+        sensor_width_mm: item.camera.sensorWidthMm,
+        sensor_height_mm: item.camera.sensorHeightMm,
+        megapixels: item.camera.megapixels,
+        hfov_deg: item.hfovDeg,
+        vfov_deg: item.vfovDeg,
+        dead_zone_m: item.deadZoneM,
+        identification_m: item.identificationM,
+        recognition_m: item.recognitionM,
+        observation_m: item.observationM,
+        detection_m: item.detectionM,
+        occluded_pct: item.occludedPct,
+        pov_snapshot_data_url: item.povSnapshotDataUrl ?? null,
+      })),
+    };
+
+    const res = await fetch(`${this.baseUrl}/reports/export`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const detail = await res.text();
+      throw new Error(`Python report export error (${res.status}): ${detail}`);
+    }
+    const arrayBuffer = await res.arrayBuffer();
+    return {
+      buffer: Buffer.from(arrayBuffer),
+      contentType: res.headers.get("content-type") ?? "application/octet-stream",
+      contentDisposition:
+        res.headers.get("content-disposition") ?? `attachment; filename="reporte.${input.format}"`,
+    };
+  }
+}

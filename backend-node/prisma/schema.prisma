@@ -1,0 +1,128 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Usuario {
+  id           BigInt    @id @default(autoincrement())
+  email        String    @unique @db.VarChar(191)
+  nombre       String    @db.VarChar(150)
+  fotoUrl      String?   @map("foto_url") @db.VarChar(500)
+  cargo        String?   @db.VarChar(120)
+  isActive     Boolean   @default(true) @map("is_active")
+  googleSub    String?   @unique @map("google_sub") @db.VarChar(100)
+  passwordHash String?   @map("password_hash") @db.VarChar(255)
+  ultimoAcceso DateTime? @map("ultimo_acceso")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  projects Project[]
+
+  @@map("usuarios")
+}
+
+model CameraCatalog {
+  id                String   @id @db.VarChar(64)
+  brand             String   @db.VarChar(80)
+  model             String   @db.VarChar(120)
+  category          String   @db.VarChar(30)
+  megapixels        Decimal  @db.Decimal(5, 2)
+  lensSpec          String   @map("lens_spec") @db.VarChar(60)
+  defaultFocalMm    Decimal  @map("default_focal_mm") @db.Decimal(5, 2)
+  sensorFormatLabel String   @map("sensor_format_label") @db.VarChar(30)
+  sensorWidthMm     Decimal  @map("sensor_width_mm") @db.Decimal(5, 2)
+  sensorHeightMm    Decimal  @map("sensor_height_mm") @db.Decimal(5, 2)
+  defaultReachM     Decimal  @map("default_reach_m") @db.Decimal(6, 2)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@map("camera_catalog")
+}
+
+model Project {
+  id                       String   @id @db.VarChar(64)
+  userId                   BigInt?  @map("user_id")
+  name                     String   @db.VarChar(150)
+  author                   String?  @db.VarChar(120)
+  organization             String?  @db.VarChar(150)
+  notes                    String?  @db.Text
+  floorPlanName            String?  @map("floor_plan_name") @db.VarChar(255)
+  floorPlanDataUrl         String?  @map("floor_plan_data_url") @db.LongText
+  floorPlanWidthPx         Int      @default(0) @map("floor_plan_width_px")
+  floorPlanHeightPx        Int      @default(0) @map("floor_plan_height_px")
+  floorPlanScalePxPerMeter Decimal  @default(50.0000) @map("floor_plan_scale_px_per_meter") @db.Decimal(10, 4)
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  usuario Usuario? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  cameras ProjectCamera[]
+  walls   ProjectWall[]
+  objects ProjectSceneObject[]
+
+  @@map("projects")
+}
+
+model ProjectCamera {
+  id             String  @id @db.VarChar(64)
+  projectId      String  @map("project_id") @db.VarChar(64)
+  catalogId      String? @map("catalog_id") @db.VarChar(64)
+  name           String  @db.VarChar(100)
+  brand          String  @db.VarChar(80)
+  model          String  @db.VarChar(120)
+  xMeters        Decimal @map("x_meters") @db.Decimal(10, 4)
+  yMeters        Decimal @map("y_meters") @db.Decimal(10, 4)
+  mountHeightM   Decimal @map("mount_height_m") @db.Decimal(6, 2)
+  panDeg         Decimal @map("pan_deg") @db.Decimal(6, 2)
+  tiltDeg        Decimal @map("tilt_deg") @db.Decimal(6, 2)
+  focalLengthMm  Decimal @map("focal_length_mm") @db.Decimal(6, 2)
+  lensSpec       String  @map("lens_spec") @db.VarChar(60)
+  sensorWidthMm  Decimal @map("sensor_width_mm") @db.Decimal(6, 2)
+  sensorHeightMm Decimal @map("sensor_height_mm") @db.Decimal(6, 2)
+  megapixels     Decimal @db.Decimal(5, 2)
+  maxReachM      Decimal @map("max_reach_m") @db.Decimal(6, 2)
+  colorHex       String  @map("color_hex") @db.VarChar(10)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_cameras")
+}
+
+model ProjectWall {
+  id         String  @id @db.VarChar(64)
+  projectId  String  @map("project_id") @db.VarChar(64)
+  x1Meters   Decimal @map("x1_meters") @db.Decimal(10, 4)
+  y1Meters   Decimal @map("y1_meters") @db.Decimal(10, 4)
+  x2Meters   Decimal @map("x2_meters") @db.Decimal(10, 4)
+  y2Meters   Decimal @map("y2_meters") @db.Decimal(10, 4)
+  heightM    Decimal @map("height_m") @db.Decimal(6, 2)
+  thicknessM Decimal @map("thickness_m") @db.Decimal(6, 2)
+  wallType   String  @map("wall_type") @db.VarChar(20)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_walls")
+}
+
+model ProjectSceneObject {
+  id           String  @id @db.VarChar(64)
+  projectId    String  @map("project_id") @db.VarChar(64)
+  type         String  @db.VarChar(50)
+  label        String  @db.VarChar(100)
+  glbUrl       String  @map("glb_url") @db.VarChar(255)
+  xMeters      Decimal @map("x_meters") @db.Decimal(10, 4)
+  yMeters      Decimal @map("y_meters") @db.Decimal(10, 4)
+  widthM       Decimal @map("width_m") @db.Decimal(6, 2)
+  depthM       Decimal @map("depth_m") @db.Decimal(6, 2)
+  heightM      Decimal @map("height_m") @db.Decimal(6, 2)
+  rotationDeg  Decimal @map("rotation_deg") @db.Decimal(6, 2)
+  blocksVision Boolean @default(true) @map("blocks_vision")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_scene_objects")
+}

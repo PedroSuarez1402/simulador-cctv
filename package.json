@@ -1,0 +1,16 @@
+{
+  "name": "simulador-cctv-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Simulador CCTV — Clean-room Next.js + Node.js/TypeScript + Python REST Architecture",
+  "workspaces": [
+    "backend-node",
+    "frontend"
+  ],
+  "scripts": {
+    "dev:node": "npm --workspace backend-node run dev",
+    "dev:web": "npm --workspace frontend run dev",
+    "build:node": "npm --workspace backend-node run build",
+    "build:web": "npm --workspace frontend run build"
+  }
+}
