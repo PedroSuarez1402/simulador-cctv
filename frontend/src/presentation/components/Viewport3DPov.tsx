@@ -1,23 +1,29 @@
 "use client";
 
+/**
+ * Capa de Presentación: Visor 3D en Tiempo Real (Three.js WebGL).
+ * Orquesta los subcomponentes modulares de 3d-workspace y la degradación óptica por sensor.
+ */
 import React, {
   forwardRef,
   useEffect,
   useImperativeHandle,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   CameraAnalysisResult,
   PlacedCamera,
   ProjectSceneState,
 } from "@/domain/types";
 import { evaluateTargetTelemetry } from "@/domain/optics/OpticalStrategy";
-import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
 import { ResolutionDegradationDecorator } from "@/infrastructure/three/ResolutionDecorator";
+import { useThreeScene } from "@/presentation/hooks/useThreeScene";
+import { SceneLighting } from "./3d-workspace/SceneLighting";
+import { CameraManager3D } from "./3d-workspace/CameraManager3D";
+import { EnvironmentMesh } from "./3d-workspace/EnvironmentMesh";
+import { GLBObjects } from "./3d-workspace/GLBObjects";
 
 export interface Viewport3DPovHandle {
   captureAllCameraPovs: () => Promise<Record<string, string>>;
@@ -34,13 +40,14 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
   { scene, activeCameraId, analyses, onSelectCamera },
   ref
 ) {
-  const mountRef = useRef<HTMLDivElement | null>(null);
   const [viewMode, setViewMode] = useState<"pov" | "orbit">("pov");
   const [simulateResolution, setSimulateResolution] = useState(true);
   const [nightIrMode, setNightIrMode] = useState(false);
   const [digitalZoom, setDigitalZoom] = useState(1.0);
   const [sensorBadge, setSensorBadge] = useState("");
   const [pixelatedCss, setPixelatedCss] = useState<"auto" | "pixelated">("auto");
+
+  const { mountRef, threeCtxRef, isReady } = useThreeScene({ viewMode });
 
   const activeCamera: PlacedCamera | null = useMemo(() => {
     if (activeCameraId) {
@@ -52,7 +59,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
 
   const activeAnalysis = activeCamera ? analyses[activeCamera.id] ?? null : null;
 
-  // Compute live DORI / PPM telemetry for objects inside active camera's horizontal cone
+  // Telemetría DORI / PPM en vivo para los obstáculos dentro del cono horizontal
   const visibleTargetsHud = useMemo(() => {
     if (!activeCamera) return [];
     return scene.objects
@@ -66,98 +73,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
       .slice(0, 3);
   }, [activeCamera, scene.objects]);
 
-  const threeCtxRef = useRef<{
-    renderer: THREE.WebGLRenderer;
-    threeScene: THREE.Scene;
-    povCam: THREE.PerspectiveCamera;
-    orbitCam: THREE.PerspectiveCamera;
-    controls: OrbitControls;
-    ambientLight: THREE.AmbientLight;
-    dirLight: THREE.DirectionalLight;
-    worldGroup: THREE.Group;
-    cameraMeshesMap: Map<string, THREE.Object3D>;
-  } | null>(null);
-
-  // Initialize Three.js WebGL Engine once
-  useEffect(() => {
-    const container = mountRef.current;
-    if (!container) return;
-
-    const threeScene = new THREE.Scene();
-    threeScene.background = new THREE.Color(0x0b1220);
-    threeScene.fog = new THREE.FogExp2(0x0b1220, 0.008);
-
-    const w = container.clientWidth || 480;
-    const h = container.clientHeight || 300;
-
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      preserveDrawingBuffer: true,
-    });
-    renderer.setSize(w, h);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-    container.innerHTML = "";
-    container.appendChild(renderer.domElement);
-
-    const povCam = new THREE.PerspectiveCamera(55, w / Math.max(1, h), 0.12, 300);
-    const orbitCam = new THREE.PerspectiveCamera(50, w / Math.max(1, h), 0.2, 400);
-    orbitCam.position.set(24, 22, 38);
-
-    const controls = new OrbitControls(orbitCam, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.target.set(22, 0, 15);
-    controls.update();
-
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
-    threeScene.add(ambientLight);
-
-    const dirLight = new THREE.DirectionalLight(0xf8fafc, 1.15);
-    dirLight.position.set(30, 42, 24);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.width = 1024;
-    dirLight.shadow.mapSize.height = 1024;
-    threeScene.add(dirLight);
-
-    const worldGroup = new THREE.Group();
-    threeScene.add(worldGroup);
-
-    threeCtxRef.current = {
-      renderer,
-      threeScene,
-      povCam,
-      orbitCam,
-      controls,
-      ambientLight,
-      dirLight,
-      worldGroup,
-      cameraMeshesMap: new Map(),
-    };
-
-    const ro = new ResizeObserver(() => {
-      if (!threeCtxRef.current || !mountRef.current) return;
-      const nw = Math.max(1, mountRef.current.clientWidth);
-      const nh = Math.max(1, mountRef.current.clientHeight);
-      threeCtxRef.current.renderer.setSize(nw, nh);
-      threeCtxRef.current.povCam.aspect = nw / nh;
-      threeCtxRef.current.povCam.updateProjectionMatrix();
-      threeCtxRef.current.orbitCam.aspect = nw / nh;
-      threeCtxRef.current.orbitCam.updateProjectionMatrix();
-    });
-    ro.observe(container);
-
-    return () => {
-      ro.disconnect();
-      controls.dispose();
-      renderer.dispose();
-      threeCtxRef.current = null;
-    };
-  }, []);
-
-  // Rebuild 3D World (Calibrated Floorplan Texture + Extruded Walls + .glb Objects + .glb Camera Units)
+  // Reconstrucción del Mundo 3D cuando cambie la escena
   useEffect(() => {
     let cancelled = false;
     const ctx = threeCtxRef.current;
@@ -167,168 +83,40 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
     worldGroup.clear();
     cameraMeshesMap.clear();
 
-    const scale = scene.floorPlan.scalePxPerMeter || 25;
-    const planW = (scene.floorPlan.widthPx || 1200) / scale;
-    const planD = (scene.floorPlan.heightPx || 750) / scale;
-
-    // 1. Calibrated Ground Plane
-    const groundGeo = new THREE.PlaneGeometry(planW, planD);
-    const groundMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 0.9,
-      metalness: 0.05,
+    // 1. Entorno 3D (suelo calibrado y muros extruidos)
+    EnvironmentMesh.build({
+      scene,
+      worldGroup,
+      cancelledCheck: () => cancelled,
     });
-    if (scene.floorPlan.dataUrl) {
-      const texLoader = new THREE.TextureLoader();
-      texLoader.load(scene.floorPlan.dataUrl, (tex) => {
-        if (cancelled) return;
-        tex.colorSpace = THREE.SRGBColorSpace;
-        groundMat.map = tex;
-        groundMat.color.setHex(0xffffff);
-        groundMat.needsUpdate = true;
-      });
-    }
-    const groundMesh = new THREE.Mesh(groundGeo, groundMat);
-    groundMesh.rotation.x = -Math.PI / 2;
-    groundMesh.position.set(planW / 2, 0, planD / 2);
-    groundMesh.receiveShadow = true;
-    worldGroup.add(groundMesh);
 
-    // Subtle surrounding reference grid
-    const grid = new THREE.GridHelper(Math.max(planW, planD) * 1.4, 28, 0x334155, 0x1e293b);
-    grid.position.set(planW / 2, -0.01, planD / 2);
-    worldGroup.add(grid);
-
-    // 2. Architectural Walls ('muro' concrete vs 'vidrio' translucent glass)
-    for (const w of scene.walls) {
-      const dx = w.x2Meters - w.x1Meters;
-      const dz = w.y2Meters - w.y1Meters;
-      const length = Math.hypot(dx, dz);
-      if (length < 0.05) continue;
-
-      const wallGeo = new THREE.BoxGeometry(length, w.heightM, w.thicknessM || 0.18);
-      const wallMat =
-        w.wallType === "vidrio"
-          ? new THREE.MeshPhysicalMaterial({
-              color: 0x38bdf8,
-              transparent: true,
-              opacity: 0.34,
-              roughness: 0.12,
-              metalness: 0.1,
-            })
-          : new THREE.MeshStandardMaterial({
-              color: 0xcbd5e1,
-              roughness: 0.78,
-              metalness: 0.08,
-            });
-
-      const wallMesh = new THREE.Mesh(wallGeo, wallMat);
-      wallMesh.position.set(
-        (w.x1Meters + w.x2Meters) / 2,
-        w.heightM / 2,
-        (w.y1Meters + w.y2Meters) / 2
-      );
-      wallMesh.rotation.y = -Math.atan2(dz, dx);
-      wallMesh.castShadow = w.wallType !== "vidrio";
-      wallMesh.receiveShadow = true;
-      worldGroup.add(wallMesh);
-    }
-
-    // 3. Optimized .glb 3D Scene Objects via Flyweight Cache
-    (async () => {
-      for (const obj of scene.objects) {
-        const instance = await glbFlyweightCache.instantiateScaled(
-          obj.glbUrl,
-          obj.widthM,
-          obj.heightM,
-          obj.depthM
-        );
-        if (cancelled) return;
-        instance.position.set(obj.xMeters, 0, obj.yMeters);
-        // Align 2D canvas clockwise rotation with Three.js right-handed Y axis
-        instance.rotation.y = -(obj.rotationDeg * Math.PI) / 180;
-        worldGroup.add(instance);
-      }
-
-      // 4. .glb 3D Camera Housings & Support Poles (visible in Orbit mode and from other cameras)
-      for (const cam of scene.cameras) {
-        const camRig = new THREE.Group();
-        const poleGeo = new THREE.CylinderGeometry(0.035, 0.045, cam.mountHeightM, 10);
-        const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.4 });
-        const pole = new THREE.Mesh(poleGeo, poleMat);
-        pole.position.set(0, cam.mountHeightM / 2, 0);
-        camRig.add(pole);
-
-        const housing = await glbFlyweightCache.instantiateScaled(
-          "/models/camera_unit.glb",
-          0.22,
-          0.18,
-          0.32
-        );
-        if (cancelled) return;
-        housing.position.set(0, cam.mountHeightM, 0);
-        const panRad = (cam.panDeg * Math.PI) / 180;
-        const tiltRad = (cam.tiltDeg * Math.PI) / 180;
-        const targetPos = new THREE.Vector3(
-          cam.xMeters + Math.cos(tiltRad) * Math.cos(panRad) * 5,
-          cam.mountHeightM - Math.sin(tiltRad) * 5,
-          cam.yMeters + Math.cos(tiltRad) * Math.sin(panRad) * 5
-        );
-        camRig.position.set(cam.xMeters, 0, cam.yMeters);
-        worldGroup.add(camRig);
-        housing.lookAt(targetPos);
-        camRig.add(housing);
-        cameraMeshesMap.set(cam.id, camRig);
-      }
-    })();
+    // 2. Instanciación de modelos .glb (objetos de escena y cámaras)
+    GLBObjects.instantiateAll({
+      scene,
+      worldGroup,
+      cameraMeshesMap,
+      cancelledCheck: () => cancelled,
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [scene]);
+  }, [scene, isReady]);
 
-  // Configure exact camera POV helper
-  const syncPovCameraTransform = (
-    povCam: THREE.PerspectiveCamera,
-    cam: PlacedCamera,
-    vfovDeg: number,
-    zoomFactor: number
-  ) => {
-    const zoomedVfov = Math.max(4, Math.min(135, vfovDeg / Math.max(1, zoomFactor)));
-    povCam.fov = zoomedVfov;
-    povCam.updateProjectionMatrix();
-
-    const panRad = (cam.panDeg * Math.PI) / 180;
-    const tiltRad = (cam.tiltDeg * Math.PI) / 180;
-    povCam.position.set(cam.xMeters, cam.mountHeightM, cam.yMeters);
-    const lookDist = 12;
-    povCam.lookAt(
-      cam.xMeters + lookDist * Math.cos(tiltRad) * Math.cos(panRad),
-      cam.mountHeightM - lookDist * Math.sin(tiltRad),
-      cam.yMeters + lookDist * Math.cos(tiltRad) * Math.sin(panRad)
-    );
-  };
-
-  // Animation loop + Sensor Resolution Decorator + Night/IR Decorator
+  // Loop de renderizado y sincronización de cámara / luces
   useEffect(() => {
     const ctx = threeCtxRef.current;
     if (!ctx) return;
 
-    // Night IR lighting decoration
-    if (nightIrMode) {
-      ctx.threeScene.background = new THREE.Color(0x05100a);
-      ctx.ambientLight.color.setHex(0x86efac);
-      ctx.ambientLight.intensity = 0.55;
-      ctx.dirLight.color.setHex(0xbbf7d0);
-      ctx.dirLight.intensity = 0.7;
-    } else {
-      ctx.threeScene.background = new THREE.Color(0x0b1220);
-      ctx.ambientLight.color.setHex(0xffffff);
-      ctx.ambientLight.intensity = 0.88;
-      ctx.dirLight.color.setHex(0xf8fafc);
-      ctx.dirLight.intensity = 1.15;
-    }
+    // Aplicar iluminación según modo nocturno IR
+    SceneLighting.apply({
+      scene: ctx.scene,
+      ambientLight: ctx.ambientLight,
+      dirLight: ctx.dirLight,
+      nightIrMode,
+    });
 
+    // Aplicar degradación según megapíxeles del sensor
     if (viewMode === "pov" && activeCamera) {
       const dec = ResolutionDegradationDecorator.applyToRenderer(
         ctx.renderer,
@@ -350,21 +138,26 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
     const tick = () => {
       rafId = requestAnimationFrame(tick);
       if (!threeCtxRef.current) return;
-      const { renderer, threeScene, povCam, orbitCam, controls, cameraMeshesMap } =
+      const { renderer, scene: tScene, povCam, orbitCam, controls, cameraMeshesMap } =
         threeCtxRef.current;
 
-      // Hide active camera's own housing only when rendering from its internal lens
+      // Ocultar carcasa de la cámara activa cuando se visualiza desde su propio lente
       for (const [cid, rig] of cameraMeshesMap.entries()) {
         rig.visible = !(viewMode === "pov" && activeCamera?.id === cid);
       }
 
       if (viewMode === "pov" && activeCamera) {
         const vfov = activeAnalysis?.vfovDeg ?? 52;
-        syncPovCameraTransform(povCam, activeCamera, vfov, digitalZoom);
-        renderer.render(threeScene, povCam);
+        CameraManager3D.syncPovCameraTransform({
+          povCam,
+          camera: activeCamera,
+          vfovDeg: vfov,
+          digitalZoomFactor: digitalZoom,
+        });
+        renderer.render(tScene, povCam);
       } else {
         controls.update();
-        renderer.render(threeScene, orbitCam);
+        renderer.render(tScene, orbitCam);
       }
     };
     tick();
@@ -377,16 +170,17 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
     simulateResolution,
     nightIrMode,
     digitalZoom,
+    isReady,
   ]);
 
-  // Expose batch 3D POV snapshot generator for PDF & Word (.docx) Report Export!
+  // Captura masiva de POV 3D para informes PDF y Word
   useImperativeHandle(
     ref,
     () => ({
       captureAllCameraPovs: async () => {
         const ctx = threeCtxRef.current;
         if (!ctx) return {};
-        const { renderer, threeScene, povCam, cameraMeshesMap } = ctx;
+        const { renderer, scene: tScene, povCam, cameraMeshesMap } = ctx;
 
         const prevSize = new THREE.Vector2();
         renderer.getSize(prevSize);
@@ -415,15 +209,20 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
             true,
             1.0
           );
-          syncPovCameraTransform(povCam, cam, camAnalysis?.vfovDeg ?? 52, 1.0);
-          renderer.render(threeScene, povCam);
+          CameraManager3D.syncPovCameraTransform({
+            povCam,
+            camera: cam,
+            vfovDeg: camAnalysis?.vfovDeg ?? 52,
+            digitalZoomFactor: 1.0,
+          });
+          renderer.render(tScene, povCam);
 
           if (sctx) {
             sctx.imageSmoothingEnabled = cam.megapixels >= 4;
             sctx.clearRect(0, 0, outW, outH);
             sctx.drawImage(renderer.domElement, 0, 0, outW, outH);
 
-            // Stamp professional engineering HUD bar onto 3D capture
+            // Estampa del membrete de ingeniería
             sctx.fillStyle = "rgba(15, 23, 42, 0.82)";
             sctx.fillRect(0, 0, outW, 36);
             sctx.fillStyle = "#38bdf8";
@@ -447,7 +246,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
           }
         }
 
-        // Restore interactive viewport dimensions
+        // Restaurar dimensiones previas
         povCam.aspect = prevAspect;
         povCam.updateProjectionMatrix();
         renderer.setSize(prevSize.x, prevSize.y, false);
@@ -459,7 +258,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
 
   return (
     <div className="relative flex h-full w-full flex-col bg-slate-950">
-      {/* Top 3D Control Strip */}
+      {/* Barra superior de control 3D */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-1.5 text-xs">
         <div className="flex items-center gap-1.5">
           <button
@@ -486,7 +285,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
           </button>
         </div>
 
-        {/* Camera switcher dropdown */}
+        {/* Selector de cámara activa */}
         <div className="flex items-center gap-1.5">
           <select
             value={activeCamera?.id ?? ""}
@@ -502,7 +301,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
         </div>
       </div>
 
-      {/* Three.js WebGL Mount */}
+      {/* Montura WebGL Three.js */}
       <div className="relative flex-1 overflow-hidden">
         <div
           ref={mountRef}
@@ -510,7 +309,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
           className={`h-full w-full ${nightIrMode ? " saturate-50 contrast-125" : ""}`}
         />
 
-        {/* POV Telemetry Overlay */}
+        {/* Superposición de telemetría POV */}
         {viewMode === "pov" && activeCamera && (
           <>
             <div className="pointer-events-none absolute left-2.5 top-2.5 rounded border border-slate-700/80 bg-slate-900/85 px-2.5 py-1 text-[11px] text-slate-200 backdrop-blur">
@@ -545,7 +344,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
           </>
         )}
 
-        {/* Bottom POV Sensor Controls (MP Degradation, Digital Zoom, Night IR) */}
+        {/* Controles de sensor y zoom inferior */}
         {viewMode === "pov" && (
           <div className="absolute bottom-2 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/90 px-2.5 py-1 text-[11px] text-slate-300">
             <label className="flex cursor-pointer items-center gap-1.5">

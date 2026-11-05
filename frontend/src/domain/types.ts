@@ -1,3 +1,7 @@
+/**
+ * Capa de Dominio: Tipos e Interfaces del Simulador CCTV.
+ * Define las entidades para cámaras, catálogo, muros, obstáculos 3D, bandas DORI y estado del proyecto.
+ */
 export type WallType = "muro" | "vidrio";
 
 export type GlbObjectType =

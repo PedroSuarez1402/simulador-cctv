@@ -1,7 +1,8 @@
 /**
- * Behavioral Pattern: Command (refactoring.guru/design-patterns/command)
- * Encapsulates scene mutations (drag-and-drop creation, moving elements, calibrating scale,
- * drawing walls, updating properties) as reversible objects supporting full Undo / Redo stacks.
+ * Patrón de Comportamiento: Command (refactoring.guru/design-patterns/command)
+ * Encapsula las mutaciones de la escena (creación por arrastrar y soltar, movimiento de elementos,
+ * calibración de escala, trazado de muros y actualización de propiedades) como objetos reversibles
+ * con soporte completo para historial de Deshacer (Undo) y Rehacer (Redo).
  */
 import { ProjectSceneState } from "../types";
 

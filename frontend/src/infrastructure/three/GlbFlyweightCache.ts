@@ -1,8 +1,8 @@
 /**
- * Structural Pattern: Flyweight (refactoring.guru/design-patterns/flyweight)
- * Shares intrinsic 3D glTF (.glb) geometry/material buffers in memory across arbitrary numbers
- * of placed scene objects and camera housings, cloning only lightweight extrinsic transforms
- * (position, rotation, and real-world metric dimensions widthM x heightM x depthM).
+ * Patrón Estructural: Flyweight (refactoring.guru/design-patterns/flyweight)
+ * Comparte en memoria los buffers intrínsecos de geometría y materiales glTF 3D (.glb) para cualquier cantidad
+ * de objetos de escena y carcasas de cámaras, clonando únicamente las transformaciones extrínsecas ligeras
+ * (posición, rotación y dimensiones métricas reales ancho x alto x profundidad en metros).
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";

@@ -1,7 +1,7 @@
 /**
- * Structural Pattern: Decorator (refactoring.guru/design-patterns/decorator)
- * Wraps the Three.js WebGL camera POV rendering pipeline to simulate real-world CCTV sensor
- * resolution degradation (megapixel-proportional pixelation & optical softness) and IR Night Mode.
+ * Patrón Estructural: Decorator (refactoring.guru/design-patterns/decorator)
+ * Envuelve el pipeline de renderizado POV de cámaras Three.js WebGL para simular la degradación
+ * de resolución real de sensores CCTV (pixelación proporcional a megapíxeles y suavidad óptica) y modo nocturno IR.
  */
 import * as THREE from "three";
 
@@ -13,9 +13,9 @@ export interface SensorRenderState {
 
 export class ResolutionDegradationDecorator {
   /**
-   * Computes an accurate WebGL pixelRatio reduction that visually simulates sensor resolution
-   * limits: a 1-2 MP wide-angle camera renders noticeably softer/more pixelated at distance than
-   * an 8 MP (4K) or 12 MP sensor, especially when digital-zoomed or enabled in 'Real Resolution' mode.
+   * Calcula una reducción precisa de pixelRatio en WebGL que simula visualmente los límites
+   * de resolución del sensor: una cámara gran angular de 1-2 MP se renderiza notablemente más suave o
+   * pixelada a la distancia en comparación con un sensor de 8 MP (4K) o 12 MP.
    */
   public static applyToRenderer(
     renderer: THREE.WebGLRenderer,

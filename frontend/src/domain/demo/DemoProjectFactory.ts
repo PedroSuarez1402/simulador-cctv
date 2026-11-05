@@ -1,7 +1,7 @@
 /**
- * Creational Pattern: Factory Method (refactoring.guru/design-patterns/factory-method)
- * Generates a calibrated, clean-room architectural base floor plan (1200x750 px @ 25 px/m = 48m x 30m)
- * and a pre-configured corporate CCTV scene with cameras, walls ('muro' + 'vidrio'), and .glb 3D models.
+ * Patrón Creacional: Factory Method (refactoring.guru/design-patterns/factory-method)
+ * Genera un plano arquitectónico base calibrado (1200x750 px a 25 px/m = 48m x 30m)
+ * y una escena corporativa de CCTV preconfigurada con cámaras, muros ('muro' + 'vidrio') y modelos 3D .glb.
  */
 import { ProjectSceneState } from "../types";
 

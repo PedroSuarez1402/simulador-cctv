@@ -1,30 +1,16 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+/**
+ * Capa de Presentación: Espacio de Trabajo Principal del Simulador CCTV.
+ * Orquesta la barra de herramientas (Toolbar), el panel de propiedades (PropertiesPanel),
+ * las acciones de exportación (ExportActions), el visor 2D, el visor 3D POV y la elevación lateral.
+ */
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Camera,
   Box,
-  BrickWall,
-  Ruler,
   FileUp,
-  FileDown,
-  FileText,
-  Undo2,
-  Redo2,
-  Database,
-  Save,
-  Trash2,
-  Copy,
-  MousePointer,
-  Hand,
-  Eye,
   RotateCcw,
-  LogOut,
-  KeyRound,
-  User as UserIcon,
-  ChevronDown,
 } from "lucide-react";
-import { useAuth } from "@/presentation/context/AuthContext";
 import {
   CameraAnalysisResult,
   CameraCatalogItem,
@@ -36,16 +22,15 @@ import {
   ProjectSceneState,
   WallType,
 } from "@/domain/types";
-import {
-  Iec62676OpticalStrategy,
-  parseLensSpec,
-} from "@/domain/optics/OpticalStrategy";
+import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
+import { createInitialDemoProject } from "@/domain/demo/DemoProjectFactory";
 import {
   CommandHistoryManager,
   SnapshotMutationCommand,
 } from "@/domain/commands/ProjectCommands";
-import { createInitialDemoProject } from "@/domain/demo/DemoProjectFactory";
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
+import { useAuth } from "@/presentation/context/AuthContext";
+import { useOpticalMath } from "@/presentation/hooks/useOpticalMath";
 import {
   ActiveToolMode,
   Canvas2DViewport,
@@ -55,45 +40,13 @@ import {
 import { Viewport3DPov, Viewport3DPovHandle } from "./Viewport3DPov";
 import { SideElevationCanvas } from "./SideElevationCanvas";
 import { CatalogManagerModal } from "./CatalogManagerModal";
-
-const opticalStrategy = new Iec62676OpticalStrategy();
-
-function fileToBase64DataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Error leyendo archivo local"));
-    reader.readAsDataURL(file);
-  });
-}
-
-function measureImageDimensions(dataUrl: string): Promise<{ w: number; h: number }> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve({ w: img.naturalWidth || 1200, h: img.naturalHeight || 750 });
-    img.onerror = () => reject(new Error("Imagen no válida"));
-    img.src = dataUrl;
-  });
-}
+import { Toolbar } from "./workspace-layout/Toolbar";
+import { PropertiesPanel } from "./workspace-layout/PropertiesPanel";
+import { ExportActions } from "./workspace-layout/ExportActions";
 
 export function SimulatorWorkspace() {
   const [mounted, setMounted] = useState(false);
-  const [scene, setScene] = useState<ProjectSceneState>(() => ({
-    projectName: "Cargando...",
-    author: "Ingeniería CCTV",
-    organization: "Simulador CCTV",
-    notes: "",
-    floorPlan: {
-      name: "Demo",
-      dataUrl: null,
-      widthPx: 1200,
-      heightPx: 750,
-      scalePxPerMeter: 25,
-    },
-    cameras: [],
-    walls: [],
-    objects: [],
-  }));
+  const [scene, setScene] = useState<ProjectSceneState>(createInitialDemoProject);
 
   const [catalog, setCatalog] = useState<CameraCatalogItem[]>(DEFAULT_LOCAL_CATALOG);
   const [toolMode, setToolMode] = useState<ActiveToolMode>("select");
@@ -105,9 +58,9 @@ export function SimulatorWorkspace() {
   const [leftTab, setLeftTab] = useState<"palette" | "inspector">("palette");
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
   const [savedProjectId, setSavedProjectId] = useState<string | null>(null);
+  const [isSavingProject, setIsSavingProject] = useState(false);
 
   const { user, logout, openChangePasswordModal } = useAuth();
-  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
   const [backendHealth, setBackendHealth] = useState<{
     nodeOnline: boolean;
@@ -117,11 +70,11 @@ export function SimulatorWorkspace() {
     Record<string, CameraAnalysisResult> | null
   >(null);
 
-  // Calibration modal state
+  // Estado de calibración métrica
   const [pendingCalibPx, setPendingCalibPx] = useState<number | null>(null);
   const [calibRealMetersInput, setCalibRealMetersInput] = useState("10.0");
 
-  // Status toast & export spinner
+  // Estado de toast y spinner de exportación
   const [toast, setToast] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<"pdf" | "docx" | null>(null);
 
@@ -138,7 +91,14 @@ export function SimulatorWorkspace() {
     }, 4200);
   }, []);
 
-  // Client-side initialization (demo floor plan + backend sync)
+  // Hook del motor óptico (cálculo de HFOV, VFOV, bandas DORI y telemetría a 60 fps)
+  const activeSelectedCameraId = selected?.kind === "camera" ? selected.id : null;
+  const { analyses: clientAnalyses, activeCamera: activePovCamera } = useOpticalMath(
+    scene,
+    activeSelectedCameraId
+  );
+
+  // Inicialización del cliente (demo floor plan + sincronización backend)
   useEffect(() => {
     setMounted(true);
     const demo = createInitialDemoProject();
@@ -154,16 +114,7 @@ export function SimulatorWorkspace() {
     })();
   }, []);
 
-  // Instant 60fps client-side optical + 2D blind-spot calculation
-  const clientAnalyses = useMemo(() => {
-    const map: Record<string, CameraAnalysisResult> = {};
-    for (const cam of scene.cameras) {
-      map[cam.id] = opticalStrategy.analyzeCamera(cam, scene.walls, scene.objects);
-    }
-    return map;
-  }, [scene.cameras, scene.walls, scene.objects]);
-
-  // Debounced authoritative verification with backend-node -> backend-python REST engine
+  // Verificación autoritativa periódica con backend-python
   useEffect(() => {
     if (!mounted || !backendHealth.pythonOnline || scene.cameras.length === 0) {
       setBackendAnalyses(null);
@@ -183,8 +134,9 @@ export function SimulatorWorkspace() {
   }, [mounted, backendHealth.pythonOnline, scene.cameras, scene.walls, scene.objects]);
 
   const activeAnalyses = backendAnalyses ?? clientAnalyses;
+  const activePovAnalysis = activePovCamera ? activeAnalyses[activePovCamera.id] ?? null : null;
 
-  // Execute reversible mutation via Command Pattern
+  // Ejecución de mutaciones reversibles mediante Patrón Command
   const applyMutation = useCallback(
     (label: string, mutator: (draft: ProjectSceneState) => ProjectSceneState) => {
       setBackendAnalyses(null);
@@ -216,7 +168,7 @@ export function SimulatorWorkspace() {
     });
   }, []);
 
-  // Keyboard shortcuts (Ctrl+Z, Ctrl+Y, Delete)
+  // Atajos de teclado (Ctrl+Z, Ctrl+Y, Suprimir)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -249,116 +201,39 @@ export function SimulatorWorkspace() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleUndo, handleRedo, selected, applyMutation]);
 
-  // --- Feature 1: Upload Base Floor Plan (PDF or Image) & Visual Scale Calibration ---
+  // Selección activa
+  const selectedCamera =
+    selected?.kind === "camera" ? scene.cameras.find((c) => c.id === selected.id) ?? null : null;
+  const selectedWall =
+    selected?.kind === "wall" ? scene.walls.find((w) => w.id === selected.id) ?? null : null;
+  const selectedObject =
+    selected?.kind === "object" ? scene.objects.find((o) => o.id === selected.id) ?? null : null;
 
-  const handleFloorPlanUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const dataUrl = await fileToBase64DataUrl(file);
-      if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
-        notifyToast("Rasterizando plano PDF en motor Python (pypdfium2)...");
-        const converted = await CctvApiFacade.convertPdfFloorPlan(dataUrl);
-        applyMutation("Cargar plano PDF", (draft) => {
-          draft.floorPlan = {
-            name: file.name,
-            dataUrl: converted.dataUrl,
-            widthPx: converted.width,
-            heightPx: converted.height,
-            scalePxPerMeter: draft.floorPlan.scalePxPerMeter,
-          };
-          return draft;
-        });
-        notifyToast(
-          `Plano PDF cargado (${converted.width}×${converted.height}px). Usa 'Calibrar Escala' para ajustar metros reales.`
-        );
-      } else {
-        const dims = await measureImageDimensions(dataUrl);
-        applyMutation("Cargar plano de imagen", (draft) => {
-          draft.floorPlan = {
-            name: file.name,
-            dataUrl,
-            widthPx: dims.w,
-            heightPx: dims.h,
-            scalePxPerMeter: draft.floorPlan.scalePxPerMeter,
-          };
-          return draft;
-        });
-        notifyToast(
-          `Plano '${file.name}' cargado (${dims.w}×${dims.h}px). Usa 'Calibrar Escala' para definir la medida real.`
-        );
-      }
-      setTimeout(() => canvas2dRef.current?.fitToScreen(), 80);
-    } catch (err) {
-      notifyToast(err instanceof Error ? err.message : String(err));
-    } finally {
-      e.target.value = "";
-    }
-  };
-
-  const confirmScaleCalibration = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pendingCalibPx) return;
-    const realMeters = parseFloat(calibRealMetersInput);
-    if (!Number.isFinite(realMeters) || realMeters <= 0.05) {
-      notifyToast("Ingresa una distancia real válida en metros (> 0.05 m).");
-      return;
-    }
-    const newScale = Number((pendingCalibPx / realMeters).toFixed(3));
-    const oldScale = scene.floorPlan.scalePxPerMeter || 25;
-    const ratio = oldScale / newScale;
-
-    applyMutation(`Calibrar escala a ${newScale.toFixed(2)} px/m`, (draft) => {
-      draft.floorPlan.scalePxPerMeter = newScale;
-      // Preserve visual pixel positions of existing elements on the newly calibrated plan
-      for (const c of draft.cameras) {
-        c.xMeters = Number((c.xMeters * ratio).toFixed(2));
-        c.yMeters = Number((c.yMeters * ratio).toFixed(2));
-      }
-      for (const w of draft.walls) {
-        w.x1Meters = Number((w.x1Meters * ratio).toFixed(2));
-        w.y1Meters = Number((w.y1Meters * ratio).toFixed(2));
-        w.x2Meters = Number((w.x2Meters * ratio).toFixed(2));
-        w.y2Meters = Number((w.y2Meters * ratio).toFixed(2));
-      }
-      for (const o of draft.objects) {
-        o.xMeters = Number((o.xMeters * ratio).toFixed(2));
-        o.yMeters = Number((o.yMeters * ratio).toFixed(2));
-      }
-      return draft;
-    });
-
-    setPendingCalibPx(null);
-    setToolMode("select");
-    notifyToast(`Escala calibrada con éxito: ${newScale.toFixed(2)} píxeles por metro.`);
-  };
-
-  // --- Feature 2: Drag & Drop Cameras, Walls, and .glb 3D Objects ---
-
+  // Manejadores de Drag & Drop
   const handleDropCatalogCamera = (catalogId: string, xMeters: number, yMeters: number) => {
-    const spec = catalog.find((c) => c.id === catalogId) ?? catalog[0];
-    if (!spec) return;
+    const item = catalog.find((c) => c.id === catalogId);
+    if (!item) return;
+    const count = scene.cameras.length + 1;
     const newId = `cam-${Date.now().toString(36).slice(-5)}`;
-    const parsedLens = parseLensSpec(spec.lensSpec);
-    applyMutation("Insertar cámara en plano", (draft) => {
-      const idx = draft.cameras.length + 1;
+    const parsedLens = parseLensSpec(item.lensSpec);
+    applyMutation(`Agregar ${item.brand} ${item.model}`, (draft) => {
       draft.cameras.push({
         id: newId,
-        catalogId: spec.id,
-        name: `CAM-${String(idx).padStart(2, "0")}`,
-        brand: spec.brand,
-        model: spec.model,
+        catalogId: item.id,
+        name: `CAM-${count < 10 ? "0" + count : count}`,
+        brand: item.brand,
+        model: item.model,
         xMeters,
         yMeters,
         mountHeightM: 3.0,
-        panDeg: 0,
-        tiltDeg: 16,
-        focalLengthMm: spec.defaultFocalMm || parsedLens.minMm,
-        lensSpec: spec.lensSpec,
-        sensorWidthMm: spec.sensorWidthMm,
-        sensorHeightMm: spec.sensorHeightMm,
-        megapixels: spec.megapixels,
-        maxReachM: spec.defaultReachM,
+        tiltDeg: 15.0,
+        panDeg: 0.0,
+        focalLengthMm: item.defaultFocalMm || parsedLens.minMm,
+        sensorWidthMm: item.sensorWidthMm,
+        sensorHeightMm: item.sensorHeightMm,
+        megapixels: item.megapixels,
+        lensSpec: item.lensSpec,
+        maxReachM: item.defaultReachM || 25.0,
         colorHex: "#0ea5e9",
       });
       return draft;
@@ -371,7 +246,7 @@ export function SimulatorWorkspace() {
     const preset = GLB_OBJECT_PRESETS.find((p) => p.type === presetType);
     if (!preset) return;
     const newId = `obj-${Date.now().toString(36).slice(-5)}`;
-    applyMutation(`Insertar ${preset.label}`, (draft) => {
+    applyMutation(`Agregar ${preset.label}`, (draft) => {
       draft.objects.push({
         id: newId,
         type: preset.type,
@@ -439,8 +314,7 @@ export function SimulatorWorkspace() {
     e.target.value = "";
   };
 
-  // --- Feature 5: Synchronized Camera Catalog Handlers (Observer Pattern) ---
-
+  // Manejadores del catálogo sincronizado (Observer Pattern)
   const handleSaveCatalogItem = async (
     payload: Omit<CameraCatalogItem, "id"> & { id?: string }
   ) => {
@@ -463,7 +337,6 @@ export function SimulatorWorkspace() {
       });
     }
 
-    // Synchronize all placed cameras matching savedItem.id in active model immediately!
     const parsedLens = parseLensSpec(savedItem.lensSpec);
     setBackendAnalyses(null);
     setScene((prev) => {
@@ -501,8 +374,7 @@ export function SimulatorWorkspace() {
     }
   };
 
-  // --- Feature 6: Export Professional Project Reports in PDF and Word (.docx) ---
-
+  // Exportación de informes técnicos (PDF / Word)
   const handleExportReport = async (format: "pdf" | "docx") => {
     try {
       setExportingFormat(format);
@@ -518,314 +390,147 @@ export function SimulatorWorkspace() {
         plan2dDataUrl,
         cameraPayloads: scene.cameras.map((cam) => ({
           camera: cam,
-          analysis: activeAnalyses[cam.id] ?? opticalStrategy.analyzeCamera(cam, scene.walls, scene.objects),
+          analysis: activeAnalyses[cam.id] ?? clientAnalyses[cam.id],
           povSnapshotDataUrl: povMap[cam.id] ?? null,
         })),
       });
-      notifyToast(`Informe profesional ${format.toUpperCase()} exportado correctamente.`);
+      notifyToast(`Informe ${format.toUpperCase()} descargado con éxito.`);
     } catch (err) {
-      notifyToast(err instanceof Error ? err.message : String(err));
+      notifyToast(
+        `Error generando informe: ${err instanceof Error ? err.message : String(err)}`
+      );
     } finally {
       setExportingFormat(null);
     }
   };
 
+  // Guardado de proyecto en Base de Datos (Node.js API)
   const handleSaveProject = async () => {
     try {
-      const id = await CctvApiFacade.saveProjectToServer(scene, savedProjectId);
-      setSavedProjectId(id);
-      notifyToast(`Proyecto guardado en servidor Node.js (ID: ${id}).`);
+      setIsSavingProject(true);
+      const projectId = await CctvApiFacade.saveProjectToServer(scene, savedProjectId ?? undefined);
+      setSavedProjectId(projectId);
+      notifyToast(`Proyecto '${scene.projectName}' guardado correctamente en MySQL.`);
     } catch (err) {
-      localStorage.setItem("simulador_cctv_backup", JSON.stringify(scene));
-      notifyToast(
-        err instanceof Error
-          ? `${err.message}. Respaldo guardado localmente.`
-          : "Proyecto respaldado localmente."
-      );
+      notifyToast(`Error al guardar: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setIsSavingProject(false);
     }
   };
 
-  // Resolve currently selected entities for inspector & 3D POV
-  const selectedCamera: PlacedCamera | null =
-    selected?.kind === "camera"
-      ? scene.cameras.find((c) => c.id === selected.id) ?? null
-      : null;
-  const activePovCamera: PlacedCamera | null =
-    selectedCamera ?? scene.cameras[0] ?? null;
-  const activePovAnalysis = activePovCamera ? activeAnalyses[activePovCamera.id] ?? null : null;
+  // Calibración métrica
+  const confirmScaleCalibration = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingCalibPx) return;
+    const realMeters = parseFloat(calibRealMetersInput);
+    if (!realMeters || realMeters <= 0.1) return;
+    const newScale = Math.round(pendingCalibPx / realMeters);
+    applyMutation(`Calibrar escala a ${newScale} px/m`, (draft) => {
+      draft.floorPlan.scalePxPerMeter = Math.max(5, Math.min(150, newScale));
+      return draft;
+    });
+    setPendingCalibPx(null);
+    setToolMode("select");
+    notifyToast(`Escala calibrada a ${newScale} px/m.`);
+  };
 
-  const selectedWall: PlacedWall | null =
-    selected?.kind === "wall" ? scene.walls.find((w) => w.id === selected.id) ?? null : null;
-  const selectedObject: PlacedSceneObject | null =
-    selected?.kind === "object"
-      ? scene.objects.find((o) => o.id === selected.id) ?? null
-      : null;
+  // Importación de plano arquitectónico en PDF
+  const handleImportPdfFloorplan = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      notifyToast("Rasterizando plano arquitectónico PDF mediante motor Python...");
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const b64 = reader.result as string;
+        const res = await CctvApiFacade.convertPdfFloorPlan(b64);
+        applyMutation("Cargar plano arquitectónico desde PDF", (draft) => {
+          draft.floorPlan.dataUrl = res.dataUrl;
+          draft.floorPlan.widthPx = res.width;
+          draft.floorPlan.heightPx = res.height;
+          return draft;
+        });
+        notifyToast(`Plano PDF rasterizado con éxito (${res.width}x${res.height} px).`);
+        setTimeout(() => canvas2dRef.current?.fitToScreen(), 100);
+      };
+      reader.readAsDataURL(file);
+    } catch (err) {
+      notifyToast(`Error cargando PDF: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    e.target.value = "";
+  };
+
+  // Exportar / Importar JSON
+  const handleExportJson = () => {
+    const jsonStr = JSON.stringify(scene, null, 2);
+    const blob = new Blob([jsonStr], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${scene.projectName.toLowerCase().replace(/\s+/g, "_") || "proyecto_cctv"}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notifyToast("Proyecto descargado en formato JSON.");
+  };
+
+  const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.target?.result as string);
+        if (parsed && Array.isArray(parsed.cameras) && Array.isArray(parsed.walls)) {
+          applyMutation(`Importar proyecto '${parsed.projectName ?? parsed.name ?? file.name}'`, () => parsed);
+          notifyToast("Proyecto cargado exitosamente.");
+          setTimeout(() => canvas2dRef.current?.fitToScreen(), 80);
+        }
+      } catch (err) {
+        notifyToast("El archivo JSON no es válido.");
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
-      {/* Top Engineering Header */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3.5 py-2">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-600 font-bold text-white shadow">
-              <Camera className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold tracking-tight text-white">
-                  Simulador CCTV
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                    backendHealth.nodeOnline && backendHealth.pythonOnline
-                      ? "bg-emerald-950 text-emerald-300 border border-emerald-700/60"
-                      : "bg-amber-950 text-amber-300 border border-amber-700/60"
-                  }`}
-                >
-                  {backendHealth.nodeOnline && backendHealth.pythonOnline
-                    ? "API Node + Motor Python Activos"
-                    : "Modo Autónomo Local"}
-                </span>
-              </div>
-              <input
-                value={scene.projectName}
-                onChange={(e) =>
-                  setScene((prev) => ({ ...prev, projectName: e.target.value }))
-                }
-                className="w-60 bg-transparent text-xs text-slate-300 outline-none focus:text-sky-300"
-                title="Nombre del proyecto"
-              />
-            </div>
-          </div>
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 font-sans text-slate-100 antialiased">
+      {/* 1. Cabecera y Acciones de Exportación (Modular ExportActions) */}
+      <ExportActions
+        backendHealth={backendHealth}
+        catalogCount={catalog.length}
+        onOpenCatalog={() => setIsCatalogOpen(true)}
+        onSaveProject={handleSaveProject}
+        isSavingProject={isSavingProject}
+        onExportReport={handleExportReport}
+        exportingFormat={exportingFormat}
+        onExportJson={handleExportJson}
+        onImportJson={handleImportJson}
+        onImportPdfFloorplan={handleImportPdfFloorplan}
+        user={user}
+        onLogout={logout}
+        onOpenChangePasswordModal={openChangePasswordModal}
+      />
 
-          <div className="h-6 w-px bg-slate-800" />
+      {/* 2. Barra de Herramientas y Modos (Modular Toolbar) */}
+      <Toolbar
+        toolMode={toolMode}
+        setToolMode={setToolMode}
+        showAllDoriCones={showAllDoriCones}
+        setShowAllDoriCones={setShowAllDoriCones}
+        onFitToScreen={() => canvas2dRef.current?.fitToScreen()}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        canUndo={historyRef.current.canUndo}
+        canRedo={historyRef.current.canRedo}
+        onOpenCatalog={() => setIsCatalogOpen(true)}
+      />
 
-          {/* Floorplan & Scale Calibration Controls */}
-          <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700">
-            <FileUp className="h-3.5 w-3.5 text-sky-400" />
-            <span>Cargar Plano (PDF / Img)</span>
-            <input
-              type="file"
-              accept=".pdf,image/*"
-              onChange={handleFloorPlanUpload}
-              className="hidden"
-            />
-          </label>
-
-          <button
-            type="button"
-            onClick={() =>
-              setToolMode((m) => (m === "calibrate_scale" ? "select" : "calibrate_scale"))
-            }
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-              toolMode === "calibrate_scale"
-                ? "border-amber-500 bg-amber-600 text-white"
-                : "border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
-            }`}
-          >
-            <Ruler className="h-3.5 w-3.5" />
-            <span>Calibrar Escala</span>
-          </button>
-
-          {/* Undo / Redo */}
-          <div className="flex items-center rounded-lg border border-slate-800 bg-slate-950 p-0.5">
-            <button
-              type="button"
-              onClick={handleUndo}
-              disabled={!historyRef.current.canUndo}
-              className="rounded p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-              title="Deshacer (Ctrl+Z)"
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleRedo}
-              disabled={!historyRef.current.canRedo}
-              className="rounded p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-              title="Rehacer (Ctrl+Y)"
-            >
-              <Redo2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Right Actions: Catalog, Save, Export PDF & Word */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsCatalogOpen(true)}
-            className="flex items-center gap-1.5 rounded-lg border border-sky-700/60 bg-sky-950/70 px-2.5 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-900/70"
-          >
-            <Database className="h-3.5 w-3.5" />
-            <span>Catálogo ({catalog.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSaveProject}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-          >
-            <Save className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Guardar</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={exportingFormat !== null}
-            onClick={() => handleExportReport("pdf")}
-            className="flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:bg-rose-500 disabled:opacity-50"
-          >
-            <FileDown className="h-3.5 w-3.5" />
-            <span>{exportingFormat === "pdf" ? "Generando PDF..." : "Exportar PDF"}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={exportingFormat !== null}
-            onClick={() => handleExportReport("docx")}
-            className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow hover:bg-indigo-500 disabled:opacity-50"
-          >
-            <FileText className="h-3.5 w-3.5" />
-            <span>{exportingFormat === "docx" ? "Generando Word..." : "Exportar Word"}</span>
-          </button>
-
-          {/* User Session Pill & Dropdown */}
-          {user && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setIsUserMenuOpen((prev) => !prev)}
-                className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/90 pl-1.5 pr-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700 transition"
-              >
-                {user.foto_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={user.foto_url}
-                    alt={user.nombre}
-                    className="h-6 w-6 rounded-full object-cover border border-sky-500/50"
-                  />
-                ) : (
-                  <div className="flex h-6 w-6 items-center justify-center rounded-full bg-sky-700 text-[11px] font-bold text-white uppercase">
-                    {user.nombre ? user.nombre.charAt(0) : "U"}
-                  </div>
-                )}
-                <div className="flex flex-col text-left leading-tight">
-                  <span className="font-semibold text-white max-w-[120px] truncate text-[11px]">
-                    {user.nombre}
-                  </span>
-                  <span className="text-[9px] text-sky-400 max-w-[120px] truncate">
-                    {user.cargo || user.email}
-                  </span>
-                </div>
-                <ChevronDown className="h-3 w-3 text-slate-400 ml-0.5" />
-              </button>
-
-              {isUserMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-30"
-                    onClick={() => setIsUserMenuOpen(false)}
-                  />
-                  <div className="absolute right-0 top-full mt-1.5 z-40 w-56 rounded-xl border border-slate-700 bg-slate-900 p-2 shadow-xl animate-fadeIn">
-                    <div className="px-2.5 py-2 border-b border-slate-800 mb-1">
-                      <p className="text-xs font-bold text-white truncate">{user.nombre}</p>
-                      <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
-                      {user.cargo && (
-                        <p className="mt-1 text-[10px] text-sky-400 bg-sky-950/70 border border-sky-800/40 rounded px-1.5 py-0.5 inline-block">
-                          {user.cargo}
-                        </p>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsUserMenuOpen(false);
-                        openChangePasswordModal();
-                      }}
-                      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800 hover:text-white transition"
-                    >
-                      <KeyRound className="h-3.5 w-3.5 text-sky-400" />
-                      <span>Cambiar contraseña</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsUserMenuOpen(false);
-                        logout();
-                      }}
-                      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-rose-400 hover:bg-rose-950/50 transition mt-1"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                      <span>Cerrar sesión</span>
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </header>
-
-      {/* Main 3-Column Engineering Layout */}
+      {/* 3. Área Principal de Trabajo Dividida en 3 Columnas */}
       <div className="grid flex-1 grid-cols-12 overflow-hidden">
-        {/* Left Sidebar: Drag & Drop Palette + Properties Inspector */}
+        {/* Columna Izquierda: Paleta de Librería / Inspector de Propiedades */}
         <aside className="col-span-3 flex flex-col overflow-hidden border-r border-slate-800 bg-slate-900/95 xl:col-span-2">
-          {/* Tool Mode Quick Strip */}
-          <div className="grid grid-cols-4 gap-1 border-b border-slate-800 p-2 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setToolMode("select")}
-              className={`flex flex-col items-center gap-0.5 rounded py-1.5 ${
-                toolMode === "select"
-                  ? "bg-sky-600 text-white"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-            >
-              <MousePointer className="h-3.5 w-3.5" />
-              <span>Selec.</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setToolMode("pan")}
-              className={`flex flex-col items-center gap-0.5 rounded py-1.5 ${
-                toolMode === "pan"
-                  ? "bg-sky-600 text-white"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-            >
-              <Hand className="h-3.5 w-3.5" />
-              <span>Mover</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setToolMode("draw_wall_muro")}
-              className={`flex flex-col items-center gap-0.5 rounded py-1.5 ${
-                toolMode === "draw_wall_muro"
-                  ? "bg-amber-600 text-white"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-            >
-              <BrickWall className="h-3.5 w-3.5" />
-              <span>Muro</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setToolMode("draw_wall_vidrio")}
-              className={`flex flex-col items-center gap-0.5 rounded py-1.5 ${
-                toolMode === "draw_wall_vidrio"
-                  ? "bg-cyan-600 text-white"
-                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-              }`}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              <span>Vidrio</span>
-            </button>
-          </div>
-
-          {/* Sidebar Tabs */}
+          {/* Pestañas Librería vs Propiedades */}
           <div className="grid grid-cols-2 border-b border-slate-800 text-xs font-semibold">
             <button
               type="button"
@@ -836,7 +541,7 @@ export function SimulatorWorkspace() {
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              Librería (Arrastrar)
+              Librería
             </button>
             <button
               type="button"
@@ -851,27 +556,21 @@ export function SimulatorWorkspace() {
             </button>
           </div>
 
-          {/* Tab Content */}
           <div className="flex-1 overflow-y-auto p-3 text-xs">
             {leftTab === "palette" ? (
               <div className="flex flex-col gap-4">
-                {/* Cameras Drag Section */}
+                {/* Sección Cámaras */}
                 <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-400">
-                      Cámaras (Arrastrar al Plano)
-                    </span>
-                  </div>
+                  <span className="mb-1.5 block font-semibold uppercase tracking-wider text-[10px] text-slate-400">
+                    Cámaras (Arrastrar al Plano)
+                  </span>
                   <div className="flex flex-col gap-1.5">
                     {catalog.map((c) => (
                       <div
                         key={c.id}
                         draggable
                         onDragStart={(e) => {
-                          e.dataTransfer.setData(
-                            "application/simulador-cctv-item",
-                            JSON.stringify({ dropType: "catalog_camera", idOrType: c.id })
-                          );
+                          e.dataTransfer.setData("application/x-cctv-catalog-id", c.id);
                         }}
                         className="cursor-grab rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-2 transition hover:border-sky-500/70 active:cursor-grabbing"
                       >
@@ -891,36 +590,26 @@ export function SimulatorWorkspace() {
                   </div>
                 </div>
 
-                {/* Walls Drag Section */}
+                {/* Sección Muros */}
                 <div>
                   <span className="mb-1.5 block font-semibold uppercase tracking-wider text-[10px] text-slate-400">
-                    Cerramientos (Arrastrar o Dibujar)
+                    Cerramientos
                   </span>
                   <div className="grid grid-cols-2 gap-1.5">
                     <div
                       draggable
-                      onDragStart={(e) =>
-                        e.dataTransfer.setData(
-                          "application/simulador-cctv-item",
-                          JSON.stringify({ dropType: "wall_segment", idOrType: "muro" })
-                        )
-                      }
+                      onDragStart={(e) => e.dataTransfer.setData("application/x-cctv-wall-type", "muro")}
                       onClick={() => setToolMode("draw_wall_muro")}
-                      className="cursor-grab rounded-lg border border-slate-800 bg-slate-950 p-2 text-center hover:border-amber-500/70"
+                      className="cursor-grab rounded-lg border border-slate-800 bg-slate-950 p-2 text-center hover:border-amber-500/70 transition"
                     >
                       <div className="font-semibold text-slate-200">Muro Opaco</div>
                       <div className="text-[10px] text-slate-400">Genera sombra</div>
                     </div>
                     <div
                       draggable
-                      onDragStart={(e) =>
-                        e.dataTransfer.setData(
-                          "application/simulador-cctv-item",
-                          JSON.stringify({ dropType: "wall_segment", idOrType: "vidrio" })
-                        )
-                      }
+                      onDragStart={(e) => e.dataTransfer.setData("application/x-cctv-wall-type", "vidrio")}
                       onClick={() => setToolMode("draw_wall_vidrio")}
-                      className="cursor-grab rounded-lg border border-slate-800 bg-slate-950 p-2 text-center hover:border-cyan-500/70"
+                      className="cursor-grab rounded-lg border border-slate-800 bg-slate-950 p-2 text-center hover:border-cyan-500/70 transition"
                     >
                       <div className="font-semibold text-cyan-300">Muro Vidrio</div>
                       <div className="text-[10px] text-slate-400">Visión libre</div>
@@ -928,25 +617,20 @@ export function SimulatorWorkspace() {
                   </div>
                 </div>
 
-                {/* 3D .glb Objects Drag Section */}
+                {/* Sección Objetos 3D */}
                 <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="font-semibold uppercase tracking-wider text-[10px] text-slate-400">
-                      Objetos 3D (.glb Optimizados)
-                    </span>
-                  </div>
+                  <span className="mb-1.5 block font-semibold uppercase tracking-wider text-[10px] text-slate-400">
+                    Objetos 3D (.glb)
+                  </span>
                   <div className="grid grid-cols-1 gap-1.5">
                     {GLB_OBJECT_PRESETS.map((p) => (
                       <div
                         key={p.type}
                         draggable
                         onDragStart={(e) =>
-                          e.dataTransfer.setData(
-                            "application/simulador-cctv-item",
-                            JSON.stringify({ dropType: "glb_object", idOrType: p.type })
-                          )
+                          e.dataTransfer.setData("application/x-cctv-preset-type", p.type)
                         }
-                        className="flex cursor-grab items-center justify-between rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1.5 hover:border-emerald-500/70 active:cursor-grabbing"
+                        className="flex cursor-grab items-center justify-between rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1.5 hover:border-emerald-500/70 active:cursor-grabbing transition"
                       >
                         <div className="flex items-center gap-2">
                           <Box className="h-3.5 w-3.5" style={{ color: p.accentHex }} />
@@ -959,9 +643,9 @@ export function SimulatorWorkspace() {
                     ))}
                   </div>
 
-                  <label className="mt-2 flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-700 bg-slate-950/60 py-2 text-[11px] font-medium text-sky-400 hover:border-sky-500">
+                  <label className="mt-2 flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-700 bg-slate-950/60 py-2 text-[11px] font-medium text-sky-400 hover:border-sky-500 transition">
                     <FileUp className="h-3.5 w-3.5" />
-                    <span>Importar archivo .glb propio</span>
+                    <span>Importar modelo .glb</span>
                     <input
                       type="file"
                       accept=".glb"
@@ -971,460 +655,7 @@ export function SimulatorWorkspace() {
                   </label>
                 </div>
 
-                {/* Display toggles */}
-                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
-                  <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={showAllDoriCones}
-                      onChange={(e) => setShowAllDoriCones(e.target.checked)}
-                      className="accent-sky-500"
-                    />
-                    <span>Mostrar conos DORI de todas las cámaras</span>
-                  </label>
-                </div>
-              </div>
-            ) : (
-              /* Inspector Tab */
-              <div className="flex flex-col gap-3">
-                {selectedCamera ? (
-                  (() => {
-                    const camLens = parseLensSpec(selectedCamera.lensSpec);
-                    const camAn = activeAnalyses[selectedCamera.id];
-                    const updateCam = (patch: Partial<PlacedCamera>) => {
-                      applyMutation("Actualizar parámetros de cámara", (draft) => {
-                        const target = draft.cameras.find((c) => c.id === selectedCamera.id);
-                        if (target) Object.assign(target, patch);
-                        return draft;
-                      });
-                    };
-                    return (
-                      <div className="flex flex-col gap-2.5">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-sky-400">
-                            Cámara Seleccionada
-                          </span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const copyId = `cam-${Date.now().toString(36).slice(-5)}`;
-                                applyMutation("Duplicar cámara", (draft) => {
-                                  draft.cameras.push({
-                                    ...selectedCamera,
-                                    id: copyId,
-                                    name: `${selectedCamera.name}-B`,
-                                    xMeters: Number((selectedCamera.xMeters + 2).toFixed(2)),
-                                    yMeters: Number((selectedCamera.yMeters + 2).toFixed(2)),
-                                  });
-                                  return draft;
-                                });
-                                setSelected({ kind: "camera", id: copyId });
-                              }}
-                              className="rounded bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700"
-                              title="Duplicar cámara (Prototype)"
-                            >
-                              <Copy className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                applyMutation("Eliminar cámara", (draft) => {
-                                  draft.cameras = draft.cameras.filter(
-                                    (c) => c.id !== selectedCamera.id
-                                  );
-                                  return draft;
-                                });
-                                setSelected(null);
-                              }}
-                              className="rounded bg-red-950/70 p-1.5 text-red-400 hover:bg-red-900/70"
-                              title="Eliminar cámara"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <label className="flex flex-col gap-1">
-                          <span className="text-slate-400">Etiqueta / Identificador</span>
-                          <input
-                            value={selectedCamera.name}
-                            onChange={(e) => updateCam({ name: e.target.value })}
-                            className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                          />
-                        </label>
-
-                        {/* Dynamic Lens Control (Fixed vs Varifocal Slider vs Multifocal Selector) */}
-                        <div className="rounded-lg border border-slate-800 bg-slate-950 p-2.5">
-                          <div className="mb-1 flex items-center justify-between">
-                            <span className="text-slate-400">Distancia Focal (mm)</span>
-                            <span className="font-bold text-sky-400">
-                              {selectedCamera.focalLengthMm.toFixed(1)} mm
-                            </span>
-                          </div>
-                          {camLens.kind === "varifocal" ? (
-                            <input
-                              type="range"
-                              min={camLens.minMm}
-                              max={camLens.maxMm}
-                              step={0.1}
-                              value={selectedCamera.focalLengthMm}
-                              onChange={(e) =>
-                                updateCam({ focalLengthMm: parseFloat(e.target.value) })
-                              }
-                              className="w-full accent-sky-500"
-                            />
-                          ) : camLens.kind === "multifocal" ? (
-                            <div className="flex flex-wrap gap-1">
-                              {camLens.optionsMm.map((opt) => (
-                                <button
-                                  key={opt}
-                                  type="button"
-                                  onClick={() => updateCam({ focalLengthMm: opt })}
-                                  className={`rounded px-2 py-0.5 text-[11px] ${
-                                    Math.abs(selectedCamera.focalLengthMm - opt) < 0.05
-                                      ? "bg-sky-600 text-white"
-                                      : "bg-slate-800 text-slate-300"
-                                  }`}
-                                >
-                                  {opt} mm
-                                </button>
-                              ))}
-                            </div>
-                          ) : (
-                            <input
-                              type="number"
-                              step="0.1"
-                              min={1.0}
-                              max={200}
-                              value={selectedCamera.focalLengthMm}
-                              onChange={(e) =>
-                                updateCam({
-                                  focalLengthMm: parseFloat(e.target.value) || 2.8,
-                                })
-                              }
-                              className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white"
-                            />
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <label className="flex flex-col gap-1">
-                            <span className="text-slate-400">Altura Montaje (m)</span>
-                            <input
-                              type="number"
-                              step="0.1"
-                              min={0.5}
-                              max={25}
-                              value={selectedCamera.mountHeightM}
-                              onChange={(e) =>
-                                updateCam({
-                                  mountHeightM: parseFloat(e.target.value) || 3.0,
-                                })
-                              }
-                              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                            />
-                          </label>
-                          <label className="flex flex-col gap-1">
-                            <span className="text-slate-400">Inclinación Tilt (°)</span>
-                            <input
-                              type="number"
-                              step="1"
-                              min={0}
-                              max={85}
-                              value={selectedCamera.tiltDeg}
-                              onChange={(e) =>
-                                updateCam({
-                                  tiltDeg: Math.max(0, Math.min(85, parseFloat(e.target.value) || 0)),
-                                })
-                              }
-                              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                            />
-                          </label>
-                          <label className="flex flex-col gap-1">
-                            <span className="text-slate-400">Orientación Pan (°)</span>
-                            <input
-                              type="number"
-                              step="1"
-                              value={selectedCamera.panDeg}
-                              onChange={(e) =>
-                                updateCam({ panDeg: parseFloat(e.target.value) || 0 })
-                              }
-                              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                            />
-                          </label>
-                          <label className="flex flex-col gap-1">
-                            <span className="text-slate-400">Alcance Máx (m)</span>
-                            <input
-                              type="number"
-                              step="1"
-                              min={4}
-                              max={150}
-                              value={selectedCamera.maxReachM}
-                              onChange={(e) =>
-                                updateCam({ maxReachM: parseFloat(e.target.value) || 20 })
-                              }
-                              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                            />
-                          </label>
-                          <label className="flex flex-col gap-1">
-                            <span className="text-slate-400">Megapíxeles (MP)</span>
-                            <input
-                              type="number"
-                              step="0.5"
-                              min={0.5}
-                              max={64}
-                              value={selectedCamera.megapixels}
-                              onChange={(e) =>
-                                updateCam({ megapixels: parseFloat(e.target.value) || 4 })
-                              }
-                              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                            />
-                          </label>
-                          <label className="flex flex-col gap-1">
-                            <span className="text-slate-400">Sensor Ancho (mm)</span>
-                            <input
-                              type="number"
-                              step="0.05"
-                              min={1.2}
-                              max={36}
-                              value={selectedCamera.sensorWidthMm}
-                              onChange={(e) =>
-                                updateCam({ sensorWidthMm: parseFloat(e.target.value) || 5.37 })
-                              }
-                              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                            />
-                          </label>
-                        </div>
-
-                        {/* Live Optical & DORI Readout Card */}
-                        {camAn && (
-                          <div className="mt-1 rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-[11px]">
-                            <div className="mb-1.5 font-semibold text-slate-200">
-                              Resultados Ópticos & DORI
-                            </div>
-                            <div className="grid grid-cols-2 gap-y-1 text-slate-400">
-                              <span>HFOV / VFOV:</span>
-                              <span className="text-right font-semibold text-white">
-                                {camAn.hfovDeg}° / {camAn.vfovDeg}°
-                              </span>
-                              <span>Punto Ciego Basal:</span>
-                              <span className="text-right font-semibold text-red-400">
-                                {camAn.deadZoneM} m
-                              </span>
-                              <span>Sombra Obstáculos:</span>
-                              <span className="text-right font-semibold text-amber-300">
-                                {(camAn.occludedAreaRatio * 100).toFixed(1)}%
-                              </span>
-                            </div>
-                            <div className="mt-2 space-y-1 border-t border-slate-800 pt-2">
-                              {camAn.doriBands.map((b) => (
-                                <div key={b.level} className="flex items-center justify-between">
-                                  <span className="flex items-center gap-1.5">
-                                    <span
-                                      className="inline-block h-2 w-2 rounded-full"
-                                      style={{ backgroundColor: b.colorHex }}
-                                    />
-                                    {b.labelEs}
-                                  </span>
-                                  <span className="font-mono text-white">
-                                    {b.startM}–{b.endM} m
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()
-                ) : selectedWall ? (
-                  <div className="flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-amber-400">Muro / Cerramiento</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          applyMutation("Eliminar muro", (draft) => {
-                            draft.walls = draft.walls.filter((w) => w.id !== selectedWall.id);
-                            return draft;
-                          });
-                          setSelected(null);
-                        }}
-                        className="rounded bg-red-950/70 p-1.5 text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
-                    <label className="flex flex-col gap-1">
-                      <span className="text-slate-400">Material Óptico</span>
-                      <select
-                        value={selectedWall.wallType}
-                        onChange={(e) =>
-                          applyMutation("Cambiar tipo de muro", (draft) => {
-                            const w = draft.walls.find((x) => x.id === selectedWall.id);
-                            if (w) w.wallType = e.target.value as WallType;
-                            return draft;
-                          })
-                        }
-                        className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
-                      >
-                        <option value="muro">Muro Opaco (Genera ángulo ciego)</option>
-                        <option value="vidrio">División de Vidrio (Transparente)</option>
-                      </select>
-                    </label>
-
-                    <label className="flex flex-col gap-1">
-                      <span className="text-slate-400">Altura del Muro (m)</span>
-                      <input
-                        type="number"
-                        step="0.1"
-                        min={0.3}
-                        max={15}
-                        value={selectedWall.heightM}
-                        onChange={(e) =>
-                          applyMutation("Cambiar altura de muro", (draft) => {
-                            const w = draft.walls.find((x) => x.id === selectedWall.id);
-                            if (w) w.heightM = parseFloat(e.target.value) || 3.0;
-                            return draft;
-                          })
-                        }
-                        className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                      />
-                    </label>
-                  </div>
-                ) : selectedObject ? (
-                  <div className="flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-emerald-400">Objeto 3D (.glb)</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          applyMutation("Eliminar objeto 3D", (draft) => {
-                            draft.objects = draft.objects.filter(
-                              (o) => o.id !== selectedObject.id
-                            );
-                            return draft;
-                          });
-                          setSelected(null);
-                        }}
-                        className="rounded bg-red-950/70 p-1.5 text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-
-                    <label className="flex flex-col gap-1">
-                      <span className="text-slate-400">Etiqueta</span>
-                      <input
-                        value={selectedObject.label}
-                        onChange={(e) =>
-                          applyMutation("Renombrar objeto", (draft) => {
-                            const o = draft.objects.find((x) => x.id === selectedObject.id);
-                            if (o) o.label = e.target.value;
-                            return draft;
-                          })
-                        }
-                        className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                      />
-                    </label>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="flex flex-col gap-1">
-                        <span className="text-slate-400">Rotación (°)</span>
-                        <input
-                          type="number"
-                          step="15"
-                          value={selectedObject.rotationDeg}
-                          onChange={(e) =>
-                            applyMutation("Rotar objeto 3D", (draft) => {
-                              const o = draft.objects.find((x) => x.id === selectedObject.id);
-                              if (o) o.rotationDeg = parseFloat(e.target.value) || 0;
-                              return draft;
-                            })
-                          }
-                          className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-slate-400">Altura 3D (m)</span>
-                        <input
-                          type="number"
-                          step="0.1"
-                          min={0.2}
-                          max={20}
-                          value={selectedObject.heightM}
-                          onChange={(e) =>
-                            applyMutation("Ajustar altura objeto", (draft) => {
-                              const o = draft.objects.find((x) => x.id === selectedObject.id);
-                              if (o) o.heightM = parseFloat(e.target.value) || 1.75;
-                              return draft;
-                            })
-                          }
-                          className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-slate-400">Ancho (m)</span>
-                        <input
-                          type="number"
-                          step="0.1"
-                          min={0.2}
-                          max={20}
-                          value={selectedObject.widthM}
-                          onChange={(e) =>
-                            applyMutation("Ajustar ancho objeto", (draft) => {
-                              const o = draft.objects.find((x) => x.id === selectedObject.id);
-                              if (o) o.widthM = parseFloat(e.target.value) || 1.0;
-                              return draft;
-                            })
-                          }
-                          className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1">
-                        <span className="text-slate-400">Fondo (m)</span>
-                        <input
-                          type="number"
-                          step="0.1"
-                          min={0.2}
-                          max={20}
-                          value={selectedObject.depthM}
-                          onChange={(e) =>
-                            applyMutation("Ajustar fondo objeto", (draft) => {
-                              const o = draft.objects.find((x) => x.id === selectedObject.id);
-                              if (o) o.depthM = parseFloat(e.target.value) || 1.0;
-                              return draft;
-                            })
-                          }
-                          className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-                        />
-                      </label>
-                    </div>
-
-                    <label className="mt-1 flex cursor-pointer items-center gap-2 text-slate-300">
-                      <input
-                        type="checkbox"
-                        checked={selectedObject.blocksVision}
-                        onChange={(e) =>
-                          applyMutation("Cambiar oclusión de objeto", (draft) => {
-                            const o = draft.objects.find((x) => x.id === selectedObject.id);
-                            if (o) o.blocksVision = e.target.checked;
-                            return draft;
-                          })
-                        }
-                        className="accent-amber-500"
-                      />
-                      <span>Genera sombra / punto ciego en 2D</span>
-                    </label>
-                  </div>
-                ) : (
-                  <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-slate-400">
-                    Haz clic sobre cualquier cámara, muro u objeto 3D en el lienzo 2D para editar sus parámetros técnicos.
-                  </div>
-                )}
-
+                {/* Botón restaurar escena demo */}
                 <button
                   type="button"
                   onClick={() => {
@@ -1433,17 +664,90 @@ export function SimulatorWorkspace() {
                     setSelected({ kind: "camera", id: "cam-01" });
                     setTimeout(() => canvas2dRef.current?.fitToScreen(), 60);
                   }}
-                  className="mt-4 flex items-center justify-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950 py-1.5 text-[11px] text-slate-400 hover:text-white"
+                  className="mt-2 flex items-center justify-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950 py-1.5 text-[11px] text-slate-400 hover:text-white transition"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span>Restaurar Escena Demo</span>
                 </button>
               </div>
+            ) : (
+              /* Pestaña Inspector (Modular PropertiesPanel) */
+              <PropertiesPanel
+                selected={selected}
+                selectedCamera={selectedCamera}
+                selectedWall={selectedWall}
+                selectedObject={selectedObject}
+                cameraAnalysis={selectedCamera ? activeAnalyses[selectedCamera.id] ?? null : null}
+                onUpdateCamera={(patch) => {
+                  if (!selectedCamera) return;
+                  applyMutation("Actualizar parámetros de cámara", (draft) => {
+                    const target = draft.cameras.find((c) => c.id === selectedCamera.id);
+                    if (target) Object.assign(target, patch);
+                    return draft;
+                  });
+                }}
+                onDuplicateCamera={() => {
+                  if (!selectedCamera) return;
+                  const copyId = `cam-${Date.now().toString(36).slice(-5)}`;
+                  applyMutation("Duplicar cámara", (draft) => {
+                    draft.cameras.push({
+                      ...selectedCamera,
+                      id: copyId,
+                      name: `${selectedCamera.name}-B`,
+                      xMeters: Number((selectedCamera.xMeters + 2).toFixed(2)),
+                      yMeters: Number((selectedCamera.yMeters + 2).toFixed(2)),
+                    });
+                    return draft;
+                  });
+                  setSelected({ kind: "camera", id: copyId });
+                }}
+                onDeleteCamera={() => {
+                  if (!selectedCamera) return;
+                  applyMutation("Eliminar cámara", (draft) => {
+                    draft.cameras = draft.cameras.filter((c) => c.id !== selectedCamera.id);
+                    return draft;
+                  });
+                  setSelected(null);
+                }}
+                onUpdateWall={(patch) => {
+                  if (!selectedWall) return;
+                  applyMutation("Actualizar muro", (draft) => {
+                    const w = draft.walls.find((x) => x.id === selectedWall.id);
+                    if (w) Object.assign(w, patch);
+                    return draft;
+                  });
+                }}
+                onDeleteWall={() => {
+                  if (!selectedWall) return;
+                  applyMutation("Eliminar muro", (draft) => {
+                    draft.walls = draft.walls.filter((w) => w.id !== selectedWall.id);
+                    return draft;
+                  });
+                  setSelected(null);
+                }}
+                onUpdateObject={(patch) => {
+                  if (!selectedObject) return;
+                  applyMutation("Actualizar objeto 3D", (draft) => {
+                    const o = draft.objects.find((x) => x.id === selectedObject.id);
+                    if (o) Object.assign(o, patch);
+                    return draft;
+                  });
+                }}
+                onDeleteObject={() => {
+                  if (!selectedObject) return;
+                  applyMutation("Eliminar objeto 3D", (draft) => {
+                    draft.objects = draft.objects.filter((o) => o.id !== selectedObject.id);
+                    return draft;
+                  });
+                  setSelected(null);
+                }}
+                onDeselect={() => setSelected(null)}
+              />
             )}
           </div>
         </aside>
 
-        {/* Center Interactive 2D Floor Plan Canvas */}
+        {/* Columna Central: Visor Interactivo 2D en Canvas HTML5 */}
         <main className="col-span-5 relative h-full overflow-hidden xl:col-span-6">
           <Canvas2DViewport
             ref={canvas2dRef}
@@ -1493,7 +797,7 @@ export function SimulatorWorkspace() {
             onFinishCalibrationLine={(pxDist) => setPendingCalibPx(pxDist)}
           />
 
-          {/* Visual Scale Calibration Popover Dialog */}
+          {/* Diálogo de Calibración Métrica Visual */}
           {pendingCalibPx !== null && (
             <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 backdrop-blur-xs">
               <form
@@ -1543,7 +847,7 @@ export function SimulatorWorkspace() {
           )}
         </main>
 
-        {/* Right Split Column: Exact 3D Camera POV + Lateral Elevation Profile */}
+        {/* Columna Derecha: Visor 3D POV Exacto + Elevación Lateral */}
         <section className="col-span-4 flex h-full flex-col overflow-hidden border-l border-slate-800">
           <div className="h-[64%] border-b border-slate-800">
             <Viewport3DPov
@@ -1567,7 +871,7 @@ export function SimulatorWorkspace() {
         </section>
       </div>
 
-      {/* Synchronized Camera Catalog Modal */}
+      {/* Modal CRUD del Catálogo Sincronizado */}
       <CatalogManagerModal
         isOpen={isCatalogOpen}
         catalog={catalog}
@@ -1577,9 +881,9 @@ export function SimulatorWorkspace() {
         onImportCsv={handleImportCatalogCsv}
       />
 
-      {/* Toast Notification */}
+      {/* Notificación Toast */}
       {toast && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-md rounded-lg border border-sky-500/60 bg-slate-900/95 px-4 py-2.5 text-xs font-medium text-sky-100 shadow-2xl">
+        <div className="fixed bottom-4 right-4 z-50 max-w-md rounded-lg border border-sky-500/60 bg-slate-900/95 px-4 py-2.5 text-xs font-medium text-sky-100 shadow-2xl animate-fadeIn">
           {toast}
         </div>
       )}

@@ -1,7 +1,7 @@
 /**
- * Behavioral Pattern: Strategy (refactoring.guru/design-patterns/strategy)
- * Client-side 60fps optical FOV, IEC 62676-4 DORI, and 2D angular raycast occlusion engine,
- * mathematically identical to backend-python's Iec62676DoriStrategy + AngularRaycastVisibilityStrategy.
+ * Patrón de Comportamiento: Strategy (refactoring.guru/design-patterns/strategy)
+ * Motor del lado cliente (a 60 fps) para FOV óptico, DORI según IEC 62676-4 y oclusión 2D por barrido angular de rayos,
+ * matemáticamente equivalente a las estrategias de Python (Iec62676DoriStrategy + AngularRaycastVisibilityStrategy).
  */
 import {
   CameraAnalysisResult,

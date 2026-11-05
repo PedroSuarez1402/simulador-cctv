@@ -1,7 +1,7 @@
 /**
- * Structural Patterns: Facade & Adapter
- * Centralizes REST communication between the Next.js frontend and the Node.js TypeScript API Gateway
- * (which in turn coordinates with the Python FastAPI Optical & Report Engine).
+ * Patrones Estructurales: Facade y Adapter
+ * Centraliza la comunicación REST entre el frontend Next.js y el API Gateway en Node.js (TypeScript),
+ * el cual a su vez coordina con el Motor Óptico y de Reportes en Python FastAPI.
  */
 import {
   CameraAnalysisResult,

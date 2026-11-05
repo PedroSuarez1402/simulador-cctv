@@ -1,5 +1,9 @@
 "use client";
 
+/**
+ * Capa de Presentación: Modal de Gestión del Catálogo de Cámaras.
+ * Permite listar, agregar, editar, eliminar modelos de cámara e importar especificaciones desde CSV.
+ */
 import React, { useState } from "react";
 import { X, Plus, Trash2, Upload, Save } from "lucide-react";
 import { CameraCatalogItem } from "@/domain/types";
