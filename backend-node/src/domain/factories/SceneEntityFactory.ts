@@ -1,9 +1,9 @@
 /**
- * Creational Patterns: Factory Method & Prototype
- *  - Factory Method (refactoring.guru/design-patterns/factory-method): Creates normalized scene entities
- *    (PlacedCamera from CameraCatalogItem, PlacedSceneObject mapped to optimized .glb models, PlacedWall).
- *  - Prototype (refactoring.guru/design-patterns/prototype): Clones existing cameras/objects with offset
- *    coordinates while preserving calibrated optical parameters.
+ * Patrones Creacionales: Factory Method y Prototype
+ *  - Factory Method (refactoring.guru/design-patterns/factory-method): Crea entidades de escena normalizadas
+ *    (PlacedCamera a partir de CameraCatalogItem, PlacedSceneObject mapeado a modelos .glb optimizados, PlacedWall).
+ *  - Prototype (refactoring.guru/design-patterns/prototype): Clona cámaras/objetos existentes con coordenadas
+ *    desplazadas, preservando los parámetros ópticos calibrados.
  */
 import crypto from "crypto";
 import { CameraCatalogItem, parseLensSpecification } from "../entities/CameraCatalogItem";

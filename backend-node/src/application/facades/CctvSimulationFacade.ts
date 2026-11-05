@@ -1,8 +1,8 @@
 /**
- * Structural Pattern: Facade (refactoring.guru/design-patterns/facade)
- * Provides a clean, cohesive application interface to the Presentation controllers,
- * hiding the coordination between JSON repositories, CatalogSubject observers,
- * CSV importers, SceneEntityFactory, and PythonEngineAdapter REST calls.
+ * Patrón Estructural: Facade (refactoring.guru/design-patterns/facade)
+ * Proporciona una interfaz de aplicación limpia y cohesiva para los controladores de Presentación,
+ * ocultando la coordinación entre repositorios JSON, observadores de CatalogSubject,
+ * importadores CSV, SceneEntityFactory y llamadas REST a PythonEngineAdapter.
  */
 import crypto from "crypto";
 import {

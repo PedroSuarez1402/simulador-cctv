@@ -1,7 +1,7 @@
 /**
- * Infrastructure Layer: Prisma ORM Repository for CCTV Projects.
- * 100% Normalized relational persistence (Enfoque B) across projects,
- * project_cameras, project_walls, and project_scene_objects.
+ * Capa de Infraestructura: Repositorio Prisma ORM para Proyectos CCTV.
+ * Persistencia relacional 100% normalizada (Enfoque B) a través de projects,
+ * project_cameras, project_walls y project_scene_objects.
  */
 import { PrismaClient } from "@prisma/client";
 import {

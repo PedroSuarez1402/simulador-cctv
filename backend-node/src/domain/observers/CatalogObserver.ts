@@ -1,8 +1,8 @@
 /**
- * Behavioral Pattern: Observer (refactoring.guru/design-patterns/observer)
- * Decouples the Camera Catalog from persisted/active CCTV Projects: whenever a CameraCatalogItem
- * is edited (sensor mm, lens mm, megapixels, brand, model), all registered observers automatically
- * synchronize matching PlacedCamera instances across projects.
+ * Patrón de Comportamiento: Observer (refactoring.guru/design-patterns/observer)
+ * Desacopla el Catálogo de Cámaras de los Proyectos CCTV persistidos/activos: cada vez que se edita
+ * un CameraCatalogItem (sensor en mm, lente en mm, megapíxeles, marca, modelo), todos los observadores
+ * registrados sincronizan automáticamente las instancias coincidentes de PlacedCamera en los proyectos.
  */
 import { CameraCatalogItem, parseLensSpecification } from "../entities/CameraCatalogItem";
 import { CctvProject } from "../entities/ProjectModel";

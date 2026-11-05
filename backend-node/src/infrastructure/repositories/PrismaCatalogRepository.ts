@@ -1,6 +1,6 @@
 /**
- * Infrastructure Layer: Prisma ORM Repository for Camera Catalog.
- * Replaces the local JSON file with MySQL persistence.
+ * Capa de Infraestructura: Repositorio Prisma ORM para el Catálogo de Cámaras.
+ * Reemplaza el archivo JSON local con persistencia en MySQL.
  */
 import { PrismaClient } from "@prisma/client";
 import {
