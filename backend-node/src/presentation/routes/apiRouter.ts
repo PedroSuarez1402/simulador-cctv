@@ -8,6 +8,7 @@ import { SystemController } from "../controllers/SystemController";
 import { CatalogController } from "../controllers/CatalogController";
 import { ProjectController } from "../controllers/ProjectController";
 import { SimulationController } from "../controllers/SimulationController";
+import { createAuthRouter } from "./authRouter";
 
 export function createApiRouter(facade = new CctvSimulationFacade()): Router {
   const router = Router();
@@ -16,6 +17,11 @@ export function createApiRouter(facade = new CctvSimulationFacade()): Router {
   const catalogController = new CatalogController(facade);
   const projectController = new ProjectController(facade);
   const simulationController = new SimulationController(facade);
+
+  // --- Módulo de Autenticación Corporativa Híbrida ---
+  const authRouter = createAuthRouter();
+  router.use("/auth", authRouter);
+  router.use("/v1/auth", authRouter); // compatibilidad retroactiva
 
   // --- Diagnóstico de Sistema ---
   router.get("/health", systemController.getHealth);

@@ -19,7 +19,12 @@ import {
   Hand,
   Eye,
   RotateCcw,
+  LogOut,
+  KeyRound,
+  User as UserIcon,
+  ChevronDown,
 } from "lucide-react";
+import { useAuth } from "@/presentation/context/AuthContext";
 import {
   CameraAnalysisResult,
   CameraCatalogItem,
@@ -100,6 +105,9 @@ export function SimulatorWorkspace() {
   const [leftTab, setLeftTab] = useState<"palette" | "inspector">("palette");
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
   const [savedProjectId, setSavedProjectId] = useState<string | null>(null);
+
+  const { user, logout, openChangePasswordModal } = useAuth();
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
   const [backendHealth, setBackendHealth] = useState<{
     nodeOnline: boolean;
@@ -681,6 +689,83 @@ export function SimulatorWorkspace() {
             <FileText className="h-3.5 w-3.5" />
             <span>{exportingFormat === "docx" ? "Generando Word..." : "Exportar Word"}</span>
           </button>
+
+          {/* User Session Pill & Dropdown */}
+          {user && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsUserMenuOpen((prev) => !prev)}
+                className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/90 pl-1.5 pr-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700 transition"
+              >
+                {user.foto_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.foto_url}
+                    alt={user.nombre}
+                    className="h-6 w-6 rounded-full object-cover border border-sky-500/50"
+                  />
+                ) : (
+                  <div className="flex h-6 w-6 items-center justify-center rounded-full bg-sky-700 text-[11px] font-bold text-white uppercase">
+                    {user.nombre ? user.nombre.charAt(0) : "U"}
+                  </div>
+                )}
+                <div className="flex flex-col text-left leading-tight">
+                  <span className="font-semibold text-white max-w-[120px] truncate text-[11px]">
+                    {user.nombre}
+                  </span>
+                  <span className="text-[9px] text-sky-400 max-w-[120px] truncate">
+                    {user.cargo || user.email}
+                  </span>
+                </div>
+                <ChevronDown className="h-3 w-3 text-slate-400 ml-0.5" />
+              </button>
+
+              {isUserMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setIsUserMenuOpen(false)}
+                  />
+                  <div className="absolute right-0 top-full mt-1.5 z-40 w-56 rounded-xl border border-slate-700 bg-slate-900 p-2 shadow-xl animate-fadeIn">
+                    <div className="px-2.5 py-2 border-b border-slate-800 mb-1">
+                      <p className="text-xs font-bold text-white truncate">{user.nombre}</p>
+                      <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
+                      {user.cargo && (
+                        <p className="mt-1 text-[10px] text-sky-400 bg-sky-950/70 border border-sky-800/40 rounded px-1.5 py-0.5 inline-block">
+                          {user.cargo}
+                        </p>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        openChangePasswordModal();
+                      }}
+                      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-slate-300 hover:bg-slate-800 hover:text-white transition"
+                    >
+                      <KeyRound className="h-3.5 w-3.5 text-sky-400" />
+                      <span>Cambiar contraseña</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        logout();
+                      }}
+                      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-rose-400 hover:bg-rose-950/50 transition mt-1"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Cerrar sesión</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
       </header>
 
