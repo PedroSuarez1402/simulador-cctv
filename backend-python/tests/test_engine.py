@@ -1,3 +1,6 @@
+"""
+Pruebas Unitarias y de Integración para el Motor de Simulación Óptica y Generación de Reportes.
+"""
 import base64
 from app.presentation.routes import (
     analyze_optics_and_visibility,
@@ -141,3 +144,40 @@ def test_pdf_and_docx_export_plus_pdf_rasterization():
     assert docx_res.status_code == 200
     assert docx_res.body[:2] == b"PK"
     assert len(docx_res.body) > 10000
+
+
+def test_core_settings():
+    from app.core import settings
+    assert settings.PORT == 8001
+    assert "Simulador CCTV" in settings.APP_NAME
+
+
+def test_calculo_fov_error():
+    import pytest
+    from app.core.exceptions import CalculoFovError
+    from app.domain.entities.camera import CameraOpticalInput
+    from app.domain.strategies.dori_strategy import Iec62676DoriStrategy
+
+    strategy = Iec62676DoriStrategy()
+    cam = CameraOpticalInput(
+        id="bad-cam",
+        name="Cam Invalida",
+        x_m=0.0,
+        y_m=0.0,
+        mount_height_m=3.0,
+        tilt_deg=10.0,
+        pan_deg=0.0,
+        focal_length_mm=-1.0,
+        sensor_width_mm=5.37,
+        sensor_height_mm=3.04,
+        resolution_mp=2.0,
+        horizontal_pixels=1920,
+        vertical_pixels=1080,
+        max_reach_m=20.0,
+    )
+    with pytest.raises(CalculoFovError) as exc_info:
+        strategy.compute_optics_and_dori(cam)
+
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.error_code == "CALCULO_FOV_ERROR"
+

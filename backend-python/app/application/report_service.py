@@ -1,5 +1,5 @@
 """
-Application Layer: Report Export & PDF Rasterization Service.
+Capa de Aplicación: Servicio de Exportación de Informes y Rasterización de PDF.
 """
 import base64
 from typing import Tuple
@@ -8,7 +8,7 @@ from app.domain.builders.report_builder import (
     ReportBuilderFactory,
     ReportDirector,
 )
-from app.infrastructure.image_adapter import ImageDocumentAdapter
+from app.infrastructure.adapters.image_adapter import ImageDocumentAdapter
 
 
 class ReportApplicationService:

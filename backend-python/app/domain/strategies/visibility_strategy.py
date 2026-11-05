@@ -1,12 +1,13 @@
 """
-Behavioral Pattern: Strategy (refactoring.guru/design-patterns/strategy)
-2D Visibility & Blind-Spot Occlusion Strategy using angular ray-sweep against walls and 3D obstacles,
-incorporating 3D elevation line-of-sight checks and transparent glass ('vidrio') pass-through.
+Patrón de Comportamiento: Strategy (refactoring.guru/design-patterns/strategy)
+Estrategia de Visibilidad 2D y Oclusión de Puntos Ciegos mediante barrido angular de rayos contra muros y obstáculos 3D,
+incorporando verificación de línea de visión en elevación 3D y traspaso en vidrios transparentes ('vidrio').
 """
 from abc import ABC, abstractmethod
 import math
 from typing import List, Tuple, Optional
-from app.domain.models import CameraOpticalInput, WallSegment, ObstacleBox
+from app.domain.entities.camera import CameraOpticalInput
+from app.domain.entities.geometry import ObstacleBox, WallSegment
 
 
 Segment2D = Tuple[float, float, float, float, float]  # x1, y1, x2, y2, obstacle_height_m
@@ -22,7 +23,7 @@ def _ray_segment_intersection(
     x2: float,
     y2: float,
 ) -> Optional[float]:
-    """Returns ray distance t >= 0 if ray (ox, oy) + t*(dx, dy) hits segment (x1,y1)-(x2,y2)."""
+    """Retorna la distancia del rayo t >= 0 si el rayo (ox, oy) + t*(dx, dy) interseca el segmento (x1,y1)-(x2,y2)."""
     sx = x2 - x1
     sy = y2 - y1
     denom = dx * sy - dy * sx

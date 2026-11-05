@@ -1,7 +1,7 @@
 """
-Clean-room glTF 2.0 Binary (.glb) 3D Asset Generator for Simulador CCTV.
-Generates lightweight, GPU-optimized multi-material .glb models from scratch
-without any third-party proprietary geometry or textures.
+Generador de Recursos 3D en Binario glTF 2.0 (.glb) para Simulador CCTV.
+Genera modelos .glb ligeros, multimaterial y optimizados para GPU desde cero,
+sin geometrías ni texturas propietarias de terceros.
 """
 import json
 import math

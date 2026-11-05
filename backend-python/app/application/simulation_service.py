@@ -1,14 +1,10 @@
 """
-Application Layer: Optical & Visibility Simulation Service.
-Coordinates DoriCalculationStrategy and VisibilityStrategy across all cameras in a scene.
+Capa de Aplicación: Servicio de Simulación Óptica y Visibilidad.
+Coordina DoriCalculationStrategy y VisibilityStrategy para todas las cámaras de una escena.
 """
 from typing import List
-from app.domain.models import (
-    CameraAnalysisResult,
-    CameraOpticalInput,
-    ObstacleBox,
-    WallSegment,
-)
+from app.domain.entities.camera import CameraAnalysisResult, CameraOpticalInput
+from app.domain.entities.geometry import ObstacleBox, WallSegment
 from app.domain.strategies.dori_strategy import DoriCalculationStrategy, Iec62676DoriStrategy
 from app.domain.strategies.visibility_strategy import (
     AngularRaycastVisibilityStrategy,

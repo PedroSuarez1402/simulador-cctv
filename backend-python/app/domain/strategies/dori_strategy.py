@@ -1,11 +1,12 @@
 """
-Behavioral Pattern: Strategy (refactoring.guru/design-patterns/strategy)
-Encapsulates interchangeable optical & DORI calculation algorithms (IEC 62676-4 vs Custom/Johnson).
+Patrón de Comportamiento: Strategy (refactoring.guru/design-patterns/strategy)
+Encapsula algoritmos intercambiables de cálculo óptico y DORI (estándar IEC 62676-4 frente a personalizados/Johnson).
 """
 from abc import ABC, abstractmethod
 import math
 from typing import List, Tuple
-from app.domain.models import CameraOpticalInput, DoriBand
+from app.core.exceptions import CalculoFovError
+from app.domain.entities.camera import CameraOpticalInput, DoriBand
 
 
 class DoriCalculationStrategy(ABC):
@@ -14,7 +15,7 @@ class DoriCalculationStrategy(ABC):
         self, cam: CameraOpticalInput
     ) -> Tuple[float, float, float, float, float, float, List[DoriBand]]:
         """
-        Returns:
+        Retorna:
           (hfov_deg, vfov_deg, dead_zone_m, dead_zone_width_m,
            effective_reach_m, fov_width_at_reach_m, dori_bands)
         """
@@ -23,11 +24,11 @@ class DoriCalculationStrategy(ABC):
 
 class Iec62676DoriStrategy(DoriCalculationStrategy):
     """
-    Standard IEC/EN 62676-4 rectilinear pinhole model with 3D tilted frustum projection:
+    Modelo pinhole rectilíneo estándar IEC/EN 62676-4 con proyección 3D de tronco piramidal inclinado:
       HFOV = 2 * atan(w_sensor / (2 * f))
       VFOV = 2 * atan(h_sensor / (2 * f))
-      DORI thresholds: Identification (250 PPM), Recognition (125 PPM),
-                       Observation (62 PPM), Detection (25 PPM).
+      Umbrales DORI: Identificación (250 PPM), Reconocimiento (125 PPM),
+                     Observación (62 PPM), Detección (25 PPM).
     """
 
     THRESHOLDS = [
@@ -40,6 +41,19 @@ class Iec62676DoriStrategy(DoriCalculationStrategy):
     def compute_optics_and_dori(
         self, cam: CameraOpticalInput
     ) -> Tuple[float, float, float, float, float, float, List[DoriBand]]:
+        if cam.focal_length_mm <= 0:
+            raise CalculoFovError(
+                f"Distancia focal inválida ({cam.focal_length_mm} mm) en cámara '{cam.name}'. Debe ser mayor a 0.",
+                camera_id=cam.id,
+                details={"focal_length_mm": cam.focal_length_mm},
+            )
+        if cam.sensor_width_mm <= 0 or cam.sensor_height_mm <= 0:
+            raise CalculoFovError(
+                f"Dimensiones de sensor inválidas ({cam.sensor_width_mm}x{cam.sensor_height_mm} mm) en cámara '{cam.name}'.",
+                camera_id=cam.id,
+                details={"sensor_width_mm": cam.sensor_width_mm, "sensor_height_mm": cam.sensor_height_mm},
+            )
+
         focal = max(0.5, cam.focal_length_mm)
         sw = max(1.0, cam.sensor_width_mm)
         sh = max(0.75, cam.sensor_height_mm)

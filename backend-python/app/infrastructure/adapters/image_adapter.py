@@ -1,7 +1,8 @@
 """
-Structural Pattern: Adapter (refactoring.guru/design-patterns/adapter)
-Adapts external binary formats (Base64 DataURLs, raw PDF documents via pypdfium2, and Pillow images)
-into normalized PNG byte streams and dimension tuples consumed by the domain report builders and API.
+Patrón Estructural: Adapter (refactoring.guru/design-patterns/adapter)
+Capa de Infraestructura - Adaptadores:
+Adapta formatos binarios externos (DataURLs en Base64, documentos PDF vía pypdfium2 e imágenes Pillow)
+a flujos de bytes PNG normalizados y tuplas de dimensiones utilizadas por los constructores de informes y la API.
 """
 import base64
 from io import BytesIO
@@ -11,7 +12,7 @@ import pypdfium2 as pdfium
 
 
 class ImageDocumentAdapter:
-    """Normalizes DataURL images and PDF documents into clean PNG buffers."""
+    """Normaliza imágenes DataURL y documentos PDF en buffers PNG limpios."""
 
     @staticmethod
     def decode_data_url_to_png(
@@ -19,7 +20,7 @@ class ImageDocumentAdapter:
         fallback_label: str = "Sin captura disponible",
         fallback_size: Tuple[int, int] = (800, 450),
     ) -> Tuple[BytesIO, int, int]:
-        """Decodes a data:image/...;base64,... string into a normalized RGB PNG BytesIO and (width, height)."""
+        """Decodifica una cadena data:image/...;base64,... en un BytesIO PNG RGB normalizado y (ancho, alto)."""
         if data_url and data_url.strip():
             raw_b64 = data_url.strip()
             if "," in raw_b64 and raw_b64.startswith("data:"):
@@ -41,7 +42,7 @@ class ImageDocumentAdapter:
             except Exception:
                 pass
 
-        # Clean-room fallback banner if no image was captured
+        # Banner de respaldo limpio en caso de que no haya imagen capturada
         w, h = fallback_size
         placeholder = Image.new("RGB", (w, h), (15, 23, 42))
         draw = ImageDraw.Draw(placeholder)
@@ -57,8 +58,8 @@ class ImageDocumentAdapter:
         pdf_bytes: bytes, page_index: int = 0, scale: float = 2.0
     ) -> Tuple[str, int, int, int]:
         """
-        Renders a PDF page into a PNG DataURL using pypdfium2.
-        Returns (data_url, width_px, height_px, page_count).
+        Renderiza una página de un archivo PDF a PNG DataURL utilizando pypdfium2.
+        Retorna (data_url, width_px, height_px, page_count).
         """
         doc = pdfium.PdfDocument(pdf_bytes)
         try:
@@ -75,3 +76,4 @@ class ImageDocumentAdapter:
             return f"data:image/png;base64,{b64}", pil_image.width, pil_image.height, page_count
         finally:
             doc.close()
+

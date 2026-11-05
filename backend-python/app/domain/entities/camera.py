@@ -1,9 +1,14 @@
+"""
+Capa de Dominio - Entidades de Cámara y Métricas Ópticas:
+Define las estructuras inmutables para parámetros de cámara, bandas DORI y resultados de análisis.
+"""
 from dataclasses import dataclass, field
-from typing import List, Tuple, Optional
+from typing import List, Tuple
 
 
 @dataclass(frozen=True)
 class CameraOpticalInput:
+    """Parámetros ópticos de entrada calibrados de una cámara en la escena."""
     id: str
     name: str
     x_m: float
@@ -21,31 +26,9 @@ class CameraOpticalInput:
     target_height_m: float = 1.6
 
 
-@dataclass(frozen=True)
-class WallSegment:
-    id: str
-    x1_m: float
-    y1_m: float
-    x2_m: float
-    y2_m: float
-    height_m: float
-    wall_type: str = "muro"  # "muro" (opaque) | "vidrio" (transparent)
-
-
-@dataclass(frozen=True)
-class ObstacleBox:
-    id: str
-    x_m: float
-    y_m: float
-    width_m: float
-    depth_m: float
-    height_m: float
-    rotation_deg: float
-    blocks_vision: bool = True
-
-
 @dataclass
 class DoriBand:
+    """Banda de resolución espacial y densidad de píxeles según la norma IEC 62676-4."""
     level: str
     ppm_threshold: float
     start_m: float
@@ -56,6 +39,7 @@ class DoriBand:
 
 @dataclass
 class CameraAnalysisResult:
+    """Resultado del cálculo óptico, zonas ciegas, alcance y visibilidad 2D de una cámara."""
     camera_id: str
     hfov_deg: float
     vfov_deg: float
@@ -67,3 +51,4 @@ class CameraAnalysisResult:
     visibility_polygon_m: List[Tuple[float, float]] = field(default_factory=list)
     unoccluded_cone_m: List[Tuple[float, float]] = field(default_factory=list)
     occluded_area_ratio: float = 0.0
+

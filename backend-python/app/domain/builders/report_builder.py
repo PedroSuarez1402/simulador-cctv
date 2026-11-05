@@ -1,10 +1,11 @@
 """
-Creational Patterns: Builder & Factory Method
-  - Builder (refactoring.guru/design-patterns/builder): Constructs complex multi-section CCTV engineering
-    reports step-by-step (Cover/Header -> Executive Metrics -> DORI Legend -> General 2D Plan ->
-    Camera Inventory Table -> Per-Camera 3D POV Sheets) across heterogeneous representations (PDF & Word).
-  - Factory Method (refactoring.guru/design-patterns/factory-method): Instantiates the concrete builder
-    matching the requested export format ('pdf' vs 'docx').
+Patrones Creacionales: Builder y Factory Method
+  - Builder (refactoring.guru/design-patterns/builder): Construye paso a paso informes de ingeniería
+    de CCTV complejos y multisección (Portada/Encabezado -> Métricas Ejecutivas -> Leyenda DORI ->
+    Plano General 2D -> Tabla de Inventario de Cámaras -> Fichas de Punto de Vista 3D por Cámara)
+    a través de representaciones heterogéneas (PDF y Word).
+  - Factory Method (refactoring.guru/design-patterns/factory-method): Instancia el constructor concreto
+    correspondiente al formato de exportación solicitado ('pdf' o 'docx').
 """
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -34,7 +35,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
-from app.infrastructure.image_adapter import ImageDocumentAdapter
+from app.infrastructure.adapters.image_adapter import ImageDocumentAdapter
 
 
 @dataclass
