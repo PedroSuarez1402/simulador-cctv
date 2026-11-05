@@ -1,7 +1,7 @@
 /**
- * Structural Pattern: Adapter (refactoring.guru/design-patterns/adapter)
- * Adapts the camelCase TypeScript domain model of Node.js into the snake_case REST contract
- * of the Python FastAPI Optical & Report Engine (http://127.0.0.1:8001/api/v1).
+ * Patrón Estructural: Adapter (refactoring.guru/design-patterns/adapter)
+ * Adapta el modelo de dominio en camelCase de TypeScript (Node.js) al contrato REST en snake_case
+ * del Motor Óptico y de Reportes en Python FastAPI (http://127.0.0.1:8001/api/v1).
  */
 import { getResolutionPixelsFromMp } from "../../domain/entities/CameraCatalogItem";
 import { PlacedCamera, PlacedSceneObject, PlacedWall } from "../../domain/entities/ProjectModel";
