@@ -2,6 +2,7 @@
  * Capa de Presentación - Layout: Toolbar
  * Barra de herramientas principal para selección de modos (selección, mover lienzo, muros, vidrio, calibrar),
  * historial de acciones (Deshacer/Rehacer), ajuste de zoom y catálogo de cámaras.
+ * Implementa el componente atómico Button para consistencia visual y accesibilidad.
  */
 import React from "react";
 import {
@@ -17,6 +18,7 @@ import {
   Database,
 } from "lucide-react";
 import { ActiveToolMode } from "@/presentation/hooks/useCanvasDraw";
+import { Button } from "@/presentation/components/ui";
 
 export interface ToolbarProps {
   toolMode: ActiveToolMode;
@@ -44,140 +46,115 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onOpenCatalog,
 }) => {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs select-none">
+    <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-200 bg-white/95 px-3 py-1.5 text-xs select-none shadow-2xs text-slate-700">
       {/* Modos de Herramienta */}
       <div className="flex items-center gap-1">
-        <button
-          type="button"
+        <Button
+          variant={toolMode === "select" ? "primary" : "secondary"}
+          size="sm"
           onClick={() => setToolMode("select")}
-          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition ${
-            toolMode === "select"
-              ? "bg-sky-600 text-white shadow-sm"
-              : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-          }`}
+          icon={<MousePointer className="h-3.5 w-3.5" />}
           title="Modo Selección y Edición (V)"
         >
-          <MousePointer className="h-3.5 w-3.5" />
-          <span>Seleccionar</span>
-        </button>
+          Seleccionar
+        </Button>
 
-        <button
-          type="button"
+        <Button
+          variant={toolMode === "pan" ? "primary" : "secondary"}
+          size="sm"
           onClick={() => setToolMode("pan")}
-          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition ${
-            toolMode === "pan"
-              ? "bg-sky-600 text-white shadow-sm"
-              : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-          }`}
+          icon={<Hand className="h-3.5 w-3.5" />}
           title="Mover Plano (H)"
         >
-          <Hand className="h-3.5 w-3.5" />
-          <span>Mover</span>
-        </button>
+          Mover
+        </Button>
 
-        <div className="h-4 w-[1px] bg-slate-800 mx-1" />
+        <div className="h-4 w-[1px] bg-slate-200 mx-1" />
 
-        <button
-          type="button"
+        <Button
+          variant={toolMode === "draw_wall_muro" ? "warning" : "secondary"}
+          size="sm"
           onClick={() => setToolMode("draw_wall_muro")}
-          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition ${
-            toolMode === "draw_wall_muro"
-              ? "bg-amber-600 text-white shadow-sm"
-              : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-          }`}
+          icon={<BrickWall className={`h-3.5 w-3.5 ${toolMode === "draw_wall_muro" ? "text-white" : "text-amber-600"}`} />}
           title="Trazar Muro Opaco"
         >
-          <BrickWall className="h-3.5 w-3.5 text-amber-400" />
-          <span>Muro</span>
-        </button>
+          Muro
+        </Button>
 
-        <button
-          type="button"
+        <Button
+          variant={toolMode === "draw_wall_vidrio" ? "teal" : "secondary"}
+          size="sm"
           onClick={() => setToolMode("draw_wall_vidrio")}
-          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition ${
-            toolMode === "draw_wall_vidrio"
-              ? "bg-cyan-600 text-white shadow-sm"
-              : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-          }`}
+          icon={<Eye className={`h-3.5 w-3.5 ${toolMode === "draw_wall_vidrio" ? "text-white" : "text-teal-600"}`} />}
           title="Trazar Tabique de Vidrio Translúcido"
         >
-          <Eye className="h-3.5 w-3.5 text-cyan-400" />
-          <span>Vidrio</span>
-        </button>
+          Vidrio
+        </Button>
 
-        <button
-          type="button"
+        <Button
+          variant={toolMode === "calibrate_scale" ? "success" : "secondary"}
+          size="sm"
           onClick={() => setToolMode("calibrate_scale")}
-          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition ${
-            toolMode === "calibrate_scale"
-              ? "bg-emerald-600 text-white shadow-sm"
-              : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-          }`}
+          icon={<Ruler className={`h-3.5 w-3.5 ${toolMode === "calibrate_scale" ? "text-white" : "text-emerald-600"}`} />}
           title="Calibrar Escala Métrica Real"
         >
-          <Ruler className="h-3.5 w-3.5 text-emerald-400" />
-          <span>Calibrar</span>
-        </button>
+          Calibrar
+        </Button>
       </div>
 
       {/* Acciones de Edición, Zoom y Visualización */}
       <div className="flex items-center gap-1.5">
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="icon-sm"
           onClick={onUndo}
           disabled={!canUndo}
-          className="flex items-center gap-1 rounded-lg bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-40 transition"
+          icon={<Undo2 className="h-3.5 w-3.5" />}
           title="Deshacer (Ctrl+Z)"
-        >
-          <Undo2 className="h-3.5 w-3.5" />
-        </button>
+        />
 
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="icon-sm"
           onClick={onRedo}
           disabled={!canRedo}
-          className="flex items-center gap-1 rounded-lg bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-40 transition"
+          icon={<Redo2 className="h-3.5 w-3.5" />}
           title="Rehacer (Ctrl+Y)"
-        >
-          <Redo2 className="h-3.5 w-3.5" />
-        </button>
+        />
 
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="sm"
           onClick={onFitToScreen}
-          className="flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-slate-300 hover:bg-slate-700 transition"
+          icon={<Maximize2 className="h-3.5 w-3.5" />}
           title="Ajustar Plano a la Pantalla"
         >
-          <Maximize2 className="h-3.5 w-3.5" />
-          <span>Ajustar</span>
-        </button>
+          Ajustar
+        </Button>
 
-        <button
-          type="button"
+        <Button
+          variant={showAllDoriCones ? "outline" : "secondary"}
+          size="sm"
           onClick={() => setShowAllDoriCones(!showAllDoriCones)}
-          className={`flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition ${
-            showAllDoriCones
-              ? "bg-sky-950 text-sky-400 border border-sky-800/60"
-              : "bg-slate-800 text-slate-400"
-          }`}
+          icon={<Layers className="h-3.5 w-3.5 text-sky-700" />}
+          className={showAllDoriCones ? "bg-sky-50 text-sky-800 border-sky-200" : ""}
           title="Alternar conos DORI de todas las cámaras"
         >
-          <Layers className="h-3.5 w-3.5" />
-          <span>Conos DORI</span>
-        </button>
+          Conos DORI
+        </Button>
 
-        <div className="h-4 w-[1px] bg-slate-800 mx-1" />
+        <div className="h-4 w-[1px] bg-slate-200 mx-1" />
 
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="sm"
           onClick={onOpenCatalog}
-          className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-950/60 px-2.5 py-1 text-sky-300 hover:bg-sky-900/60 transition"
+          icon={<Database className="h-3.5 w-3.5 text-sky-700" />}
+          title="Abrir Catálogo de Cámaras"
         >
-          <Database className="h-3.5 w-3.5" />
-          <span>Catálogo</span>
-        </button>
+          Catálogo
+        </Button>
       </div>
     </div>
   );
 };
-

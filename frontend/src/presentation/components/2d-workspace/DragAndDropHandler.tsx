@@ -50,6 +50,7 @@ export interface DragAndDropHandlerProps {
   ) => void;
   onLiveScenePreview: (previewScene: ProjectSceneState) => void;
   onFinishCalibrationLine: (pixelDistance: number) => void;
+  onDropFloorplanFile?: (file: File) => void;
 }
 
 export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
@@ -441,6 +442,16 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
+
+    // Detección directa de archivos soltados sobre el plano (PDF, JPG, PNG, WEBP)
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const file = e.dataTransfer.files[0];
+      if (props.onDropFloorplanFile && /\.(pdf|png|jpe?g|webp|bmp)$/i.test(file.name)) {
+        props.onDropFloorplanFile(file);
+        return;
+      }
+    }
+
     const coords = clientToPlanCoords(e.clientX, e.clientY);
     const catalogId = e.dataTransfer.getData("application/x-cctv-catalog-id");
     if (catalogId) {

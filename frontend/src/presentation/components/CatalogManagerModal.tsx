@@ -7,6 +7,7 @@
 import React, { useState } from "react";
 import { X, Plus, Trash2, Upload, Save } from "lucide-react";
 import { CameraCatalogItem } from "@/domain/types";
+import { Button, Input, Select } from "@/presentation/components/ui";
 
 interface Props {
   isOpen: boolean;
@@ -139,43 +140,43 @@ export function CatalogManagerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs animate-fadeIn">
+      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-800 shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50/80">
           <div>
-            <h2 className="text-base font-bold text-white">
+            <h2 className="text-base font-bold text-slate-900">
               Catálogo Técnico de Cámaras (Sincronizado en Tiempo Real)
             </h2>
-            <p className="text-xs text-slate-400">
-              Al editar el tamaño del sensor (mm), la lente (mm) o los megapíxeles, todas las cámaras asociadas en el plano recalculan su FOV y DORI automáticamente.
+            <p className="text-xs text-slate-500 mt-0.5">
+              Al editar el sensor (mm), la lente (mm) o los megapíxeles, las cámaras en el plano recalculan su FOV y DORI automáticamente.
             </p>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
+            icon={<X className="h-5 w-5" />}
+          />
         </div>
 
         {/* Body */}
-        <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto p-5 md:grid-cols-12">
+        <div className="grid flex-1 grid-cols-1 gap-5 overflow-y-auto p-6 md:grid-cols-12">
           {/* Left: Catalog Table */}
           <div className="flex flex-col gap-3 md:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="sm"
                 onClick={startNew}
-                className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500"
+                icon={<Plus className="h-3.5 w-3.5" />}
               >
-                <Plus className="h-3.5 w-3.5" /> Nueva Cámara
-              </button>
+                Nueva Cámara
+              </Button>
 
-              <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700">
-                <Upload className="h-3.5 w-3.5 text-sky-400" />
-                Importar CSV (Marca,Modelo,MP,Lente,Sensor,Alcance)
+              <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 shadow-2xs transition">
+                <Upload className="h-3.5 w-3.5 text-sky-700" />
+                <span>Importar CSV</span>
                 <input
                   type="file"
                   accept=".csv,.txt"
@@ -185,48 +186,47 @@ export function CatalogManagerModal({
               </label>
             </div>
 
-            <div className="max-h-[55vh] overflow-y-auto rounded-lg border border-slate-800">
+            <div className="max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200 shadow-2xs">
               <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-slate-950 text-slate-400">
+                <thead className="sticky top-0 bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
                   <tr>
-                    <th className="px-3 py-2">Marca / Modelo</th>
-                    <th className="px-3 py-2">MP</th>
-                    <th className="px-3 py-2">Lente (mm)</th>
-                    <th className="px-3 py-2">Sensor (mm)</th>
-                    <th className="px-3 py-2 text-right">Acciones</th>
+                    <th className="px-3 py-2.5">Marca / Modelo</th>
+                    <th className="px-3 py-2.5">MP</th>
+                    <th className="px-3 py-2.5">Lente (mm)</th>
+                    <th className="px-3 py-2.5">Sensor (mm)</th>
+                    <th className="px-3 py-2.5 text-right">Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800 bg-slate-900/60">
+                <tbody className="divide-y divide-slate-100 bg-white">
                   {catalog.map((item) => (
                     <tr
                       key={item.id}
                       onClick={() => selectForEdit(item)}
-                      className={`cursor-pointer transition hover:bg-slate-800/80 ${
-                        editingId === item.id ? "bg-sky-950/50" : ""
+                      className={`cursor-pointer transition hover:bg-slate-50 ${
+                        editingId === item.id ? "bg-sky-50/80 font-medium" : ""
                       }`}
                     >
-                      <td className="px-3 py-2 font-medium text-white">
+                      <td className="px-3 py-2 font-medium text-slate-900">
                         {item.brand} {item.model}
                       </td>
-                      <td className="px-3 py-2 text-sky-400 font-semibold">
+                      <td className="px-3 py-2 text-sky-700 font-bold">
                         {item.megapixels} MP
                       </td>
-                      <td className="px-3 py-2">{item.lensSpec} mm</td>
-                      <td className="px-3 py-2 text-slate-300">
+                      <td className="px-3 py-2 text-slate-600">{item.lensSpec} mm</td>
+                      <td className="px-3 py-2 text-slate-500">
                         {item.sensorFormatLabel} ({item.sensorWidthMm}×{item.sensorHeightMm})
                       </td>
                       <td className="px-3 py-2 text-right">
-                        <button
-                          type="button"
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
                           onClick={(ev) => {
                             ev.stopPropagation();
                             void onDeleteItem(item.id);
                           }}
-                          className="rounded p-1 text-red-400 hover:bg-red-950/60"
+                          icon={<Trash2 className="h-3.5 w-3.5 text-slate-400 hover:text-rose-600" />}
                           title="Eliminar modelo"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        />
                       </td>
                     </tr>
                   ))}
@@ -238,159 +238,131 @@ export function CatalogManagerModal({
           {/* Right: Specification Editor Form */}
           <form
             onSubmit={handleSubmit}
-            className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-950/70 p-4 md:col-span-5"
+            className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-5 shadow-2xs md:col-span-5"
           >
-            <h3 className="text-sm font-semibold text-sky-400">
+            <h3 className="text-sm font-bold text-slate-900">
               {editingId ? "Editar Especificación Técnica" : "Crear Nuevo Modelo en Catálogo"}
             </h3>
 
             <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <label className="flex flex-col gap-1">
-                <span className="text-slate-400">Fabricante / Línea</span>
-                <input
-                  required
-                  value={brand}
-                  onChange={(e) => setBrand(e.target.value)}
-                  className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
-                />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-slate-400">Modelo</span>
-                <input
-                  required
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
-                />
-              </label>
+              <Input
+                label="Fabricante / Línea"
+                required
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+              />
 
-              <label className="flex flex-col gap-1">
-                <span className="text-slate-400">Formato Carcasa</span>
-                <select
-                  value={category}
-                  onChange={(e) =>
-                    setCategory(e.target.value as CameraCatalogItem["category"])
-                  }
-                  className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
-                >
-                  <option value="dome">Domo</option>
-                  <option value="turret">Turret</option>
-                  <option value="bullet">Bullet</option>
-                  <option value="ptz">PTZ</option>
-                  <option value="box">Box</option>
-                </select>
-              </label>
+              <Input
+                label="Modelo"
+                required
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+              />
 
-              <label className="flex flex-col gap-1">
-                <span className="text-slate-400">Resolución (Megapíxeles)</span>
-                <input
-                  type="number"
-                  step="0.5"
-                  min={0.5}
-                  max={64}
-                  required
-                  value={megapixels}
-                  onChange={(e) => setMegapixels(parseFloat(e.target.value) || 2)}
-                  className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
-                />
-              </label>
+              <Select
+                label="Formato Carcasa"
+                value={category}
+                onChange={(e) =>
+                  setCategory(e.target.value as CameraCatalogItem["category"])
+                }
+                options={[
+                  { value: "dome", label: "Domo" },
+                  { value: "turret", label: "Turret" },
+                  { value: "bullet", label: "Bullet" },
+                  { value: "ptz", label: "PTZ" },
+                  { value: "box", label: "Box" },
+                ]}
+              />
 
-              <label className="flex flex-col gap-1">
-                <span className="text-slate-400">Lente mm (ej. 2.8 o 2.8-12)</span>
-                <input
-                  required
-                  value={lensSpec}
-                  onChange={(e) => setLensSpec(e.target.value)}
-                  className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
-                />
-              </label>
+              <Input
+                label="Resolución (Megapíxeles)"
+                type="number"
+                step="0.5"
+                min={0.5}
+                max={64}
+                required
+                value={megapixels}
+                onChange={(e) => setMegapixels(parseFloat(e.target.value) || 2)}
+              />
 
-              <label className="flex flex-col gap-1">
-                <span className="text-slate-400">Focal Inicial (mm)</span>
-                <input
-                  type="number"
-                  step="0.1"
-                  min={0.8}
-                  max={250}
-                  required
-                  value={defaultFocalMm}
-                  onChange={(e) => setDefaultFocalMm(parseFloat(e.target.value) || 2.8)}
-                  className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
-                />
-              </label>
+              <Input
+                label="Lente mm (ej. 2.8 o 2.8-12)"
+                required
+                value={lensSpec}
+                onChange={(e) => setLensSpec(e.target.value)}
+              />
 
-              <label className="flex flex-col gap-1">
-                <span className="text-slate-400">Formato Sensor</span>
-                <select
-                  value={sensorFormatLabel}
-                  onChange={(e) => handleSensorPresetChange(e.target.value)}
-                  className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
-                >
-                  {Object.keys(SENSOR_PRESETS).map((k) => (
-                    <option key={k} value={k}>
-                      {k}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Input
+                label="Focal Inicial (mm)"
+                type="number"
+                step="0.1"
+                min={0.8}
+                max={250}
+                required
+                value={defaultFocalMm}
+                onChange={(e) => setDefaultFocalMm(parseFloat(e.target.value) || 2.8)}
+              />
 
-              <label className="flex flex-col gap-1">
-                <span className="text-slate-400">Alcance Base (m)</span>
-                <input
-                  type="number"
-                  step="1"
-                  min={4}
-                  max={250}
-                  required
-                  value={defaultReachM}
-                  onChange={(e) => setDefaultReachM(parseFloat(e.target.value) || 25)}
-                  className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
-                />
-              </label>
+              <Select
+                label="Formato Sensor"
+                value={sensorFormatLabel}
+                onChange={(e) => handleSensorPresetChange(e.target.value)}
+                options={Object.keys(SENSOR_PRESETS).map((k) => ({
+                  value: k,
+                  label: k,
+                }))}
+              />
 
-              <label className="flex flex-col gap-1">
-                <span className="text-slate-400">Ancho Sensor (mm)</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min={1.2}
-                  max={36}
-                  required
-                  value={sensorWidthMm}
-                  onChange={(e) => setSensorWidthMm(parseFloat(e.target.value) || 5.37)}
-                  className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
-                />
-              </label>
+              <Input
+                label="Alcance Base (m)"
+                type="number"
+                step="1"
+                min={4}
+                max={250}
+                required
+                value={defaultReachM}
+                onChange={(e) => setDefaultReachM(parseFloat(e.target.value) || 25)}
+              />
 
-              <label className="flex flex-col gap-1">
-                <span className="text-slate-400">Alto Sensor (mm)</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min={0.9}
-                  max={24}
-                  required
-                  value={sensorHeightMm}
-                  onChange={(e) => setSensorHeightMm(parseFloat(e.target.value) || 3.04)}
-                  className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-white"
-                />
-              </label>
+              <Input
+                label="Ancho Sensor (mm)"
+                type="number"
+                step="0.01"
+                min={1.2}
+                max={36}
+                required
+                value={sensorWidthMm}
+                onChange={(e) => setSensorWidthMm(parseFloat(e.target.value) || 5.37)}
+              />
+
+              <Input
+                label="Alto Sensor (mm)"
+                type="number"
+                step="0.01"
+                min={0.9}
+                max={24}
+                required
+                value={sensorHeightMm}
+                onChange={(e) => setSensorHeightMm(parseFloat(e.target.value) || 3.04)}
+              />
             </div>
 
             {statusMsg && (
-              <div className="rounded border border-sky-700/60 bg-sky-950/60 px-3 py-2 text-xs text-sky-200">
+              <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800 font-medium">
                 {statusMsg}
               </div>
             )}
 
-            <button
+            <Button
               type="submit"
-              disabled={busy}
-              className="mt-auto flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              variant="success"
+              size="md"
+              isLoading={busy}
+              icon={<Save className="h-4 w-4" />}
+              className="mt-auto"
             >
-              <Save className="h-4 w-4" />
-              {editingId ? "Guardar y Sincronizar con Modelo" : "Agregar al Catálogo"}
-            </button>
+              {editingId ? "Guardar y Sincronizar" : "Agregar al Catálogo"}
+            </Button>
           </form>
         </div>
       </div>

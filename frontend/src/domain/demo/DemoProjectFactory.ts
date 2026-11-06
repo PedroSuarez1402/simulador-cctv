@@ -333,3 +333,26 @@ export function createInitialDemoProject(): ProjectSceneState {
     ],
   };
 }
+
+/**
+ * Genera un proyecto completamente limpio (sin cámaras, muros ni objetos)
+ * para trazado manual o carga de planos personalizados desde cero.
+ */
+export function createEmptyProject(): ProjectSceneState {
+  return {
+    projectName: "Nuevo Proyecto CCTV",
+    author: "Ingeniería CCTV",
+    organization: "Grupo ANS",
+    notes: "Lienzo limpio sin muros ni cámaras predefinidas.",
+    floorPlan: {
+      dataUrl: "",
+      widthPx: 1200,
+      heightPx: 750,
+      scalePxPerMeter: 25,
+      name: "Lienzo en Blanco (48m x 30m)",
+    },
+    cameras: [],
+    walls: [],
+    objects: [],
+  };
+}

@@ -17,28 +17,27 @@ export const CctvSurveillanceArtwork: React.FC = () => {
           aria-hidden="true"
         >
           <defs>
-            {/* Filtro Resplandor Cian para Haces y Detección Óptica */}
-            <filter id="cctv-cyan-glow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="5" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-
-            {/* Filtro Resplandor Rojo para Baliza REC y LEDs Infrarrojos */}
-            <filter id="cctv-rec-glow" x="-50%" y="-50%" width="200%" height="200%">
-              <feGaussianBlur stdDeviation="6" result="blur" />
+            {/* Filtro Sutil para Óptica y Detección Técnica */}
+            <filter id="cctv-cyan-glow" x="-10%" y="-10%" width="120%" height="120%">
+              <feGaussianBlur stdDeviation="1.5" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
 
-            {/* Filtro Resplandor Esmeralda para Bounding Boxes */}
-            <filter id="cctv-green-glow" x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="4" result="blur" />
+            {/* Baliza REC */}
+            <filter id="cctv-rec-glow" x="-20%" y="-20%" width="140%" height="140%">
+              <feGaussianBlur stdDeviation="2" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+
+            {/* Bounding Boxes */}
+            <filter id="cctv-green-glow" x="-10%" y="-10%" width="120%" height="120%">
+              <feGaussianBlur stdDeviation="1.5" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />

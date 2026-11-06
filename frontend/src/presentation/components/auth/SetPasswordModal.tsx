@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { AlertCircle, CheckCircle, Eye, EyeOff, Lock, X } from "lucide-react";
 import { useAuth } from "@/presentation/context/AuthContext";
+import { Button, Input } from "@/presentation/components/ui";
 
 export const SetPasswordModal: React.FC = () => {
   const {
@@ -65,14 +66,14 @@ export const SetPasswordModal: React.FC = () => {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-fadeIn">
       <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-gray-100">
         {!mandatoryPasswordSetup && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             onClick={closePasswordModal}
-            className="absolute right-4 top-4 text-gray-400 hover:text-gray-600 p-1 rounded-lg transition"
+            icon={<X className="w-5 h-5" />}
+            className="absolute right-4 top-4"
             title="Cerrar"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          />
         )}
 
         <div className="flex items-center gap-3 mb-4">
@@ -109,77 +110,67 @@ export const SetPasswordModal: React.FC = () => {
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {requiresCurrent && (
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">
-                Contraseña actual
-              </label>
-              <input
-                type={showPassword ? "text" : "password"}
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="Ingresa tu contraseña actual"
-                className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-sky-600 focus:bg-white"
-              />
-            </div>
+            <Input
+              type={showPassword ? "text" : "password"}
+              label="Contraseña actual"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Ingresa tu contraseña actual"
+              inputSize="md"
+            />
           )}
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">
-              Nueva contraseña (mínimo 8 caracteres)
-            </label>
-            <div className="relative">
-              <input
-                type={showPassword ? "text" : "password"}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Mínimo 8 caracteres"
-                className="w-full bg-gray-50 border border-gray-300 rounded-lg pl-3 pr-10 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-sky-600 focus:bg-white"
-              />
+          <Input
+            type={showPassword ? "text" : "password"}
+            label="Nueva contraseña (mínimo 8 caracteres)"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Mínimo 8 caracteres"
+            inputSize="md"
+            rightIcon={
               <button
                 type="button"
                 onClick={() => setShowPassword((p) => !p)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5"
+                className="text-gray-400 hover:text-gray-600 p-0.5 cursor-pointer"
                 tabIndex={-1}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
-            </div>
-          </div>
+            }
+          />
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">
-              Confirmar nueva contraseña
-            </label>
-            <input
-              type={showPassword ? "text" : "password"}
-              required
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Repite la contraseña"
-              className="w-full bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-sky-600 focus:bg-white"
-            />
-          </div>
+          <Input
+            type={showPassword ? "text" : "password"}
+            label="Confirmar nueva contraseña"
+            required
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="Repite la contraseña"
+            inputSize="md"
+          />
 
           <div className="pt-2 flex items-center justify-end gap-2">
             {!mandatoryPasswordSetup && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="md"
                 onClick={closePasswordModal}
                 disabled={loading}
-                className="px-4 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-100 transition"
               >
                 Cancelar
-              </button>
+              </Button>
             )}
-            <button
+            <Button
               type="submit"
+              variant="primary"
+              size="md"
               disabled={loading || !password || !confirmPassword}
-              className="px-5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-sm font-medium transition shadow-xs disabled:opacity-50"
+              isLoading={loading}
             >
               {loading ? "Guardando..." : "Guardar contraseña"}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

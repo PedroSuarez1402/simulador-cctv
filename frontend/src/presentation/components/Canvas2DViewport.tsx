@@ -49,6 +49,7 @@ interface Props {
   ) => void;
   onLiveScenePreview: (previewScene: ProjectSceneState) => void;
   onFinishCalibrationLine: (pixelDistance: number) => void;
+  onDropFloorplanFile?: (file: File) => void;
 }
 
 export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
@@ -67,6 +68,7 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       onCommitSceneDrag,
       onLiveScenePreview,
       onFinishCalibrationLine,
+      onDropFloorplanFile,
     },
     ref
   ) {
@@ -119,6 +121,7 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       onCommitSceneDrag,
       onLiveScenePreview,
       onFinishCalibrationLine,
+      onDropFloorplanFile,
     });
 
     // Cargar imagen de fondo cuando cambie dataUrl
@@ -213,7 +216,7 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       if (!ctx) return;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.fillStyle = "#0f172a";
+      ctx.fillStyle = "#f1f5f9";
       ctx.fillRect(0, 0, cw, ch);
 
       renderCompleteScene(
@@ -264,7 +267,7 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
         ref={containerRef}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
-        className={`relative w-full h-full bg-[#0a0f1d] overflow-hidden select-none ${cursorStyle}`}
+        className={`relative w-full h-full bg-slate-100 overflow-hidden select-none ${cursorStyle}`}
       >
         <canvas
           ref={canvasRef}
@@ -276,21 +279,21 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
         />
 
         {/* HUD Inferior de Coordenadas y Escala */}
-        <div className="absolute bottom-3 left-3 bg-slate-900/85 backdrop-blur-sm border border-slate-700/60 rounded-md px-3 py-1.5 text-xs text-slate-300 font-mono shadow-lg flex items-center gap-3 pointer-events-none">
+        <div className="absolute bottom-3 left-3 bg-white/95 backdrop-blur-xs border border-slate-200/90 rounded-xl px-3.5 py-1.5 text-xs text-slate-700 font-mono shadow-md flex items-center gap-3 pointer-events-none">
           <span>
-            X: <strong className="text-sky-400">{cursorMeters.x.toFixed(2)}m</strong>
+            X: <strong className="text-sky-700 font-semibold">{cursorMeters.x.toFixed(2)}m</strong>
           </span>
-          <span className="text-slate-600">|</span>
+          <span className="text-slate-300">|</span>
           <span>
-            Y: <strong className="text-sky-400">{cursorMeters.y.toFixed(2)}m</strong>
+            Y: <strong className="text-sky-700 font-semibold">{cursorMeters.y.toFixed(2)}m</strong>
           </span>
-          <span className="text-slate-600">|</span>
+          <span className="text-slate-300">|</span>
           <span>
-            Zoom: <strong className="text-amber-400">{Math.round(zoom * 100)}%</strong>
+            Zoom: <strong className="text-slate-900 font-semibold">{Math.round(zoom * 100)}%</strong>
           </span>
-          <span className="text-slate-600">|</span>
+          <span className="text-slate-300">|</span>
           <span>
-            Escala: <strong className="text-emerald-400">{scene.floorPlan.scalePxPerMeter} px/m</strong>
+            Escala: <strong className="text-emerald-700 font-semibold">{scene.floorPlan.scalePxPerMeter} px/m</strong>
           </span>
         </div>
       </div>

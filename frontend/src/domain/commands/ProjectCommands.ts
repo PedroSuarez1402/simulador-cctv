@@ -80,4 +80,9 @@ export class CommandHistoryManager {
   public get canRedo(): boolean {
     return this.redoStack.length > 0;
   }
+
+  public clear(): void {
+    this.undoStack = [];
+    this.redoStack = [];
+  }
 }

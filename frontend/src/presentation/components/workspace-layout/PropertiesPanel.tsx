@@ -1,6 +1,7 @@
 /**
  * Capa de Presentación - Layout: PropertiesPanel
  * Panel lateral de inspección de propiedades para la entidad seleccionada (cámara, muro u objeto 3D).
+ * Emplea los componentes atómicos Button, Input y Select para garantizar consistencia y modularidad.
  */
 import React from "react";
 import { Copy, Trash2 } from "lucide-react";
@@ -13,6 +14,7 @@ import {
 } from "@/domain/types";
 import { SelectedEntityRef } from "@/presentation/hooks/useCanvasDraw";
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
+import { Button, Input, Select } from "@/presentation/components/ui";
 
 export interface PropertiesPanelProps {
   selected: SelectedEntityRef | null;
@@ -48,8 +50,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   if (!selected) {
     return (
       <div className="flex h-48 flex-col items-center justify-center p-4 text-center text-slate-500 text-xs">
-        <p>Ningún elemento seleccionado.</p>
-        <p className="mt-1 text-[11px] text-slate-600">
+        <p className="font-medium text-slate-600">Ningún elemento seleccionado.</p>
+        <p className="mt-1 text-[11px] text-slate-400">
           Haz clic en una cámara, muro u objeto del plano para inspeccionar y ajustar sus propiedades.
         </p>
       </div>
@@ -60,43 +62,44 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   if (selectedCamera) {
     const camLens = parseLensSpec(selectedCamera.lensSpec);
     return (
-      <div className="flex flex-col gap-2.5 text-xs">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-          <span className="font-bold text-sky-400">Cámara Seleccionada</span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
+      <div className="flex flex-col gap-3 text-xs text-slate-800">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 block">
+              Inspección
+            </span>
+            <span className="font-bold text-slate-900 text-sm">Cámara Seleccionada</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="icon-sm"
               onClick={onDuplicateCamera}
-              className="rounded bg-slate-800 p-1.5 text-slate-200 hover:bg-slate-700 transition"
+              icon={<Copy className="h-3.5 w-3.5 text-slate-600" />}
               title="Duplicar cámara (Prototype)"
-            >
-              <Copy className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
+            />
+            <Button
+              variant="danger-soft"
+              size="icon-sm"
               onClick={onDeleteCamera}
-              className="rounded bg-red-950/70 p-1.5 text-red-400 hover:bg-red-900/70 transition"
+              icon={<Trash2 className="h-3.5 w-3.5" />}
               title="Eliminar cámara"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            />
           </div>
         </div>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Etiqueta / Identificador</span>
-          <input
-            value={selectedCamera.name}
-            onChange={(e) => onUpdateCamera({ name: e.target.value })}
-            className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-          />
-        </label>
+        <Input
+          label="Etiqueta / Identificador"
+          value={selectedCamera.name}
+          onChange={(e) => onUpdateCamera({ name: e.target.value })}
+          className="font-medium"
+        />
 
         {/* Control dinámico de lente */}
-        <div className="rounded-lg border border-slate-800 bg-slate-950 p-2.5">
-          <div className="mb-1 flex items-center justify-between">
-            <span className="text-slate-400">Distancia Focal (mm)</span>
-            <span className="font-bold text-sky-400">
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 shadow-2xs">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="text-slate-600 font-semibold text-[11px]">Distancia Focal (mm)</span>
+            <span className="font-bold text-[#005BAA]">
               {selectedCamera.focalLengthMm.toFixed(1)} mm
             </span>
           </div>
@@ -108,139 +111,118 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               step={0.1}
               value={selectedCamera.focalLengthMm}
               onChange={(e) => onUpdateCamera({ focalLengthMm: parseFloat(e.target.value) })}
-              className="w-full accent-sky-500"
+              className="w-full accent-[#005BAA]"
             />
           ) : camLens.kind === "multifocal" ? (
             <div className="flex flex-wrap gap-1">
               {camLens.optionsMm.map((opt) => (
-                <button
+                <Button
                   key={opt}
-                  type="button"
+                  variant={Math.abs(selectedCamera.focalLengthMm - opt) < 0.05 ? "primary" : "outline"}
+                  size="xs"
                   onClick={() => onUpdateCamera({ focalLengthMm: opt })}
-                  className={`rounded px-2 py-0.5 text-[11px] ${
-                    Math.abs(selectedCamera.focalLengthMm - opt) < 0.05
-                      ? "bg-sky-600 text-white"
-                      : "bg-slate-800 text-slate-300"
-                  }`}
                 >
                   {opt} mm
-                </button>
+                </Button>
               ))}
             </div>
           ) : (
-            <input
+            <Input
               type="number"
               step="0.1"
               value={selectedCamera.focalLengthMm}
               onChange={(e) =>
                 onUpdateCamera({ focalLengthMm: parseFloat(e.target.value) || 2.8 })
               }
-              className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-white"
             />
           )}
         </div>
 
         {/* Sliders y campos numéricos */}
         <div className="grid grid-cols-2 gap-2">
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Altura Montaje (m)</span>
-            <input
-              type="number"
-              step="0.1"
-              min={0.5}
-              max={30}
-              value={selectedCamera.mountHeightM}
-              onChange={(e) =>
-                onUpdateCamera({ mountHeightM: parseFloat(e.target.value) || 3 })
-              }
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Inclinación Tilt (°)</span>
-            <input
-              type="number"
-              step="1"
-              min={0}
-              max={89}
-              value={selectedCamera.tiltDeg}
-              onChange={(e) => onUpdateCamera({ tiltDeg: parseFloat(e.target.value) || 0 })}
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Orientación Pan (°)</span>
-            <input
-              type="number"
-              step="1"
-              value={selectedCamera.panDeg}
-              onChange={(e) => onUpdateCamera({ panDeg: parseFloat(e.target.value) || 0 })}
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Alcance Máx (m)</span>
-            <input
-              type="number"
-              step="1"
-              min={4}
-              max={150}
-              value={selectedCamera.maxReachM}
-              onChange={(e) =>
-                onUpdateCamera({ maxReachM: parseFloat(e.target.value) || 20 })
-              }
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Megapíxeles (MP)</span>
-            <input
-              type="number"
-              step="0.5"
-              min={0.5}
-              max={64}
-              value={selectedCamera.megapixels}
-              onChange={(e) =>
-                onUpdateCamera({ megapixels: parseFloat(e.target.value) || 4 })
-              }
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Sensor Ancho (mm)</span>
-            <input
-              type="number"
-              step="0.05"
-              min={1.2}
-              max={36}
-              value={selectedCamera.sensorWidthMm}
-              onChange={(e) =>
-                onUpdateCamera({ sensorWidthMm: parseFloat(e.target.value) || 5.37 })
-              }
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-            />
-          </label>
+          <Input
+            label="Altura Montaje (m)"
+            type="number"
+            step="0.1"
+            min={0.5}
+            max={30}
+            value={selectedCamera.mountHeightM}
+            onChange={(e) =>
+              onUpdateCamera({ mountHeightM: parseFloat(e.target.value) || 3 })
+            }
+          />
+          <Input
+            label="Inclinación Tilt (°)"
+            type="number"
+            step="1"
+            min={0}
+            max={89}
+            value={selectedCamera.tiltDeg}
+            onChange={(e) => onUpdateCamera({ tiltDeg: parseFloat(e.target.value) || 0 })}
+          />
+          <Input
+            label="Orientación Pan (°)"
+            type="number"
+            step="1"
+            value={selectedCamera.panDeg}
+            onChange={(e) => onUpdateCamera({ panDeg: parseFloat(e.target.value) || 0 })}
+          />
+          <Input
+            label="Alcance Máx (m)"
+            type="number"
+            step="1"
+            min={4}
+            max={150}
+            value={selectedCamera.maxReachM}
+            onChange={(e) =>
+              onUpdateCamera({ maxReachM: parseFloat(e.target.value) || 20 })
+            }
+          />
+          <Input
+            label="Megapíxeles (MP)"
+            type="number"
+            step="0.5"
+            min={0.5}
+            max={64}
+            value={selectedCamera.megapixels}
+            onChange={(e) =>
+              onUpdateCamera({ megapixels: parseFloat(e.target.value) || 4 })
+            }
+          />
+          <Input
+            label="Sensor Ancho (mm)"
+            type="number"
+            step="0.05"
+            min={1.2}
+            max={36}
+            value={selectedCamera.sensorWidthMm}
+            onChange={(e) =>
+              onUpdateCamera({ sensorWidthMm: parseFloat(e.target.value) || 5.37 })
+            }
+          />
         </div>
 
         {/* Tarjeta de métricas ópticas y DORI */}
         {cameraAnalysis && (
-          <div className="mt-1 rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-[11px]">
-            <div className="mb-1.5 font-semibold text-slate-200">Resultados Ópticos & DORI</div>
-            <div className="grid grid-cols-2 gap-y-1 text-slate-400">
+          <div className="mt-1 rounded-xl border border-slate-200 bg-white p-3 text-[11px] shadow-2xs">
+            <div className="mb-2 font-bold text-slate-900 border-b border-slate-100 pb-1.5">
+              Resultados Ópticos & DORI (IEC 62676-4)
+            </div>
+            <div className="grid grid-cols-2 gap-y-1.5 text-slate-600">
               <span>HFOV / VFOV:</span>
-              <span className="text-right font-semibold text-white">
+              <span className="text-right font-semibold text-slate-900">
                 {cameraAnalysis.hfovDeg}° / {cameraAnalysis.vfovDeg}°
               </span>
               <span>Punto Ciego Basal:</span>
-              <span className="text-right font-semibold text-red-400">
+              <span className="text-right font-bold text-rose-600">
                 {cameraAnalysis.deadZoneM} m
               </span>
               <span>Sombra Obstáculos:</span>
-              <span className="text-right font-semibold text-amber-300">
+              <span className="text-right font-bold text-amber-600">
                 {(cameraAnalysis.occludedAreaRatio * 100).toFixed(1)}%
               </span>
             </div>
-            <div className="mt-2 space-y-1 border-t border-slate-800 pt-2">
+            <div className="mt-2.5 space-y-1.5 border-t border-slate-100 pt-2">
               {cameraAnalysis.doriBands.map((b) => (
                 <div key={b.level} className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
@@ -248,9 +230,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       className="inline-block h-2 w-2 rounded-full"
                       style={{ backgroundColor: b.colorHex }}
                     />
-                    {b.labelEs}
+                    <span className="font-medium text-slate-700">{b.labelEs}</span>
                   </span>
-                  <span className="font-mono text-white">
+                  <span className="font-mono font-semibold text-slate-800">
                     {b.startM}–{b.endM} m
                   </span>
                 </div>
@@ -265,50 +247,51 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   // 2. Propiedades de Muro
   if (selectedWall) {
     return (
-      <div className="flex flex-col gap-2.5 text-xs">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-          <span className="font-bold text-amber-400">Muro / Cerramiento</span>
-          <button
-            type="button"
+      <div className="flex flex-col gap-3 text-xs text-slate-800">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
+              Cerramiento
+            </span>
+            <span className="font-bold text-slate-900 text-sm">Muro Arquitectónico</span>
+          </div>
+          <Button
+            variant="danger-soft"
+            size="icon-sm"
             onClick={onDeleteWall}
-            className="rounded bg-red-950/70 p-1.5 text-red-400 hover:bg-red-900/70 transition"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+            icon={<Trash2 className="h-3.5 w-3.5" />}
+            title="Eliminar muro"
+          />
         </div>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Material Óptico</span>
-          <select
-            value={selectedWall.wallType}
-            onChange={(e) => onUpdateWall({ wallType: e.target.value as WallType })}
-            className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-white"
-          >
-            <option value="muro">Muro Opaco (Genera ángulo ciego)</option>
-            <option value="vidrio">División de Vidrio (Transparente)</option>
-          </select>
-        </label>
+        <Select
+          label="Material Óptico"
+          value={selectedWall.wallType}
+          onChange={(e) => onUpdateWall({ wallType: e.target.value as WallType })}
+          options={[
+            { value: "muro", label: "Muro Opaco (Genera ángulo ciego)" },
+            { value: "vidrio", label: "División de Vidrio (Transparente)" },
+          ]}
+        />
 
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Altura del Muro (m)</span>
-          <input
-            type="number"
-            step="0.1"
-            min={0.3}
-            max={15}
-            value={selectedWall.heightM}
-            onChange={(e) => onUpdateWall({ heightM: parseFloat(e.target.value) || 3.0 })}
-            className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-          />
-        </label>
+        <Input
+          label="Altura del Muro (m)"
+          type="number"
+          step="0.1"
+          min={0.3}
+          max={15}
+          value={selectedWall.heightM}
+          onChange={(e) => onUpdateWall({ heightM: parseFloat(e.target.value) || 3.0 })}
+        />
 
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          fullWidth
           onClick={onDeselect}
-          className="mt-2 w-full rounded bg-slate-800 py-1.5 text-slate-300 hover:bg-slate-700"
+          className="mt-2"
         >
           Deseleccionar
-        </button>
+        </Button>
       </div>
     );
   }
@@ -316,71 +299,68 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   // 3. Propiedades de Objeto 3D
   if (selectedObject) {
     return (
-      <div className="flex flex-col gap-2.5 text-xs">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-          <span className="font-bold text-emerald-400">Objeto 3D (.glb)</span>
-          <button
-            type="button"
+      <div className="flex flex-col gap-3 text-xs text-slate-800">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
+              Entorno 3D
+            </span>
+            <span className="font-bold text-slate-900 text-sm">Objeto ({selectedObject.label})</span>
+          </div>
+          <Button
+            variant="danger-soft"
+            size="icon-sm"
             onClick={onDeleteObject}
-            className="rounded bg-red-950/70 p-1.5 text-red-400 hover:bg-red-900/70 transition"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+            icon={<Trash2 className="h-3.5 w-3.5" />}
+            title="Eliminar objeto 3D"
+          />
         </div>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-slate-400">Etiqueta</span>
-          <input
-            value={selectedObject.label}
-            onChange={(e) => onUpdateObject({ label: e.target.value })}
-            className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-          />
-        </label>
+        <Input
+          label="Etiqueta / Nombre"
+          value={selectedObject.label}
+          onChange={(e) => onUpdateObject({ label: e.target.value })}
+          className="font-medium"
+        />
 
         <div className="grid grid-cols-2 gap-2">
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Rotación (°)</span>
-            <input
-              type="number"
-              step="15"
-              value={selectedObject.rotationDeg}
-              onChange={(e) => onUpdateObject({ rotationDeg: parseFloat(e.target.value) || 0 })}
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-slate-400">Altura (m)</span>
-            <input
-              type="number"
-              step="0.1"
-              value={selectedObject.heightM}
-              onChange={(e) => onUpdateObject({ heightM: parseFloat(e.target.value) || 1.8 })}
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-            />
-          </label>
+          <Input
+            label="Rotación (°)"
+            type="number"
+            step="15"
+            value={selectedObject.rotationDeg}
+            onChange={(e) => onUpdateObject({ rotationDeg: parseFloat(e.target.value) || 0 })}
+          />
+          <Input
+            label="Altura (m)"
+            type="number"
+            step="0.1"
+            value={selectedObject.heightM}
+            onChange={(e) => onUpdateObject({ heightM: parseFloat(e.target.value) || 1.8 })}
+          />
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2 rounded border border-slate-800 bg-slate-950 p-2 mt-1">
+        <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5 mt-1 shadow-2xs">
           <input
             type="checkbox"
             checked={selectedObject.blocksVision}
             onChange={(e) => onUpdateObject({ blocksVision: e.target.checked })}
-            className="accent-emerald-500"
+            className="accent-emerald-600 rounded"
           />
-          <span className="text-slate-300">Bloquea la visión (Oclusor 2D)</span>
+          <span className="text-slate-700 font-medium text-xs">Bloquea la visión (Oclusor 2D)</span>
         </label>
 
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          fullWidth
           onClick={onDeselect}
-          className="mt-2 w-full rounded bg-slate-800 py-1.5 text-slate-300 hover:bg-slate-700"
+          className="mt-2"
         >
           Deseleccionar
-        </button>
+        </Button>
       </div>
     );
   }
 
   return null;
 };
-

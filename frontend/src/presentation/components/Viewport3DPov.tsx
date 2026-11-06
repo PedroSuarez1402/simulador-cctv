@@ -20,6 +20,7 @@ import {
 import { evaluateTargetTelemetry } from "@/domain/optics/OpticalStrategy";
 import { ResolutionDegradationDecorator } from "@/infrastructure/three/ResolutionDecorator";
 import { useThreeScene } from "@/presentation/hooks/useThreeScene";
+import { Button, Select } from "@/presentation/components/ui";
 import { SceneLighting } from "./3d-workspace/SceneLighting";
 import { CameraManager3D } from "./3d-workspace/CameraManager3D";
 import { EnvironmentMesh } from "./3d-workspace/EnvironmentMesh";
@@ -259,45 +260,38 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
   return (
     <div className="relative flex h-full w-full flex-col bg-slate-950">
       {/* Barra superior de control 3D */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-1.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 shadow-2xs">
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
+          <Button
+            variant={viewMode === "pov" ? "primary" : "secondary"}
+            size="sm"
             onClick={() => setViewMode("pov")}
-            className={`rounded px-2.5 py-1 font-medium transition ${
-              viewMode === "pov"
-                ? "bg-sky-600 text-white"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
           >
             POV Exacto Cámara
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant={viewMode === "orbit" ? "primary" : "secondary"}
+            size="sm"
             onClick={() => setViewMode("orbit")}
-            className={`rounded px-2.5 py-1 font-medium transition ${
-              viewMode === "orbit"
-                ? "bg-sky-600 text-white"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
           >
             Entorno 3D Global
-          </button>
+          </Button>
         </div>
 
         {/* Selector de cámara activa */}
         <div className="flex items-center gap-1.5">
-          <select
+          <span className="text-[11px] font-medium text-slate-500">Cámara POV:</span>
+          <Select
             value={activeCamera?.id ?? ""}
             onChange={(e) => onSelectCamera(e.target.value)}
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-100 outline-none focus:border-sky-500"
-          >
-            {scene.cameras.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.megapixels}MP)
-              </option>
-            ))}
-          </select>
+            selectSize="sm"
+            fullWidth={false}
+            className="font-semibold"
+            options={scene.cameras.map((c) => ({
+              value: c.id,
+              label: `${c.name} (${c.megapixels}MP)`,
+            }))}
+          />
         </div>
       </div>
 
@@ -312,31 +306,31 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
         {/* Superposición de telemetría POV */}
         {viewMode === "pov" && activeCamera && (
           <>
-            <div className="pointer-events-none absolute left-2.5 top-2.5 rounded border border-slate-700/80 bg-slate-900/85 px-2.5 py-1 text-[11px] text-slate-200 backdrop-blur">
-              <div className="font-semibold text-sky-400">
+            <div className="pointer-events-none absolute left-3 top-3 rounded-xl border border-slate-200/90 bg-white/90 backdrop-blur-xs px-3 py-1.5 text-[11px] text-slate-700 shadow-md">
+              <div className="font-bold text-[#005BAA]">
                 {activeCamera.name} · {sensorBadge}
               </div>
-              <div className="text-slate-400">
+              <div className="text-slate-500 mt-0.5 text-[10.5px]">
                 H: {activeCamera.mountHeightM.toFixed(1)}m · Tilt: {activeCamera.tiltDeg}° · Pan:{" "}
                 {activeCamera.panDeg}° · Lente: {activeCamera.focalLengthMm}mm
               </div>
             </div>
 
             {visibleTargetsHud.length > 0 && (
-              <div className="pointer-events-none absolute bottom-10 left-2.5 flex flex-col gap-1">
+              <div className="pointer-events-none absolute bottom-12 left-3 flex flex-col gap-1">
                 {visibleTargetsHud.map((t) => (
                   <div
                     key={t.id}
-                    className="flex items-center gap-2 rounded border border-slate-700/80 bg-slate-900/90 px-2 py-0.5 text-[10.5px] text-slate-200"
+                    className="flex items-center gap-2 rounded-lg border border-slate-200/90 bg-white/95 backdrop-blur-xs px-2.5 py-1 text-[10.5px] text-slate-700 shadow-sm"
                   >
                     <span
                       className="inline-block h-2 w-2 rounded-full"
                       style={{ backgroundColor: t.doriColor }}
                     />
-                    <span className="font-medium">{t.label}:</span>
+                    <span className="font-semibold text-slate-800">{t.label}:</span>
                     <span>{t.distanceM}m</span>
-                    <span className="font-bold text-white">{t.ppm} PPM</span>
-                    <span className="text-slate-300">({t.doriLabel.split(" ")[0]})</span>
+                    <span className="font-bold text-slate-900">{t.ppm} PPM</span>
+                    <span className="text-slate-500 font-medium">({t.doriLabel.split(" ")[0]})</span>
                   </div>
                 ))}
               </div>
@@ -346,28 +340,28 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
 
         {/* Controles de sensor y zoom inferior */}
         {viewMode === "pov" && (
-          <div className="absolute bottom-2 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900/90 px-2.5 py-1 text-[11px] text-slate-300">
-            <label className="flex cursor-pointer items-center gap-1.5">
+          <div className="absolute bottom-2.5 left-3 right-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-xs px-3 py-1.5 text-[11px] text-slate-700 shadow-md">
+            <label className="flex cursor-pointer items-center gap-1.5 font-medium">
               <input
                 type="checkbox"
                 checked={simulateResolution}
                 onChange={(e) => setSimulateResolution(e.target.checked)}
-                className="accent-sky-500"
+                className="accent-[#005BAA] rounded"
               />
               <span>Degradación real MP</span>
             </label>
 
-            <label className="flex cursor-pointer items-center gap-1.5">
+            <label className="flex cursor-pointer items-center gap-1.5 font-medium">
               <input
                 type="checkbox"
                 checked={nightIrMode}
                 onChange={(e) => setNightIrMode(e.target.checked)}
-                className="accent-emerald-500"
+                className="accent-emerald-600 rounded"
               />
               <span>Modo IR Nocturno</span>
             </label>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 font-medium">
               <span>Zoom Dig: {digitalZoom.toFixed(1)}x</span>
               <input
                 type="range"
@@ -376,7 +370,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
                 step={0.5}
                 value={digitalZoom}
                 onChange={(e) => setDigitalZoom(parseFloat(e.target.value))}
-                className="w-16 accent-sky-500"
+                className="w-16 accent-[#005BAA]"
               />
             </div>
           </div>

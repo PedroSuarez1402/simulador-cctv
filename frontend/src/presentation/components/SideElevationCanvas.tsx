@@ -40,11 +40,11 @@ export function SideElevationCanvas({ camera, analysis, objects }: Props) {
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = "#090d16";
+    ctx.fillStyle = "#f8fafc";
     ctx.fillRect(0, 0, cw, ch);
 
     if (!camera || !analysis) {
-      ctx.fillStyle = "#64748b";
+      ctx.fillStyle = "#94a3b8";
       ctx.font = "12px sans-serif";
       ctx.fillText(
         "Selecciona una cámara para inspeccionar su perfil vertical y punto ciego.",
@@ -64,7 +64,7 @@ export function SideElevationCanvas({ camera, analysis, objects }: Props) {
     const my = (heightM: number) => groundY - (heightM / maxElev) * (groundY - 20);
 
     // Cuadrícula sutil de elevación y distancia métrica
-    ctx.strokeStyle = "#1e293b";
+    ctx.strokeStyle = "#e2e8f0";
     ctx.lineWidth = 1;
     const stepM = maxDist > 35 ? 10 : 5;
     for (let d = 0; d <= maxDist; d += stepM) {
@@ -79,7 +79,7 @@ export function SideElevationCanvas({ camera, analysis, objects }: Props) {
     }
 
     // Línea de suelo
-    ctx.strokeStyle = "#475569";
+    ctx.strokeStyle = "#94a3b8";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(padL - 8, groundY);
@@ -122,7 +122,7 @@ export function SideElevationCanvas({ camera, analysis, objects }: Props) {
     });
 
     // Texto de encabezado informativo
-    ctx.fillStyle = "#e2e8f0";
+    ctx.fillStyle = "#0f172a";
     ctx.font = "bold 11px sans-serif";
     ctx.fillText(
       `Perfil de Elevación Lateral — H: ${camera.mountHeightM.toFixed(1)}m | Tilt: ${camera.tiltDeg}° | VFOV: ${analysis.vfovDeg.toFixed(1)}°`,
@@ -132,7 +132,7 @@ export function SideElevationCanvas({ camera, analysis, objects }: Props) {
   }, [camera, analysis, objects]);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-slate-950">
+    <div className="relative h-full w-full overflow-hidden bg-slate-50 border-t border-slate-200">
       <canvas ref={canvasRef} className="block h-full w-full" />
     </div>
   );

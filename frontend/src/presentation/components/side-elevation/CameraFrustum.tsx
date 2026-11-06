@@ -41,16 +41,16 @@ export class CameraFrustumRenderer {
     ctx.lineTo(farX, my(yAtReachUpper));
     ctx.lineTo(farX, my(yAtReachLower));
     ctx.closePath();
-    ctx.fillStyle = "rgba(14, 165, 233, 0.18)";
+    ctx.fillStyle = "rgba(14, 165, 233, 0.16)";
     ctx.fill();
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+    ctx.strokeStyle = "rgba(2, 132, 199, 0.8)";
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
     // Eje óptico central
     const yAxisFar = camera.mountHeightM - camera.maxReachM * Math.tan(tiltRad);
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = "#38bdf8";
+    ctx.strokeStyle = "#0284c7";
     ctx.beginPath();
     ctx.moveTo(camX, camY);
     ctx.lineTo(farX, my(yAxisFar));
@@ -59,14 +59,14 @@ export class CameraFrustumRenderer {
     ctx.restore();
 
     // Poste y cuerpo de la cámara
-    ctx.strokeStyle = "#cbd5e1";
+    ctx.strokeStyle = "#475569";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(camX, groundY);
     ctx.lineTo(camX, camY);
     ctx.stroke();
 
-    ctx.fillStyle = "#0ea5e9";
+    ctx.fillStyle = "#0284c7";
     ctx.beginPath();
     ctx.arc(camX, camY, 5, 0, Math.PI * 2);
     ctx.fill();

@@ -39,7 +39,7 @@ export class BlindSpotIndicatorRenderer {
       ctx.lineTo(dzX, groundY);
       ctx.stroke();
 
-      ctx.fillStyle = "#fca5a5";
+      ctx.fillStyle = "#b91c1c";
       ctx.font = "bold 10px sans-serif";
       ctx.fillText(`Ciego: ${analysis.deadZoneM.toFixed(2)} m`, camX + 6, groundY - 10);
     }
@@ -71,7 +71,7 @@ export class BlindSpotIndicatorRenderer {
       const ox = mx(dist);
       const oyTop = my(o.heightM);
       const ow = Math.max(5, ((o.depthM * 0.7) / maxDist) * (cw - padL - padR));
-      ctx.fillStyle = o.type === "person" ? "#38bdf8" : "#94a3b8";
+      ctx.fillStyle = o.type === "person" ? "#0284c7" : "#64748b";
       ctx.fillRect(ox - ow / 2, oyTop, ow, groundY - oyTop);
     }
   }
