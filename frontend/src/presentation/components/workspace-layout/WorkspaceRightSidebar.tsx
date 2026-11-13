@@ -5,6 +5,7 @@
  * 2D de elevación lateral con perfil vertical y cálculo de punto ciego.
  */
 import React from "react";
+import { ExternalLink } from "lucide-react";
 import {
   CameraAnalysisResult,
   GlobalOffset3D,
@@ -13,6 +14,7 @@ import {
 } from "@/domain/types";
 import { Viewport3DPov, Viewport3DPovHandle } from "@/presentation/components/Viewport3DPov";
 import { SideElevationCanvas } from "@/presentation/components/SideElevationCanvas";
+import { Button } from "@/presentation/components/ui";
 
 export interface WorkspaceRightSidebarProps {
   viewport3dRef: React.RefObject<Viewport3DPovHandle | null>;
@@ -23,6 +25,7 @@ export interface WorkspaceRightSidebarProps {
   onSelectCamera: (cameraId: string) => void;
   onUpdateGlobalOffset3D?: (patch: Partial<GlobalOffset3D>) => void;
   onResetGlobalOffset3D?: () => void;
+  onDetachViewport?: () => void;
 }
 
 export const WorkspaceRightSidebar: React.FC<WorkspaceRightSidebarProps> = ({
@@ -34,29 +37,50 @@ export const WorkspaceRightSidebar: React.FC<WorkspaceRightSidebarProps> = ({
   onSelectCamera,
   onUpdateGlobalOffset3D,
   onResetGlobalOffset3D,
+  onDetachViewport,
 }) => {
   return (
     <section className="col-span-4 flex h-full flex-col overflow-hidden border-l border-slate-200 bg-white">
-      {/* Visor 3D POV Exacto de Cámara y Entorno Global Three.js */}
-      <div className="h-[64%] border-b border-slate-200">
-        <Viewport3DPov
-          ref={viewport3dRef}
-          scene={scene}
-          activeCameraId={activeCamera?.id ?? null}
-          analyses={analyses}
-          onSelectCamera={onSelectCamera}
-          onUpdateGlobalOffset3D={onUpdateGlobalOffset3D}
-          onResetGlobalOffset3D={onResetGlobalOffset3D}
-        />
-      </div>
+      {onDetachViewport && (
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5">
+          <span className="text-[11px] font-semibold tracking-wide text-slate-600 uppercase">
+            Renderizado 3D &amp; Elevación
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={onDetachViewport}
+            icon={<ExternalLink className="h-3 w-3" />}
+            title="Desacoplar panel 3D hacia una ventana independiente (multi-monitor)"
+          >
+            Desacoplar 3D
+          </Button>
+        </div>
+      )}
 
-      {/* Visor 2D de Elevación Lateral y Cono Vertical */}
-      <div className="h-[36%]">
-        <SideElevationCanvas
-          camera={activeCamera}
-          analysis={activeAnalysis}
-          objects={scene.objects}
-        />
+      <div className="flex min-h-0 flex-1 flex-col">
+        {/* Visor 3D POV Exacto de Cámara y Entorno Global Three.js */}
+        <div className="min-h-0 flex-[1.8_1_0%] border-b border-slate-200">
+          <Viewport3DPov
+            ref={viewport3dRef}
+            scene={scene}
+            activeCameraId={activeCamera?.id ?? null}
+            analyses={analyses}
+            onSelectCamera={onSelectCamera}
+            onUpdateGlobalOffset3D={onUpdateGlobalOffset3D}
+            onResetGlobalOffset3D={onResetGlobalOffset3D}
+          />
+        </div>
+
+        {/* Visor 2D de Elevación Lateral y Cono Vertical */}
+        <div className="min-h-0 flex-[1_1_0%]">
+          <SideElevationCanvas
+            camera={activeCamera}
+            analysis={activeAnalysis}
+            objects={scene.objects}
+          />
+        </div>
       </div>
     </section>
   );

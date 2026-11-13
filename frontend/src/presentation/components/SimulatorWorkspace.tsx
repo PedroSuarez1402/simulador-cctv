@@ -7,12 +7,14 @@
  * (useWorkspacePersistence), el motor óptico (useOpticalMath) y la composición
  * de los subcomponentes visuales.
  */
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/presentation/context/AuthContext";
 import { useToast } from "@/presentation/hooks/useToast";
 import { useWorkspaceState } from "@/presentation/hooks/useWorkspaceState";
 import { useOpticalMath } from "@/presentation/hooks/useOpticalMath";
 import { useWorkspacePersistence } from "@/presentation/hooks/useWorkspacePersistence";
+import { useDetachedViewport } from "@/presentation/hooks/useDetachedViewport";
+import { useWorkspaceWindowSync } from "@/presentation/hooks/useWorkspaceWindowSync";
 import {
   ActiveToolMode,
   Canvas2DViewport,
@@ -21,6 +23,7 @@ import {
 import { Viewport3DPovHandle } from "./Viewport3DPov";
 import { ExportActions } from "./workspace-layout/ExportActions";
 import { Toolbar } from "./workspace-layout/Toolbar";
+import { DetachedStatusBar } from "./workspace-layout/DetachedStatusBar";
 import { WorkspaceLeftSidebar } from "./workspace-layout/WorkspaceLeftSidebar";
 import { ScaleCalibrationModal } from "./workspace-layout/ScaleCalibrationModal";
 import { WorkspaceRightSidebar } from "./workspace-layout/WorkspaceRightSidebar";
@@ -51,6 +54,33 @@ export function SimulatorWorkspace() {
     workspaceState.activePovCameraId
   );
 
+  // Hook 2B: Desacoplamiento multi-monitor del visor 3D y sincronización en tiempo real
+  const {
+    isComponentDetached,
+    openDetachedWindow,
+    focusDetachedWindow,
+    reattachComponent,
+  } = useDetachedViewport();
+
+  const { captureDetachedCameraPovs } = useWorkspaceWindowSync({
+    scene: workspaceState.scene,
+    activePovCameraId: workspaceState.activePovCameraId,
+    isComponentDetached,
+    setActivePovCameraId: workspaceState.setActivePovCameraId,
+    onUpdateGlobalOffset3D: workspaceState.handleUpdateGlobalOffset3D,
+    onResetGlobalOffset3D: workspaceState.handleResetGlobalOffset3D,
+  });
+
+  const effectiveViewport3dRef = useMemo<React.RefObject<Viewport3DPovHandle | null>>(
+    () => ({
+      get current(): Viewport3DPovHandle | null {
+        if (!isComponentDetached) return viewport3dRef.current;
+        return { captureAllCameraPovs: captureDetachedCameraPovs };
+      },
+    }),
+    [isComponentDetached, captureDetachedCameraPovs]
+  );
+
   // Hook 3: Persistencia, almacenamiento local/remoto, catálogo y exportación
   const persistence = useWorkspacePersistence({
     scene: workspaceState.scene,
@@ -58,7 +88,7 @@ export function SimulatorWorkspace() {
     activePovCameraId: workspaceState.activePovCameraId,
     clientAnalyses,
     canvas2dRef,
-    viewport3dRef,
+    viewport3dRef: effectiveViewport3dRef,
     onLoadScene: workspaceState.loadSceneDirectly,
     applyMutation: workspaceState.applyMutation,
     notifyToast,
@@ -119,7 +149,15 @@ export function SimulatorWorkspace() {
         onOpenCatalog={() => persistence.setIsCatalogOpen(true)}
       />
 
-      {/* 3. Área Principal de Trabajo Dividida en 3 Columnas */}
+      {/* 2B. Barra de estado cuando el Visor 3D está desacoplado */}
+      {isComponentDetached && (
+        <DetachedStatusBar
+          onFocusWindow={focusDetachedWindow}
+          onReattach={reattachComponent}
+        />
+      )}
+
+      {/* 3. Área Principal de Trabajo Dividida en Columnas */}
       <div className="grid flex-1 grid-cols-12 overflow-hidden">
         {/* Columna Izquierda: Paleta de Catálogo / Inspector de Propiedades */}
         <WorkspaceLeftSidebar
@@ -185,8 +223,14 @@ export function SimulatorWorkspace() {
           onDeselect={() => workspaceState.setSelected(null)}
         />
 
-        {/* Columna Central: Visor Interactivo 2D en Canvas HTML5 */}
-        <main className="col-span-5 relative h-full overflow-hidden xl:col-span-6 bg-slate-100">
+        {/* Columna Central: Visor Interactivo 2D en Canvas HTML5 (100% ancho disponible al desacoplar 3D) */}
+        <main
+          className={`relative h-full overflow-hidden bg-slate-100 ${
+            isComponentDetached
+              ? "col-span-9 xl:col-span-10"
+              : "col-span-5 xl:col-span-6"
+          }`}
+        >
           <Canvas2DViewport
             ref={canvas2dRef}
             scene={workspaceState.scene}
@@ -240,21 +284,31 @@ export function SimulatorWorkspace() {
           />
         </main>
 
-        {/* Columna Derecha: Visor 3D POV Exacto + Elevación Lateral */}
-        <WorkspaceRightSidebar
-          viewport3dRef={viewport3dRef}
-          scene={workspaceState.scene}
-          activeCamera={activePovCamera}
-          analyses={activeAnalyses}
-          activeAnalysis={activePovAnalysis}
-          onSelectCamera={(camId) => {
-            workspaceState.setActivePovCameraId(camId);
-            workspaceState.setSelected({ kind: "camera", id: camId });
-            setLeftTab("inspector");
-          }}
-          onUpdateGlobalOffset3D={workspaceState.handleUpdateGlobalOffset3D}
-          onResetGlobalOffset3D={workspaceState.handleResetGlobalOffset3D}
-        />
+        {/* Columna Derecha: Desmontada del DOM principal al desacoplar para liberar GPU/RAM */}
+        {!isComponentDetached && (
+          <WorkspaceRightSidebar
+            viewport3dRef={viewport3dRef}
+            scene={workspaceState.scene}
+            activeCamera={activePovCamera}
+            analyses={activeAnalyses}
+            activeAnalysis={activePovAnalysis}
+            onSelectCamera={(camId) => {
+              workspaceState.setActivePovCameraId(camId);
+              workspaceState.setSelected({ kind: "camera", id: camId });
+              setLeftTab("inspector");
+            }}
+            onUpdateGlobalOffset3D={workspaceState.handleUpdateGlobalOffset3D}
+            onResetGlobalOffset3D={workspaceState.handleResetGlobalOffset3D}
+            onDetachViewport={() => {
+              const opened = openDetachedWindow();
+              if (!opened) {
+                notifyToast(
+                  "El navegador bloqueó la ventana emergente. Habilita los pop-ups para usar el modo multi-monitor."
+                );
+              }
+            }}
+          />
+        )}
       </div>
 
       {/* Modal de Arranque de Proyecto (Limpio vs Ejemplo) */}

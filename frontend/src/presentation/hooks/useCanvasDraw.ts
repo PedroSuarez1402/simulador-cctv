@@ -199,13 +199,13 @@ export function drawCameraMarkers(
 
   const shadowHatch = createDiagonalHatchPattern(
     ctx,
-    "rgba(15, 23, 42, 0.55)",
-    "rgba(15, 23, 42, 0.22)"
+    "rgba(15, 23, 42, 0.32)",
+    "rgba(15, 23, 42, 0.10)"
   );
   const deadZoneHatch = createDiagonalHatchPattern(
     ctx,
-    "rgba(185, 28, 28, 0.7)",
-    "rgba(239, 68, 68, 0.24)"
+    "rgba(185, 28, 28, 0.42)",
+    "rgba(239, 68, 68, 0.12)"
   );
 
   // 1. Zonas DORI, sombras de obstáculos y puntos ciegos
@@ -233,9 +233,9 @@ export function drawCameraMarkers(
         else ctx.lineTo(m2px(mx), m2px(my));
       });
       ctx.closePath();
-      ctx.fillStyle = shadowHatch ?? "rgba(15, 23, 42, 0.28)";
+      ctx.fillStyle = shadowHatch ?? "rgba(15, 23, 42, 0.14)";
       ctx.fill();
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.35)";
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.24)";
       ctx.setLineDash([5 / zoom, 4 / zoom]);
       ctx.lineWidth = 1.2 / zoom;
       ctx.stroke();
@@ -261,10 +261,10 @@ export function drawCameraMarkers(
       }
 
       const doriRgba: Record<string, string> = {
-        detection: `rgba(59, 130, 246, ${0.22 * alphaMul})`,
-        observation: `rgba(16, 185, 129, ${0.28 * alphaMul})`,
-        recognition: `rgba(245, 158, 11, ${0.34 * alphaMul})`,
-        identification: `rgba(239, 68, 68, ${0.40 * alphaMul})`,
+        detection: `rgba(59, 130, 246, ${0.13 * alphaMul})`,
+        observation: `rgba(16, 185, 129, ${0.16 * alphaMul})`,
+        recognition: `rgba(245, 158, 11, ${0.19 * alphaMul})`,
+        identification: `rgba(239, 68, 68, ${0.22 * alphaMul})`,
       };
 
       const ordered = [...analysis.doriBands].reverse();
@@ -276,7 +276,7 @@ export function drawCameraMarkers(
         ctx.arc(cx, cy, rOuter, startAng, endAng, false);
         ctx.arc(cx, cy, rInner, endAng, startAng, true);
         ctx.closePath();
-        ctx.fillStyle = doriRgba[band.level] ?? "rgba(59,130,246,0.2)";
+        ctx.fillStyle = doriRgba[band.level] ?? "rgba(59, 130, 246, 0.12)";
         ctx.fill();
 
         ctx.beginPath();
@@ -292,7 +292,7 @@ export function drawCameraMarkers(
         ctx.moveTo(cx, cy);
         ctx.arc(cx, cy, m2px(analysis.deadZoneM), startAng, endAng, false);
         ctx.closePath();
-        ctx.fillStyle = deadZoneHatch ?? "rgba(185, 28, 28, 0.35)";
+        ctx.fillStyle = deadZoneHatch ?? "rgba(185, 28, 28, 0.18)";
         ctx.fill();
         ctx.strokeStyle = "#b91c1c";
         ctx.lineWidth = 1.4 / zoom;
@@ -311,30 +311,6 @@ export function drawCameraMarkers(
       ctx.closePath();
       ctx.strokeStyle = isCamSelected ? "#0284c7" : "rgba(15, 23, 42, 0.45)";
       ctx.lineWidth = (isCamSelected ? 2.0 : 1.1) / zoom;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Asa interactiva de puntería y alcance
-    if (isCamSelected) {
-      const hx = cx + m2px(cam.maxReachM) * Math.cos(panRad);
-      const hy = cy + m2px(cam.maxReachM) * Math.sin(panRad);
-      ctx.save();
-      ctx.setLineDash([4 / zoom, 4 / zoom]);
-      ctx.strokeStyle = "#0284c7";
-      ctx.lineWidth = 1.4 / zoom;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(hx, hy);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.fillStyle = "#f59e0b";
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 2 / zoom;
-      ctx.beginPath();
-      ctx.arc(hx, hy, 7 / zoom, 0, Math.PI * 2);
-      ctx.fill();
       ctx.stroke();
       ctx.restore();
     }
@@ -384,6 +360,37 @@ export function drawCameraMarkers(
     ctx.fillStyle = "#ffffff";
     ctx.fillText(label, cx - tw / 2, py + 12.5 / zoom);
     ctx.restore();
+  }
+
+  // 3. Asa interactiva de puntería y alcance siempre en la capa superior (encima de todos los conos DORI)
+  if (selected?.kind === "camera") {
+    const selectedCam = cameras.find((c) => c.id === selected.id);
+    if (selectedCam) {
+      const cx = m2px(selectedCam.xMeters);
+      const cy = m2px(selectedCam.yMeters);
+      const panRad = (selectedCam.panDeg * Math.PI) / 180;
+      const hx = cx + m2px(selectedCam.maxReachM) * Math.cos(panRad);
+      const hy = cy + m2px(selectedCam.maxReachM) * Math.sin(panRad);
+
+      ctx.save();
+      ctx.setLineDash([4 / zoom, 4 / zoom]);
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 1.4 / zoom;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#f59e0b";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2 / zoom;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 7 / zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 }
 
