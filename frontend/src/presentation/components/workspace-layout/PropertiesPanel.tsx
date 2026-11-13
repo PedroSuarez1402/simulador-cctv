@@ -47,6 +47,7 @@ export interface PropertiesPanelProps {
   onDuplicateCamera: () => void;
   onDeleteCamera: () => void;
   onUpdateWall: (patch: Partial<PlacedWall>) => void;
+  onDuplicateWall?: () => void;
   onDeleteWall: () => void;
   onUpdateObject: (patch: Partial<PlacedSceneObject>) => void;
   onDeleteObject: () => void;
@@ -70,6 +71,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onDuplicateCamera,
   onDeleteCamera,
   onUpdateWall,
+  onDuplicateWall,
   onDeleteWall,
   onUpdateObject,
   onDeleteObject,
@@ -320,6 +322,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         <WallPropertiesSection
           wall={selectedWall}
           onUpdateWall={onUpdateWall}
+          onDuplicateWall={onDuplicateWall}
           onDeleteWall={onDeleteWall}
           onDeselect={onDeselect}
         />

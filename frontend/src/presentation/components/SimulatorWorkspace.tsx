@@ -213,6 +213,7 @@ export function SimulatorWorkspace() {
           onDuplicateCamera={workspaceState.handleDuplicateCamera}
           onDeleteCamera={workspaceState.handleDeleteCamera}
           onUpdateWall={workspaceState.handleUpdateWall}
+          onDuplicateWall={workspaceState.handleDuplicateWall}
           onDeleteWall={workspaceState.handleDeleteWall}
           floorPlan={workspaceState.scene.floorPlan}
           globalOffset3D={workspaceState.scene.globalOffset3D}

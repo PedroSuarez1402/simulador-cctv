@@ -52,6 +52,7 @@ export interface WorkspaceLeftSidebarProps {
   onDuplicateCamera: () => void;
   onDeleteCamera: () => void;
   onUpdateWall: (patch: Partial<PlacedWall>) => void;
+  onDuplicateWall?: () => void;
   onDeleteWall: () => void;
   onUpdateObject: (patch: Partial<PlacedSceneObject>) => void;
   onDeleteObject: () => void;
@@ -87,6 +88,7 @@ export const WorkspaceLeftSidebar: React.FC<WorkspaceLeftSidebarProps> = ({
   onDuplicateCamera,
   onDeleteCamera,
   onUpdateWall,
+  onDuplicateWall,
   onDeleteWall,
   onUpdateObject,
   onDeleteObject,
@@ -156,6 +158,7 @@ export const WorkspaceLeftSidebar: React.FC<WorkspaceLeftSidebarProps> = ({
             onDuplicateCamera={onDuplicateCamera}
             onDeleteCamera={onDeleteCamera}
             onUpdateWall={onUpdateWall}
+            onDuplicateWall={onDuplicateWall}
             onDeleteWall={onDeleteWall}
             onUpdateObject={onUpdateObject}
             onDeleteObject={onDeleteObject}

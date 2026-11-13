@@ -32,6 +32,11 @@ import {
   CommandHistoryManager,
   SnapshotMutationCommand,
 } from "@/domain/commands/ProjectCommands";
+import {
+  ClipboardEntitySnapshot,
+  cloneEntityToClipboard,
+  instantiateClipboardPaste,
+} from "@/domain/commands/SceneClipboard";
 import { ActiveToolMode, SelectedEntityRef } from "@/presentation/components/Canvas2DViewport";
 import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
 
@@ -63,8 +68,12 @@ export function useWorkspaceState({
   const [keepElementsPinnedToFloorplan, setKeepElementsPinnedToFloorplan] = useState(true);
   const [isScaleModalOpen, setIsScaleModalOpen] = useState(false);
 
-  // Historial de comandos (Patrón Command)
+  // Historial de comandos (Patrón Command) y portapapeles (Patrón Prototype)
   const historyRef = useRef(new CommandHistoryManager());
+  const clipboardRef = useRef<{
+    snapshot: ClipboardEntitySnapshot;
+    pasteCount: number;
+  } | null>(null);
   const [, setHistoryTick] = useState(0);
 
   // Ejecución de mutaciones reversibles mediante Patrón Command
@@ -99,7 +108,35 @@ export function useWorkspaceState({
     });
   }, [onMutation]);
 
-  // Atajos de teclado para operaciones rápidas (Ctrl+Z, Ctrl+Y, Suprimir, Esc)
+  // Portapapeles Ctrl+C / Ctrl+V para formas geométricas, cámaras y objetos 3D
+  const handleCopySelected = useCallback(() => {
+    const snapshot = cloneEntityToClipboard(scene, selected);
+    if (!snapshot) return;
+    clipboardRef.current = { snapshot, pasteCount: 0 };
+    notifyToast?.("Elemento copiado al portapapeles. Presiona Ctrl+V para pegar.");
+  }, [scene, selected, notifyToast]);
+
+  const handlePasteClipboard = useCallback(() => {
+    const entry = clipboardRef.current;
+    if (!entry) return;
+
+    entry.pasteCount += 1;
+    const pasted = instantiateClipboardPaste(entry.snapshot, entry.pasteCount);
+
+    applyMutation(`Pegar ${pasted.label}`, (draft) => {
+      pasted.applyToDraft(draft);
+      return draft;
+    });
+
+    setSelected({ kind: pasted.kind, id: pasted.id });
+    if (pasted.kind === "camera") {
+      setActivePovCameraId(pasted.id);
+    }
+    onOpenInspectorTab?.();
+    notifyToast?.(`${pasted.label} pegado en el plano.`);
+  }, [applyMutation, onOpenInspectorTab, notifyToast]);
+
+  // Atajos de teclado para operaciones rápidas (Ctrl+Z, Ctrl+Y, Ctrl+C, Ctrl+V, Suprimir, Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -111,6 +148,17 @@ export function useWorkspaceState({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
         e.preventDefault();
         handleRedo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+        const hasTextSelection = Boolean(window.getSelection()?.toString());
+        if (selected && !hasTextSelection) {
+          e.preventDefault();
+          handleCopySelected();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
+        if (clipboardRef.current) {
+          e.preventDefault();
+          handlePasteClipboard();
+        }
       } else if (e.key === "Delete" && selected) {
         e.preventDefault();
         applyMutation("Eliminar elemento", (draft) => {
@@ -171,7 +219,14 @@ export function useWorkspaceState({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleUndo, handleRedo, selected, applyMutation]);
+  }, [
+    handleUndo,
+    handleRedo,
+    handleCopySelected,
+    handlePasteClipboard,
+    selected,
+    applyMutation,
+  ]);
 
   // Elementos seleccionados derivados
   const selectedCamera =
@@ -421,6 +476,24 @@ export function useWorkspaceState({
     },
     [selectedWall, applyMutation]
   );
+
+  const handleDuplicateWall = useCallback(() => {
+    if (!selectedWall) return;
+    const snapshot = cloneEntityToClipboard(scene, {
+      kind: "wall",
+      id: selectedWall.id,
+    });
+    if (!snapshot) return;
+    const pasted = instantiateClipboardPaste(snapshot, 1);
+
+    applyMutation(`Duplicar ${pasted.label}`, (draft) => {
+      pasted.applyToDraft(draft);
+      return draft;
+    });
+
+    setSelected({ kind: "wall", id: pasted.id });
+    notifyToast?.(`${pasted.label} duplicado.`);
+  }, [selectedWall, scene, applyMutation, notifyToast]);
 
   const handleDeleteWall = useCallback(() => {
     if (!selectedWall) return;
@@ -676,7 +749,10 @@ export function useWorkspaceState({
     handleDuplicateCamera,
     handleDeleteCamera,
     handleUpdateWall,
+    handleDuplicateWall,
     handleDeleteWall,
+    handleCopySelected,
+    handlePasteClipboard,
     handleUpdateGlobalOffset3D,
     handleResetGlobalOffset3D,
     handleUpdateObject,

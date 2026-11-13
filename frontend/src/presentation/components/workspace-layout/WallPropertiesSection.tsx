@@ -4,7 +4,7 @@
  * de un muro lineal o volumen arquitectónico seleccionado (rect, cyl, poly).
  */
 import React from "react";
-import { Trash2 } from "lucide-react";
+import { Copy, Trash2 } from "lucide-react";
 import { PlacedWall, WallShapeType, WallType } from "@/domain/types";
 import {
   resolveWallShape,
@@ -15,6 +15,7 @@ import { Button, Input, Select } from "@/presentation/components/ui";
 export interface WallPropertiesSectionProps {
   wall: PlacedWall;
   onUpdateWall: (patch: Partial<PlacedWall>) => void;
+  onDuplicateWall?: () => void;
   onDeleteWall: () => void;
   onDeselect: () => void;
 }
@@ -29,6 +30,7 @@ const SHAPE_TITLES: Record<WallShapeType, string> = {
 export const WallPropertiesSection: React.FC<WallPropertiesSectionProps> = ({
   wall,
   onUpdateWall,
+  onDuplicateWall,
   onDeleteWall,
   onDeselect,
 }) => {
@@ -62,13 +64,24 @@ export const WallPropertiesSection: React.FC<WallPropertiesSectionProps> = ({
             {SHAPE_TITLES[resolved.shapeType]}
           </span>
         </div>
-        <Button
-          variant="danger-soft"
-          size="icon-sm"
-          onClick={onDeleteWall}
-          icon={<Trash2 className="h-3.5 w-3.5" />}
-          title="Eliminar elemento"
-        />
+        <div className="flex items-center gap-1.5">
+          {onDuplicateWall && (
+            <Button
+              variant="outline"
+              size="icon-sm"
+              onClick={onDuplicateWall}
+              icon={<Copy className="h-3.5 w-3.5" />}
+              title="Duplicar elemento (Ctrl+C / Ctrl+V)"
+            />
+          )}
+          <Button
+            variant="danger-soft"
+            size="icon-sm"
+            onClick={onDeleteWall}
+            icon={<Trash2 className="h-3.5 w-3.5" />}
+            title="Eliminar elemento"
+          />
+        </div>
       </div>
 
       <Select
