@@ -338,24 +338,19 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       const file = e.target.files?.[0];
       if (!file || !selectedObject) return;
 
+      const objectUrl = URL.createObjectURL(file);
       try {
-        const objectUrl = URL.createObjectURL(file);
-        const dims = await glbFlyweightCache.inspectGlb(objectUrl);
-
-        onUpdateObject({
-          glbUrl: objectUrl,
-          label: file.name.replace(/\.glb$/i, ""),
-          widthM: dims.naturalWidth,
-          depthM: dims.naturalDepth,
-          heightM: dims.naturalHeight,
-        });
+        await glbFlyweightCache.loadPrototype(objectUrl);
       } catch {
-        const objectUrl = URL.createObjectURL(file);
-        onUpdateObject({
-          glbUrl: objectUrl,
-          label: file.name.replace(/\.glb$/i, ""),
-        });
+        // El fallback procedimental de GlbFlyweightCache cubrirá errores de carga
       }
+
+      // Preservar las dimensiones físicas actuales del objeto (ej. 1.85m x 4.5m x 1.48m del Sedán)
+      // para que GlbFlyweightCache escale la nueva malla .glb proporcionalmente a escala real.
+      onUpdateObject({
+        glbUrl: objectUrl,
+        label: file.name.replace(/\.glb$/i, ""),
+      });
       e.target.value = "";
     };
 

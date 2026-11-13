@@ -227,9 +227,7 @@ export function SimulatorWorkspace() {
         {/* Columna Central: Visor Interactivo 2D en Canvas HTML5 (100% ancho disponible al desacoplar 3D) */}
         <main
           className={`relative h-full overflow-hidden bg-slate-100 ${
-            isComponentDetached
-              ? "col-span-9 xl:col-span-10"
-              : "col-span-5 xl:col-span-6"
+            isComponentDetached ? "col-span-9" : "col-span-5"
           }`}
         >
           <Canvas2DViewport

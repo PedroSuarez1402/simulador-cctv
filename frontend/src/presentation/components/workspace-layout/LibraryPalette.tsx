@@ -332,38 +332,7 @@ export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
       </div>
 
       {/* =========================================================================
-          2. SECCIÓN: CERRAMIENTOS (Muro Opaco y Vidrio)
-         ========================================================================= */}
-      <div>
-        <span className="mb-1.5 block font-bold uppercase tracking-wider text-[10px] text-slate-500">
-          Cerramientos
-        </span>
-        <div className="grid grid-cols-2 gap-2">
-          <div
-            draggable
-            onDragStart={(e) => e.dataTransfer.setData("application/x-cctv-wall-type", "muro")}
-            onClick={() => setToolMode("draw_wall_muro")}
-            className="cursor-grab rounded-xl border border-slate-200 bg-white p-2 text-center shadow-2xs hover:border-amber-500 hover:bg-amber-50/20 transition cursor-pointer"
-            title="Arrastra o haz clic para trazar Muro Opaco"
-          >
-            <div className="font-semibold text-slate-800 text-xs">Muro Opaco</div>
-            <div className="text-[10px] text-slate-500 mt-0.5">Genera sombra</div>
-          </div>
-          <div
-            draggable
-            onDragStart={(e) => e.dataTransfer.setData("application/x-cctv-wall-type", "vidrio")}
-            onClick={() => setToolMode("draw_wall_vidrio")}
-            className="cursor-grab rounded-xl border border-slate-200 bg-white p-2 text-center shadow-2xs hover:border-teal-500 hover:bg-teal-50/20 transition cursor-pointer"
-            title="Arrastra o haz clic para trazar Vidrio Translúcido"
-          >
-            <div className="font-semibold text-teal-700 text-xs">Muro Vidrio</div>
-            <div className="text-[10px] text-slate-500 mt-0.5">Visión libre</div>
-          </div>
-        </div>
-      </div>
-
-      {/* =========================================================================
-          3. SECCIÓN: OBJETOS 3D (.glb) (Desplegable con Buscador)
+          2. SECCIÓN: OBJETOS 3D (.glb) (Desplegable con Buscador)
          ========================================================================= */}
       <div>
         <div className="mb-1.5 flex items-center justify-between">

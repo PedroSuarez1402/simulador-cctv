@@ -95,7 +95,7 @@ export const WorkspaceLeftSidebar: React.FC<WorkspaceLeftSidebarProps> = ({
   onDeselect,
 }) => {
   return (
-    <aside className="col-span-3 flex flex-col overflow-hidden border-r border-slate-200 bg-white xl:col-span-2 shadow-2xs">
+    <aside className="col-span-3 flex flex-col overflow-hidden border-r border-slate-200 bg-white shadow-2xs">
       {/* Pestañas Librería vs Propiedades */}
       <div className="grid grid-cols-2 border-b border-slate-200 text-xs font-semibold bg-slate-50">
         <Button
