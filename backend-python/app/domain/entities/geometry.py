@@ -3,11 +3,12 @@ Capa de Dominio - Entidades Geométricas y Elementos de Escena:
 Define muros, particiones y obstáculos volumétricos 3D que interactúan con el campo de visión.
 """
 from dataclasses import dataclass
+from typing import Any, Dict, Optional
 
 
 @dataclass(frozen=True)
 class WallSegment:
-    """Segmento lineal de muro o tabique (opaco o vidrio transparente)."""
+    """Elemento arquitectónico lineal o volumétrico (opaco o vidrio transparente)."""
     id: str
     x1_m: float
     y1_m: float
@@ -15,6 +16,9 @@ class WallSegment:
     y2_m: float
     height_m: float
     wall_type: str = "muro"  # "muro" (opaco) | "vidrio" (transparente)
+    thickness_m: float = 0.2
+    shape_type: str = "line"  # "line" | "rect" | "cyl" | "poly"
+    geometry: Optional[Dict[str, Any]] = None
 
 
 @dataclass(frozen=True)

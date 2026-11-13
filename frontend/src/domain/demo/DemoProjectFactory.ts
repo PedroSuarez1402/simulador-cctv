@@ -133,6 +133,7 @@ export function createInitialDemoProject(): ProjectSceneState {
       heightPx: plan.heightPx,
       scalePxPerMeter: plan.scalePxPerMeter,
     },
+    globalOffset3D: { x: 0, y: 0, z: 0 },
     cameras: [
       {
         id: "cam-01",
@@ -351,6 +352,7 @@ export function createEmptyProject(): ProjectSceneState {
       scalePxPerMeter: 25,
       name: "Lienzo en Blanco (48m x 30m)",
     },
+    globalOffset3D: { x: 0, y: 0, z: 0 },
     cameras: [],
     walls: [],
     objects: [],

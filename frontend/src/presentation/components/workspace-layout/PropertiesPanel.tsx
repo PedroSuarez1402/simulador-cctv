@@ -4,19 +4,40 @@
  * Emplea los componentes atómicos Button, Input y Select para garantizar consistencia y modularidad.
  */
 import React from "react";
-import { Copy, Trash2 } from "lucide-react";
+import { Copy, Trash2, FileUp, RotateCcw, Box } from "lucide-react";
 import {
   CameraAnalysisResult,
+  FloorPlanMetadata,
+  GLB_OBJECT_PRESETS,
+  GlobalOffset3D,
   PlacedCamera,
   PlacedSceneObject,
   PlacedWall,
-  WallType,
+  WallShapeType,
 } from "@/domain/types";
-import { SelectedEntityRef } from "@/presentation/hooks/useCanvasDraw";
+import {
+  computeFloorplanCenter3D,
+  normalizeGlobalOffset3D,
+} from "@/domain/geometry/SceneTransform3D";
+import {
+  ActiveToolMode,
+  SelectedEntityRef,
+} from "@/presentation/hooks/useCanvasDraw";
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
 import { Button, Input, Select } from "@/presentation/components/ui";
+import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
+import { GlobalOffsetPanel } from "./GlobalOffsetPanel";
+import { WallDrawingModePanel } from "./WallDrawingModePanel";
+import { WallPropertiesSection } from "./WallPropertiesSection";
 
 export interface PropertiesPanelProps {
+  toolMode: ActiveToolMode;
+  wallDrawShape: WallShapeType;
+  onChangeWallDrawShape: (shape: WallShapeType) => void;
+  floorPlan: FloorPlanMetadata;
+  globalOffset3D?: GlobalOffset3D;
+  onUpdateGlobalOffset3D: (patch: Partial<GlobalOffset3D>) => void;
+  onResetGlobalOffset3D: () => void;
   selected: SelectedEntityRef | null;
   selectedCamera: PlacedCamera | null;
   selectedWall: PlacedWall | null;
@@ -33,6 +54,13 @@ export interface PropertiesPanelProps {
 }
 
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
+  toolMode,
+  wallDrawShape,
+  onChangeWallDrawShape,
+  floorPlan,
+  globalOffset3D,
+  onUpdateGlobalOffset3D,
+  onResetGlobalOffset3D,
   selected,
   selectedCamera,
   selectedWall,
@@ -47,13 +75,52 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onDeleteObject,
   onDeselect,
 }) => {
+  const isDrawingWallTool =
+    toolMode === "draw_wall_muro" || toolMode === "draw_wall_vidrio";
+
+  const drawingModeHeader = isDrawingWallTool ? (
+    <WallDrawingModePanel
+      toolMode={toolMode}
+      wallDrawShape={wallDrawShape}
+      onChangeWallDrawShape={onChangeWallDrawShape}
+    />
+  ) : null;
+
   if (!selected) {
+    if (isDrawingWallTool) {
+      return (
+        <div className="flex flex-col text-xs text-slate-800">
+          {drawingModeHeader}
+          <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-4 text-center text-slate-500">
+            <p className="font-medium text-slate-700">
+              Herramienta lista en el lienzo 2D
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Traza la figura sobre el plano para crear el volumen y editar su altura o medidas aquí.
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    const planCenter = computeFloorplanCenter3D(floorPlan);
+
     return (
-      <div className="flex h-48 flex-col items-center justify-center p-4 text-center text-slate-500 text-xs">
-        <p className="font-medium text-slate-600">Ningún elemento seleccionado.</p>
-        <p className="mt-1 text-[11px] text-slate-400">
-          Haz clic en una cámara, muro u objeto del plano para inspeccionar y ajustar sus propiedades.
-        </p>
+      <div className="space-y-3">
+        <div className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-slate-500 text-xs">
+          <p className="font-medium text-slate-600">Ningún elemento seleccionado.</p>
+          <p className="mt-1 text-[11px] text-slate-400">
+            Haz clic en una cámara, muro u objeto del plano para inspeccionar y ajustar sus propiedades.
+          </p>
+        </div>
+
+        <GlobalOffsetPanel
+          variant="sidebar"
+          offset={normalizeGlobalOffset3D(globalOffset3D)}
+          planCenter={{ centerX: planCenter.centerX, centerZ: planCenter.centerZ }}
+          onChangeOffset={onUpdateGlobalOffset3D}
+          onResetOffset={onResetGlobalOffset3D}
+        />
       </div>
     );
   }
@@ -63,6 +130,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     const camLens = parseLensSpec(selectedCamera.lensSpec);
     return (
       <div className="flex flex-col gap-3 text-xs text-slate-800">
+        {drawingModeHeader}
         <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
           <div>
             <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 block">
@@ -244,62 +312,65 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     );
   }
 
-  // 2. Propiedades de Muro
+  // 2. Propiedades de Muro / Volumen Geométrico
   if (selectedWall) {
     return (
-      <div className="flex flex-col gap-3 text-xs text-slate-800">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-          <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
-              Cerramiento
-            </span>
-            <span className="font-bold text-slate-900 text-sm">Muro Arquitectónico</span>
-          </div>
-          <Button
-            variant="danger-soft"
-            size="icon-sm"
-            onClick={onDeleteWall}
-            icon={<Trash2 className="h-3.5 w-3.5" />}
-            title="Eliminar muro"
-          />
-        </div>
-
-        <Select
-          label="Material Óptico"
-          value={selectedWall.wallType}
-          onChange={(e) => onUpdateWall({ wallType: e.target.value as WallType })}
-          options={[
-            { value: "muro", label: "Muro Opaco (Genera ángulo ciego)" },
-            { value: "vidrio", label: "División de Vidrio (Transparente)" },
-          ]}
+      <>
+        {drawingModeHeader}
+        <WallPropertiesSection
+          wall={selectedWall}
+          onUpdateWall={onUpdateWall}
+          onDeleteWall={onDeleteWall}
+          onDeselect={onDeselect}
         />
-
-        <Input
-          label="Altura del Muro (m)"
-          type="number"
-          step="0.1"
-          min={0.3}
-          max={15}
-          value={selectedWall.heightM}
-          onChange={(e) => onUpdateWall({ heightM: parseFloat(e.target.value) || 3.0 })}
-        />
-
-        <Button
-          variant="secondary"
-          fullWidth
-          onClick={onDeselect}
-          className="mt-2"
-        >
-          Deseleccionar
-        </Button>
-      </div>
+      </>
     );
   }
 
   // 3. Propiedades de Objeto 3D
   if (selectedObject) {
+    const presetDef = GLB_OBJECT_PRESETS.find((p) => p.type === selectedObject.type);
+
+    const handleCustomGlbChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file || !selectedObject) return;
+
+      try {
+        const objectUrl = URL.createObjectURL(file);
+        const dims = await glbFlyweightCache.inspectGlb(objectUrl);
+
+        onUpdateObject({
+          glbUrl: objectUrl,
+          label: file.name.replace(/\.glb$/i, ""),
+          widthM: dims.naturalWidth,
+          depthM: dims.naturalDepth,
+          heightM: dims.naturalHeight,
+        });
+      } catch {
+        const objectUrl = URL.createObjectURL(file);
+        onUpdateObject({
+          glbUrl: objectUrl,
+          label: file.name.replace(/\.glb$/i, ""),
+        });
+      }
+      e.target.value = "";
+    };
+
+    const handleRestoreOriginalModel = () => {
+      if (!presetDef || !selectedObject) return;
+      onUpdateObject({
+        glbUrl: presetDef.glbUrl,
+        label: presetDef.label,
+        widthM: presetDef.widthM,
+        depthM: presetDef.depthM,
+        heightM: presetDef.heightM,
+        blocksVision: presetDef.blocksVision,
+      });
+    };
+
     return (
       <div className="flex flex-col gap-3 text-xs text-slate-800">
+        {drawingModeHeader}
         <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
           <div>
             <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
@@ -323,20 +394,80 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           className="font-medium"
         />
 
+        {/* Sección: Sobrescritura de modelo 3D (.glb) personalizado */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 shadow-2xs flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-slate-700 text-[11px] flex items-center gap-1.5">
+              <Box className="h-3.5 w-3.5 text-emerald-600" />
+              Malla 3D (.glb)
+            </span>
+            {presetDef && selectedObject.glbUrl !== presetDef.glbUrl && (
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={handleRestoreOriginalModel}
+                icon={<RotateCcw className="h-3 w-3 text-slate-500" />}
+                className="text-[10px] h-6 px-1.5 text-slate-600 hover:text-slate-900"
+                title="Restaurar modelo original del preset"
+              >
+                Restaurar
+              </Button>
+            )}
+          </div>
+
+          <label className="flex items-center justify-center gap-2 px-3 py-2 border border-dashed border-slate-300 rounded-lg cursor-pointer bg-white hover:bg-slate-100 hover:border-emerald-500 transition-colors text-slate-700 font-medium text-xs">
+            <FileUp className="h-4 w-4 text-emerald-600" />
+            <span>Subir modelo .glb personalizado</span>
+            <input
+              type="file"
+              accept=".glb"
+              onChange={handleCustomGlbChange}
+              className="hidden"
+            />
+          </label>
+        </div>
+
+        {/* Controles Completos de Dimensiones Físicas y Rotación */}
         <div className="grid grid-cols-2 gap-2">
+          <Input
+            label="Ancho (m)"
+            type="number"
+            step="0.05"
+            min={0.1}
+            max={50}
+            value={selectedObject.widthM}
+            onChange={(e) =>
+              onUpdateObject({ widthM: Math.max(0.1, parseFloat(e.target.value) || 0.1) })
+            }
+          />
+          <Input
+            label="Largo / Fondo (m)"
+            type="number"
+            step="0.05"
+            min={0.1}
+            max={50}
+            value={selectedObject.depthM}
+            onChange={(e) =>
+              onUpdateObject({ depthM: Math.max(0.1, parseFloat(e.target.value) || 0.1) })
+            }
+          />
+          <Input
+            label="Altura (m)"
+            type="number"
+            step="0.05"
+            min={0.1}
+            max={50}
+            value={selectedObject.heightM}
+            onChange={(e) =>
+              onUpdateObject({ heightM: Math.max(0.1, parseFloat(e.target.value) || 0.1) })
+            }
+          />
           <Input
             label="Rotación (°)"
             type="number"
             step="15"
             value={selectedObject.rotationDeg}
             onChange={(e) => onUpdateObject({ rotationDeg: parseFloat(e.target.value) || 0 })}
-          />
-          <Input
-            label="Altura (m)"
-            type="number"
-            step="0.1"
-            value={selectedObject.heightM}
-            onChange={(e) => onUpdateObject({ heightM: parseFloat(e.target.value) || 1.8 })}
           />
         </div>
 

@@ -18,6 +18,23 @@ export interface PlacedCamera {
   colorHex: string;
 }
 
+export type WallShapeType = "line" | "rect" | "cyl" | "poly";
+
+export interface WallGeometryParams {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  depth?: number;
+  radius?: number;
+  points?: Array<[number, number]>;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  h?: number;
+}
+
 export interface PlacedWall {
   id: string;
   x1Meters: number;
@@ -27,6 +44,8 @@ export interface PlacedWall {
   heightM: number;
   thicknessM: number;
   wallType: "muro" | "vidrio";
+  shape_type?: WallShapeType;
+  geometry?: WallGeometryParams;
 }
 
 export interface PlacedSceneObject {
@@ -60,6 +79,12 @@ export interface FloorPlanMetadata {
   scalePxPerMeter: number;
 }
 
+export interface GlobalOffset3D {
+  x: number;
+  y: number;
+  z: number;
+}
+
 export interface CctvProject {
   id: string;
   name: string;
@@ -67,6 +92,7 @@ export interface CctvProject {
   organization: string;
   notes: string;
   floorPlan: FloorPlanMetadata;
+  globalOffset3D?: GlobalOffset3D;
   cameras: PlacedCamera[];
   walls: PlacedWall[];
   objects: PlacedSceneObject[];

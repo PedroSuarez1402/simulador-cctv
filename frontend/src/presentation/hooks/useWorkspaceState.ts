@@ -6,8 +6,26 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  CameraCatalogItem, GLB_OBJECT_PRESETS, GlbObjectType, PlacedCamera, PlacedSceneObject, PlacedWall, ProjectSceneState, WallType,
+  CameraCatalogItem,
+  GLB_OBJECT_PRESETS,
+  GlbObjectType,
+  GlobalOffset3D,
+  PlacedCamera,
+  PlacedSceneObject,
+  PlacedWall,
+  ProjectSceneState,
+  WallShapeType,
+  WallType,
 } from "@/domain/types";
+import {
+  ZERO_GLOBAL_OFFSET_3D,
+  normalizeGlobalOffset3D,
+} from "@/domain/geometry/SceneTransform3D";
+import {
+  buildWallFromDrag,
+  scaleWallShape,
+  translateWallShape,
+} from "@/domain/geometry/WallShapeGeometry";
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
 import { createEmptyProject } from "@/domain/demo/DemoProjectFactory";
 import {
@@ -15,6 +33,7 @@ import {
   SnapshotMutationCommand,
 } from "@/domain/commands/ProjectCommands";
 import { ActiveToolMode, SelectedEntityRef } from "@/presentation/components/Canvas2DViewport";
+import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
 
 export interface UseWorkspaceStateOptions {
   initialScene?: ProjectSceneState;
@@ -32,14 +51,17 @@ export function useWorkspaceState({
   // Estado principal de la escena CCTV
   const [scene, setScene] = useState<ProjectSceneState>(initialScene ?? createEmptyProject);
 
-  // Modo de herramienta activa y elemento seleccionado
+  // Modo de herramienta activa, forma de trazo y elemento seleccionado
   const [toolMode, setToolMode] = useState<ActiveToolMode>("select");
+  const [wallDrawShape, setWallDrawShape] = useState<WallShapeType>("line");
   const [selected, setSelected] = useState<SelectedEntityRef | null>(null);
   const [activePovCameraId, setActivePovCameraId] = useState<string | null>(null);
 
-  // Estado de calibración métrica visual
+  // Estado de calibración métrica visual y anclaje al plano
   const [pendingCalibPx, setPendingCalibPx] = useState<number | null>(null);
   const [calibRealMetersInput, setCalibRealMetersInput] = useState("10.0");
+  const [keepElementsPinnedToFloorplan, setKeepElementsPinnedToFloorplan] = useState(true);
+  const [isScaleModalOpen, setIsScaleModalOpen] = useState(false);
 
   // Historial de comandos (Patrón Command)
   const historyRef = useRef(new CommandHistoryManager());
@@ -102,6 +124,45 @@ export function useWorkspaceState({
           return draft;
         });
         setSelected(null);
+      } else if (
+        selected &&
+        (e.key === "ArrowLeft" ||
+          e.key === "ArrowRight" ||
+          e.key === "ArrowUp" ||
+          e.key === "ArrowDown")
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 0.1 : 0.02;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        applyMutation("Ajustar posición con teclado", (draft) => {
+          if (selected.kind === "wall") {
+            draft.walls = draft.walls.map((w) =>
+              w.id === selected.id ? translateWallShape(w, dx, dy) : w
+            );
+          } else if (selected.kind === "camera") {
+            draft.cameras = draft.cameras.map((c) =>
+              c.id === selected.id
+                ? {
+                    ...c,
+                    xMeters: Number((c.xMeters + dx).toFixed(3)),
+                    yMeters: Number((c.yMeters + dy).toFixed(3)),
+                  }
+                : c
+            );
+          } else {
+            draft.objects = draft.objects.map((o) =>
+              o.id === selected.id
+                ? {
+                    ...o,
+                    xMeters: Number((o.xMeters + dx).toFixed(3)),
+                    yMeters: Number((o.yMeters + dy).toFixed(3)),
+                  }
+                : o
+            );
+          }
+          return draft;
+        });
       } else if (e.key === "Escape") {
         setToolMode("select");
         setPendingCalibPx(null);
@@ -197,38 +258,74 @@ export function useWorkspaceState({
     [applyMutation, onOpenInspectorTab]
   );
 
-  // Manejador Drag & Drop para cerramientos y muros
+  // Manejador Drag & Drop para cerramientos, muros y volúmenes geométricos
   const handleDropWallPreset = useCallback(
     (wallType: WallType, xMeters: number, yMeters: number) => {
       const newId = `w-${Date.now().toString(36).slice(-5)}`;
-      applyMutation("Insertar segmento de muro", (draft) => {
-        draft.walls.push({
-          id: newId,
-          x1Meters: Number((xMeters - 2.0).toFixed(2)),
-          y1Meters: yMeters,
-          x2Meters: Number((xMeters + 2.0).toFixed(2)),
-          y2Meters: yMeters,
-          heightM: wallType === "vidrio" ? 2.8 : 3.0,
-          thicknessM: wallType === "vidrio" ? 0.1 : 0.2,
-          wallType,
-        });
+      const shape = wallDrawShape;
+      const newWall =
+        shape === "line"
+          ? buildWallFromDrag({
+              id: newId,
+              startX: Number((xMeters - 2.0).toFixed(2)),
+              startY: yMeters,
+              endX: Number((xMeters + 2.0).toFixed(2)),
+              endY: yMeters,
+              wallType,
+              shapeType: "line",
+            })
+          : shape === "cyl"
+          ? buildWallFromDrag({
+              id: newId,
+              startX: xMeters,
+              startY: yMeters,
+              endX: xMeters + 0.8,
+              endY: yMeters,
+              wallType,
+              shapeType: "cyl",
+            })
+          : buildWallFromDrag({
+              id: newId,
+              startX: xMeters - 1.2,
+              startY: yMeters - 1.2,
+              endX: xMeters + 1.2,
+              endY: yMeters + 1.2,
+              wallType,
+              shapeType: shape,
+            });
+
+      applyMutation("Insertar cerramiento en plano", (draft) => {
+        draft.walls.push(newWall);
         return draft;
       });
 
       setSelected({ kind: "wall", id: newId });
       onOpenInspectorTab?.();
     },
-    [applyMutation, onOpenInspectorTab]
+    [applyMutation, onOpenInspectorTab, wallDrawShape]
   );
 
-  // Importación de modelos 3D (.glb) propios del usuario
+  // Importación de modelos 3D (.glb) propios del usuario con normalización métrica automática
   const handleCustomGlbUpload = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (!file) return;
 
       const objectUrl = URL.createObjectURL(file);
       const newId = `obj-${Date.now().toString(36).slice(-5)}`;
+
+      let widthM = 1.2;
+      let depthM = 1.2;
+      let heightM = 1.8;
+
+      try {
+        const dims = await glbFlyweightCache.inspectGlb(objectUrl);
+        widthM = dims.naturalWidth;
+        depthM = dims.naturalDepth;
+        heightM = dims.naturalHeight;
+      } catch {
+        // Fallback si la inspección no decodifica
+      }
 
       applyMutation("Importar modelo 3D .glb propio", (draft) => {
         const cx = (draft.floorPlan.widthPx / draft.floorPlan.scalePxPerMeter) * 0.5;
@@ -240,9 +337,9 @@ export function useWorkspaceState({
           glbUrl: objectUrl,
           xMeters: Number(cx.toFixed(2)),
           yMeters: Number(cy.toFixed(2)),
-          widthM: 1.2,
-          depthM: 1.2,
-          heightM: 1.8,
+          widthM,
+          depthM,
+          heightM,
           rotationDeg: 0,
           blocksVision: true,
         });
@@ -251,7 +348,9 @@ export function useWorkspaceState({
 
       setSelected({ kind: "object", id: newId });
       onOpenInspectorTab?.();
-      notifyToast?.(`Modelo 3D '${file.name}' integrado en escena.`);
+      notifyToast?.(
+        `Modelo 3D '${file.name}' integrado (${widthM}m × ${depthM}m × ${heightM}m).`
+      );
       e.target.value = "";
     },
     [applyMutation, onOpenInspectorTab, notifyToast]
@@ -305,13 +404,18 @@ export function useWorkspaceState({
     setSelected(null);
   }, [selectedCamera, activePovCameraId, scene.cameras, applyMutation]);
 
-  // Mutaciones de Muro
+  // Mutaciones de Muro / Volumen Geométrico
   const handleUpdateWall = useCallback(
     (patch: Partial<PlacedWall>) => {
       if (!selectedWall) return;
-      applyMutation("Actualizar muro", (draft) => {
+      applyMutation("Actualizar cerramiento", (draft) => {
         const w = draft.walls.find((x) => x.id === selectedWall.id);
-        if (w) Object.assign(w, patch);
+        if (w) {
+          Object.assign(w, patch);
+          if (patch.heightM !== undefined && !patch.geometry) {
+            w.geometry = { ...(w.geometry ?? {}), h: patch.heightM };
+          }
+        }
         return draft;
       });
     },
@@ -326,6 +430,28 @@ export function useWorkspaceState({
     });
     setSelected(null);
   }, [selectedWall, applyMutation]);
+
+  // Mutaciones de Desfase Global 3D
+  const handleUpdateGlobalOffset3D = useCallback(
+    (patch: Partial<GlobalOffset3D>) => {
+      applyMutation("Ajustar desfase global 3D", (draft) => {
+        const current = normalizeGlobalOffset3D(draft.globalOffset3D);
+        draft.globalOffset3D = normalizeGlobalOffset3D({
+          ...current,
+          ...patch,
+        });
+        return draft;
+      });
+    },
+    [applyMutation]
+  );
+
+  const handleResetGlobalOffset3D = useCallback(() => {
+    applyMutation("Restablecer desfase global 3D", (draft) => {
+      draft.globalOffset3D = { ...ZERO_GLOBAL_OFFSET_3D };
+      return draft;
+    });
+  }, [applyMutation]);
 
   // Mutaciones de Objeto 3D
   const handleUpdateObject = useCallback(
@@ -349,27 +475,39 @@ export function useWorkspaceState({
     setSelected(null);
   }, [selectedObject, applyMutation]);
 
-  // Creación de muro interactiva desde el canvas
+  // Creación de muro o figura volumétrica interactiva desde el canvas
   const handleCreateWall = useCallback(
-    (x1M: number, y1M: number, x2M: number, y2M: number, wallType: WallType) => {
+    (
+      x1M: number,
+      y1M: number,
+      x2M: number,
+      y2M: number,
+      wallType: WallType,
+      shapeType: WallShapeType = wallDrawShape,
+      shiftKey = false
+    ) => {
       const id = `w-${Date.now().toString(36).slice(-5)}`;
-      applyMutation("Dibujar muro en plano", (draft) => {
-        draft.walls.push({
-          id,
-          x1Meters: x1M,
-          y1Meters: y1M,
-          x2Meters: x2M,
-          y2Meters: y2M,
-          heightM: wallType === "vidrio" ? 2.8 : 3.0,
-          thicknessM: wallType === "vidrio" ? 0.1 : 0.2,
-          wallType,
-        });
-        return draft;
+      const newWall = buildWallFromDrag({
+        id,
+        startX: x1M,
+        startY: y1M,
+        endX: x2M,
+        endY: y2M,
+        wallType,
+        shapeType,
+        shiftKey,
       });
+      applyMutation(
+        shapeType === "line" ? "Dibujar muro en plano" : "Dibujar volumen en plano",
+        (draft) => {
+          draft.walls.push(newWall);
+          return draft;
+        }
+      );
       setSelected({ kind: "wall", id });
       if (onOpenInspectorTab) onOpenInspectorTab();
     },
-    [applyMutation, onOpenInspectorTab]
+    [applyMutation, onOpenInspectorTab, wallDrawShape]
   );
 
   // Previsualización y arrastre fluido en Canvas 2D
@@ -395,29 +533,100 @@ export function useWorkspaceState({
     []
   );
 
-  // Calibración visual de escala
+  // Calibración visual de escala y sincronización métrica de entidades
   const confirmScaleCalibration = useCallback(
-    (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!pendingCalibPx) return;
-      const realMeters = parseFloat(calibRealMetersInput);
-      if (!realMeters || realMeters <= 0.1) return;
+    (e?: React.FormEvent, customNewScale?: number, customKeepPinned?: boolean) => {
+      if (e) e.preventDefault();
 
-      const newScale = Math.round(pendingCalibPx / realMeters);
+      let newScale = customNewScale;
+      if (!newScale) {
+        const realMeters = parseFloat(calibRealMetersInput);
+        if (!pendingCalibPx || !realMeters || realMeters <= 0.05) return;
+        newScale = Math.round(pendingCalibPx / realMeters);
+      }
+      newScale = Math.max(5, Math.min(200, newScale));
+
+      const oldScale = scene.floorPlan.scalePxPerMeter || 25;
+      const shouldKeepPinned = customKeepPinned ?? keepElementsPinnedToFloorplan;
+
       applyMutation(`Calibrar escala a ${newScale} px/m`, (draft) => {
-        draft.floorPlan.scalePxPerMeter = Math.max(5, Math.min(150, newScale));
+        draft.floorPlan.scalePxPerMeter = newScale;
+
+        // Si se mantiene el anclaje visual (comportamiento por defecto):
+        // Recalcular las coordenadas métricas (x1Meters, y1Meters, etc.)
+        // para que en pantalla sigan exactamente en los mismos píxeles de la imagen de fondo.
+        if (shouldKeepPinned && oldScale !== newScale) {
+          const ratio = oldScale / newScale;
+          draft.walls = draft.walls.map((w) => scaleWallShape(w, ratio));
+          for (const c of draft.cameras) {
+            c.xMeters = Number((c.xMeters * ratio).toFixed(3));
+            c.yMeters = Number((c.yMeters * ratio).toFixed(3));
+          }
+          for (const o of draft.objects) {
+            o.xMeters = Number((o.xMeters * ratio).toFixed(3));
+            o.yMeters = Number((o.yMeters * ratio).toFixed(3));
+          }
+        }
         return draft;
       });
 
       setPendingCalibPx(null);
+      setIsScaleModalOpen(false);
       setToolMode("select");
-      if (notifyToast) notifyToast(`Escala calibrada a ${newScale} px/m.`);
+      if (notifyToast) {
+        notifyToast(
+          shouldKeepPinned
+            ? `Escala calibrada a ${newScale} px/m (muros y elementos mantenidos sobre el plano).`
+            : `Escala calibrada a ${newScale} px/m.`
+        );
+      }
     },
-    [pendingCalibPx, calibRealMetersInput, applyMutation, notifyToast]
+    [
+      pendingCalibPx,
+      calibRealMetersInput,
+      scene.floorPlan.scalePxPerMeter,
+      keepElementsPinnedToFloorplan,
+      applyMutation,
+      notifyToast,
+    ]
+  );
+
+  /**
+   * Re-alinea muros y elementos que se hayan desfasado debido a una calibración previa.
+   * Multiplica las coordenadas por (fromScale / toScale) para devolverlas exactamente a su posición sobre el plano.
+   */
+  const handleRealignShiftedElements = useCallback(
+    (fromScale: number = 25, toScale?: number) => {
+      const currentScale = toScale ?? scene.floorPlan.scalePxPerMeter ?? 34;
+      if (fromScale <= 0 || currentScale <= 0 || fromScale === currentScale) return;
+
+      const ratio = fromScale / currentScale;
+      applyMutation(
+        `Re-alinear muros al plano (deshacer desfase ${fromScale} -> ${currentScale} px/m)`,
+        (draft) => {
+          draft.walls = draft.walls.map((w) => scaleWallShape(w, ratio));
+          for (const c of draft.cameras) {
+            c.xMeters = Number((c.xMeters * ratio).toFixed(3));
+            c.yMeters = Number((c.yMeters * ratio).toFixed(3));
+          }
+          for (const o of draft.objects) {
+            o.xMeters = Number((o.xMeters * ratio).toFixed(3));
+            o.yMeters = Number((o.yMeters * ratio).toFixed(3));
+          }
+          return draft;
+        }
+      );
+
+      if (notifyToast) {
+        notifyToast(`Muros y elementos re-alineados con éxito al plano arquitectónico.`);
+      }
+    },
+    [scene.floorPlan.scalePxPerMeter, applyMutation, notifyToast]
   );
 
   const cancelScaleCalibration = useCallback(() => {
     setPendingCalibPx(null);
+    setIsScaleModalOpen(false);
     setToolMode("select");
   }, []);
 
@@ -440,6 +649,52 @@ export function useWorkspaceState({
   );
 
   return {
-    scene, setScene, toolMode, setToolMode, selected, setSelected, activePovCameraId, setActivePovCameraId, selectedCamera, selectedWall, selectedObject, canUndo: historyRef.current.canUndo, canRedo: historyRef.current.canRedo, handleUndo, handleRedo, applyMutation, handleDropCameraItem, handleDropCatalogCamera, handleDropGlbPreset, handleDropWallPreset, handleCustomGlbUpload, handleUpdateCamera, handleDuplicateCamera, handleDeleteCamera, handleUpdateWall, handleDeleteWall, handleUpdateObject, handleDeleteObject, handleCreateWall, handleLiveScenePreview, handleCommitSceneDrag, pendingCalibPx, setPendingCalibPx, calibRealMetersInput, setCalibRealMetersInput, confirmScaleCalibration, cancelScaleCalibration, loadSceneDirectly,
+    scene,
+    setScene,
+    toolMode,
+    setToolMode,
+    wallDrawShape,
+    setWallDrawShape,
+    selected,
+    setSelected,
+    activePovCameraId,
+    setActivePovCameraId,
+    selectedCamera,
+    selectedWall,
+    selectedObject,
+    canUndo: historyRef.current.canUndo,
+    canRedo: historyRef.current.canRedo,
+    handleUndo,
+    handleRedo,
+    applyMutation,
+    handleDropCameraItem,
+    handleDropCatalogCamera,
+    handleDropGlbPreset,
+    handleDropWallPreset,
+    handleCustomGlbUpload,
+    handleUpdateCamera,
+    handleDuplicateCamera,
+    handleDeleteCamera,
+    handleUpdateWall,
+    handleDeleteWall,
+    handleUpdateGlobalOffset3D,
+    handleResetGlobalOffset3D,
+    handleUpdateObject,
+    handleDeleteObject,
+    handleCreateWall,
+    handleLiveScenePreview,
+    handleCommitSceneDrag,
+    pendingCalibPx,
+    setPendingCalibPx,
+    calibRealMetersInput,
+    setCalibRealMetersInput,
+    keepElementsPinnedToFloorplan,
+    setKeepElementsPinnedToFloorplan,
+    isScaleModalOpen,
+    setIsScaleModalOpen,
+    confirmScaleCalibration,
+    cancelScaleCalibration,
+    handleRealignShiftedElements,
+    loadSceneDirectly,
   };
 }

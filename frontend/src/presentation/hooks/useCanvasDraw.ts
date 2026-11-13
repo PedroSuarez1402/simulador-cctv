@@ -11,8 +11,14 @@ import {
   PlacedSceneObject,
   PlacedWall,
   ProjectSceneState,
-  WallType,
 } from "@/domain/types";
+import {
+  DraftWallState,
+  renderDraftWallPreview,
+  renderWallEntity,
+} from "@/presentation/components/2d-workspace/WallCanvasRenderer";
+
+export type { DraftWallState };
 
 export interface SelectedEntityRef {
   kind: "camera" | "wall" | "object";
@@ -37,7 +43,7 @@ export interface DrawFloorplanOptions {
 export interface DrawWallsOptions {
   walls: PlacedWall[];
   selected: SelectedEntityRef | null;
-  draftWall: { x1M: number; y1M: number; x2M: number; y2M: number; wallType: WallType } | null;
+  draftWall: DraftWallState | null;
   scale: number;
   zoom: number;
 }
@@ -133,72 +139,15 @@ export function drawWallsAndObstacles(
   const { walls, selected, draftWall, scale, zoom } = wallOpts;
   const m2px = (m: number) => m * scale;
 
-  // 1. Muros arquitectónicos
+  // 1. Muros arquitectónicos y volúmenes geométricos
   for (const w of walls) {
     const isWallSelected = selected?.kind === "wall" && selected.id === w.id;
-    const x1 = m2px(w.x1Meters);
-    const y1 = m2px(w.y1Meters);
-    const x2 = m2px(w.x2Meters);
-    const y2 = m2px(w.y2Meters);
-
-    ctx.save();
-    ctx.lineCap = "round";
-    if (w.wallType === "vidrio") {
-      ctx.strokeStyle = isWallSelected ? "#06b6d4" : "rgba(14, 165, 233, 0.85)";
-      ctx.lineWidth = Math.max(4 / zoom, m2px(w.thicknessM || 0.12));
-      ctx.setLineDash([8 / zoom, 4 / zoom]);
-    } else {
-      ctx.strokeStyle = isWallSelected ? "#f59e0b" : "#1e293b";
-      ctx.lineWidth = Math.max(5 / zoom, m2px(w.thicknessM || 0.2));
-    }
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    if (isWallSelected) {
-      for (const [vx, vy] of [
-        [x1, y1],
-        [x2, y2],
-      ]) {
-        ctx.fillStyle = "#f59e0b";
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 1.5 / zoom;
-        ctx.beginPath();
-        ctx.arc(vx, vy, 5.5 / zoom, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
+    renderWallEntity(ctx, w, isWallSelected, scale, zoom);
   }
 
-  // 2. Previsualización del muro en construcción
+  // 2. Previsualización del trazado activo (línea o figura volumétrica)
   if (draftWall) {
-    const x1 = m2px(draftWall.x1M);
-    const y1 = m2px(draftWall.y1M);
-    const x2 = m2px(draftWall.x2M);
-    const y2 = m2px(draftWall.y2M);
-    const lenM = Math.hypot(draftWall.x2M - draftWall.x1M, draftWall.y2M - draftWall.y1M);
-
-    ctx.save();
-    ctx.strokeStyle = draftWall.wallType === "vidrio" ? "#06b6d4" : "#f97316";
-    ctx.lineWidth = 5 / zoom;
-    ctx.setLineDash([6 / zoom, 4 / zoom]);
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `bold ${Math.round(12 / zoom)}px sans-serif`;
-    ctx.fillText(
-      `${draftWall.wallType === "vidrio" ? "Vidrio" : "Muro"}: ${lenM.toFixed(2)} m`,
-      (x1 + x2) / 2 + 8 / zoom,
-      (y1 + y2) / 2 - 8 / zoom
-    );
-    ctx.restore();
+    renderDraftWallPreview(ctx, draftWall, scale, zoom);
   }
 
   // 3. Obstáculos 3D (bounding box proyectada 2D)
@@ -485,7 +434,7 @@ export function renderCompleteScene2D(
   showAllDoriCones: boolean,
   zoom: number,
   panOffset: { x: number; y: number },
-  draftWall: { x1M: number; y1M: number; x2M: number; y2M: number; wallType: WallType } | null,
+  draftWall: DraftWallState | null,
   calibPtsPx: Array<{ x: number; y: number }>
 ): void {
   const scale = scene.floorPlan.scalePxPerMeter || 25;
@@ -536,7 +485,7 @@ export function useCanvasDraw() {
       showAllDoriCones: boolean,
       zoom: number,
       panOffset: { x: number; y: number },
-      draftWall: { x1M: number; y1M: number; x2M: number; y2M: number; wallType: WallType } | null,
+      draftWall: DraftWallState | null,
       calibPtsPx: Array<{ x: number; y: number }>
     ) => {
       renderCompleteScene2D(

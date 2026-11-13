@@ -4,6 +4,23 @@
  */
 export type WallType = "muro" | "vidrio";
 
+export type WallShapeType = "line" | "rect" | "cyl" | "poly";
+
+export interface WallGeometryParams {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  depth?: number;
+  radius?: number;
+  points?: Array<[number, number]>;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  h?: number;
+}
+
 export type GlbObjectType =
   | "person"
   | "vehicle_sedan"
@@ -59,6 +76,8 @@ export interface PlacedWall {
   heightM: number;
   thicknessM: number;
   wallType: WallType;
+  shape_type?: WallShapeType;
+  geometry?: WallGeometryParams;
 }
 
 export interface PlacedSceneObject {
@@ -83,12 +102,19 @@ export interface FloorPlanMetadata {
   scalePxPerMeter: number;
 }
 
+export interface GlobalOffset3D {
+  x: number;
+  y: number;
+  z: number;
+}
+
 export interface ProjectSceneState {
   projectName: string;
   author: string;
   organization: string;
   notes: string;
   floorPlan: FloorPlanMetadata;
+  globalOffset3D?: GlobalOffset3D;
   cameras: PlacedCamera[];
   walls: PlacedWall[];
   objects: PlacedSceneObject[];

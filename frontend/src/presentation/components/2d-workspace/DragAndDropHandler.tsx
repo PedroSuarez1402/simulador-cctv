@@ -1,48 +1,58 @@
 /**
  * Capa de Presentación - Espacio 2D: DragAndDropHandler
- * Gestiona los eventos de ratón sobre el canvas 2D (panorámica, arrastrar y soltar desde el catálogo,
- * trazado de muros, manipulación de posición/ángulo de cámaras y objetos, y zoom).
+ * Responsabilidad Única (SRP): Orquestar eventos de entrada (ratón, rueda, teclado Shift/Esc
+ * y arrastrar-soltar) sobre el lienzo 2D delegando la geometría e intersecciones a
+ * Canvas2DHitTester y el ajuste ortogonal a OrthogonalSnapper.
  */
-import React from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import {
   ActiveToolMode,
+  DraftWallState,
   SelectedEntityRef,
 } from "@/presentation/hooks/useCanvasDraw";
 import {
-  PlacedCamera,
-  PlacedSceneObject,
   PlacedWall,
   ProjectSceneState,
+  WallShapeType,
   WallType,
 } from "@/domain/types";
+import {
+  getWallEditHandles,
+  resizeWallShapeVertex,
+  resolveWallShape,
+  roundMetric,
+} from "@/domain/geometry/WallShapeGeometry";
+import { OrthogonalSnapper } from "./OrthogonalSnapper";
+import { Canvas2DHitTester, DragInteractionKind } from "./Canvas2DHitTester";
 
 export interface DragAndDropHandlerProps {
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   scene: ProjectSceneState;
   toolMode: ActiveToolMode;
+  wallDrawShape: WallShapeType;
   selected: SelectedEntityRef | null;
   zoom: number;
   panOffset: { x: number; y: number };
-  draftWall: { x1M: number; y1M: number; x2M: number; y2M: number; wallType: WallType } | null;
+  draftWall: DraftWallState | null;
   calibPtsPx: Array<{ x: number; y: number }>;
   setZoom: React.Dispatch<React.SetStateAction<number>>;
   setPanOffset: React.Dispatch<React.SetStateAction<{ x: number; y: number }>>;
-  setDraftWall: React.Dispatch<
-    React.SetStateAction<{
-      x1M: number;
-      y1M: number;
-      x2M: number;
-      y2M: number;
-      wallType: WallType;
-    } | null>
-  >;
+  setDraftWall: React.Dispatch<React.SetStateAction<DraftWallState | null>>;
   setCalibPtsPx: React.Dispatch<React.SetStateAction<Array<{ x: number; y: number }>>>;
   setCursorMeters: React.Dispatch<React.SetStateAction<{ x: number; y: number }>>;
   onSelect: (sel: SelectedEntityRef | null) => void;
   onDropCatalogCamera: (catalogId: string, xMeters: number, yMeters: number) => void;
   onDropGlbPreset: (presetType: string, xMeters: number, yMeters: number) => void;
   onDropWallPreset: (wallType: WallType, xMeters: number, yMeters: number) => void;
-  onCreateWall: (x1M: number, y1M: number, x2M: number, y2M: number, wallType: WallType) => void;
+  onCreateWall: (
+    x1M: number,
+    y1M: number,
+    x2M: number,
+    y2M: number,
+    wallType: WallType,
+    shapeType?: WallShapeType,
+    shiftKey?: boolean
+  ) => void;
   onCommitSceneDrag: (
     beforeSnapshot: ProjectSceneState,
     updatedScene: ProjectSceneState,
@@ -53,11 +63,30 @@ export interface DragAndDropHandlerProps {
   onDropFloorplanFile?: (file: File) => void;
 }
 
+function findSnappedWallVertex(
+  walls: PlacedWall[],
+  xM: number,
+  yM: number,
+  zoom: number,
+  scale: number
+): { xM: number; yM: number } {
+  const thresholdM = 12 / (zoom * (scale || 25));
+  for (const w of walls) {
+    for (const h of getWallEditHandles(w)) {
+      if (Math.hypot(h.x - xM, h.y - yM) <= thresholdM) {
+        return { xM: h.x, yM: h.y };
+      }
+    }
+  }
+  return { xM, yM };
+}
+
 export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
   const {
     canvasRef,
     scene,
     toolMode,
+    wallDrawShape,
     selected,
     zoom,
     panOffset,
@@ -76,63 +105,313 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
     onCommitSceneDrag,
     onLiveScenePreview,
     onFinishCalibrationLine,
+    onDropFloorplanFile,
   } = props;
 
-  const dragStateRef = React.useRef<{
-    kind:
-      | "pan_canvas"
-      | "move_camera"
-      | "aim_camera"
-      | "move_object"
-      | "move_wall_v1"
-      | "move_wall_v2";
+  const dragStateRef = useRef<{
+    kind: DragInteractionKind;
     entityId?: string;
+    vertexIndex?: number;
     startClientX: number;
     startClientY: number;
+    startPlanXM: number;
+    startPlanYM: number;
     initialPanOffset: { x: number; y: number };
     beforeScene: ProjectSceneState;
     latestScene: ProjectSceneState;
     moved: boolean;
   } | null>(null);
 
-  const clientToPlanCoords = (clientX: number, clientY: number) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    const sx = clientX - (rect?.left ?? 0);
-    const sy = clientY - (rect?.top ?? 0);
-    const planPxX = (sx - panOffset.x) / zoom;
-    const planPxY = (sy - panOffset.y) / zoom;
-    const scale = scene.floorPlan.scalePxPerMeter || 25;
-    return {
-      planPxX,
-      planPxY,
-      xMeters: Number((planPxX / scale).toFixed(2)),
-      yMeters: Number((planPxY / scale).toFixed(2)),
-    };
-  };
+  const drawDragRef = useRef<{
+    startedAtClientX: number;
+    startedAtClientY: number;
+    draggedEnough: boolean;
+  } | null>(null);
 
-  const snapWallVertex = (xM: number, yM: number): { xM: number; yM: number } => {
-    const thresholdM = 12 / (zoom * (scene.floorPlan.scalePxPerMeter || 25));
-    for (const w of scene.walls) {
-      if (Math.hypot(w.x1Meters - xM, w.y1Meters - yM) <= thresholdM) {
-        return { xM: w.x1Meters, yM: w.y1Meters };
+  const draftWallRef = useRef<DraftWallState | null>(draftWall);
+  draftWallRef.current = draftWall;
+
+  const latestMouseRef = useRef<{ xM: number; yM: number } | null>(null);
+
+  const clientToPlanCoords = useCallback(
+    (clientX: number, clientY: number) => {
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const sx = clientX - (rect?.left ?? 0);
+      const sy = clientY - (rect?.top ?? 0);
+      const planPxX = (sx - panOffset.x) / zoom;
+      const planPxY = (sy - panOffset.y) / zoom;
+      const scale = scene.floorPlan.scalePxPerMeter || 25;
+      return {
+        planPxX,
+        planPxY,
+        exactXM: planPxX / scale,
+        exactYM: planPxY / scale,
+        xMeters: Number((planPxX / scale).toFixed(2)),
+        yMeters: Number((planPxY / scale).toFixed(2)),
+      };
+    },
+    [canvasRef, panOffset.x, panOffset.y, scene.floorPlan.scalePxPerMeter, zoom]
+  );
+
+  const computeDraftEndpoint = useCallback(
+    (
+      draft: DraftWallState,
+      targetXM: number,
+      targetYM: number,
+      isShiftPressed: boolean
+    ): { xM: number; yM: number } => {
+      const scale = scene.floorPlan.scalePxPerMeter || 25;
+      if (draft.shapeType === "line") {
+        const ortho = OrthogonalSnapper.snap(
+          draft.x1M,
+          draft.y1M,
+          targetXM,
+          targetYM,
+          isShiftPressed
+        );
+        return findSnappedWallVertex(scene.walls, ortho.xM, ortho.yM, zoom, scale);
       }
-      if (Math.hypot(w.x2Meters - xM, w.y2Meters - yM) <= thresholdM) {
-        return { xM: w.x2Meters, yM: w.y2Meters };
+      if (draft.shapeType === "cyl") {
+        return { xM: roundMetric(targetXM), yM: roundMetric(targetYM) };
+      }
+      return findSnappedWallVertex(scene.walls, targetXM, targetYM, zoom, scale);
+    },
+    [scene.floorPlan.scalePxPerMeter, scene.walls, zoom]
+  );
+
+  // Escuchar Shift (bloqueo ortogonal/proporcional en vivo) y Esc (cancelar trazo o calibración)
+  useEffect(() => {
+    const updateDraftWithShift = (isShiftPressed: boolean) => {
+      if (!draftWall || !latestMouseRef.current) return;
+      const nextPt = computeDraftEndpoint(
+        draftWall,
+        latestMouseRef.current.xM,
+        latestMouseRef.current.yM,
+        isShiftPressed
+      );
+      setDraftWall((prev) =>
+        prev
+          ? {
+              ...prev,
+              x2M: nextPt.xM,
+              y2M: nextPt.yM,
+              shiftKey: isShiftPressed,
+            }
+          : null
+      );
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (toolMode === "calibrate_scale") {
+          setCalibPtsPx([]);
+        }
+        if (draftWallRef.current) {
+          drawDragRef.current = null;
+          setDraftWall(null);
+        }
+      }
+      if (e.key === "Shift") {
+        updateDraftWithShift(true);
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Shift") {
+        updateDraftWithShift(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [computeDraftEndpoint, draftWall, setCalibPtsPx, setDraftWall, toolMode]);
+
+  const tryFinalizeDraftWall = useCallback(
+    (d: DraftWallState): boolean => {
+      const dist = Math.hypot(d.x2M - d.x1M, d.y2M - d.y1M);
+      const isValidSize =
+        d.shapeType === "cyl"
+          ? dist >= 0.12
+          : d.shapeType === "rect" || d.shapeType === "poly"
+          ? dist >= 0.15 &&
+            (Math.abs(d.x2M - d.x1M) >= 0.08 || Math.abs(d.y2M - d.y1M) >= 0.08)
+          : dist > 0.25;
+      if (!isValidSize) return false;
+
+      onCreateWall(
+        d.x1M,
+        d.y1M,
+        d.x2M,
+        d.y2M,
+        d.wallType,
+        d.shapeType,
+        Boolean(d.shiftKey)
+      );
+      return true;
+    },
+    [onCreateWall]
+  );
+
+  const commitActiveDrag = useCallback(() => {
+    if (drawDragRef.current) {
+      const wasDragged = drawDragRef.current.draggedEnough;
+      drawDragRef.current = null;
+      if (wasDragged && draftWallRef.current) {
+        const created = tryFinalizeDraftWall(draftWallRef.current);
+        if (created) {
+          setDraftWall(null);
+        }
       }
     }
-    return { xM, yM };
-  };
+
+    const state = dragStateRef.current;
+    dragStateRef.current = null;
+
+    if (canvasRef.current) {
+      canvasRef.current.style.cursor = toolMode === "pan" ? "grab" : "default";
+    }
+
+    if (!state || !state.moved) return;
+
+    const commitLabels: Partial<Record<DragInteractionKind, string>> = {
+      move_camera: "Mover cámara",
+      aim_camera: "Ajustar orientación/alcance",
+      move_object: "Mover objeto 3D",
+      move_wall: "Mover muro/volumen completo",
+      move_wall_v1: "Modificar vértice de muro",
+      move_wall_v2: "Modificar vértice de muro",
+      move_wall_vertex: "Redimensionar figura geométrica",
+    };
+
+    const label = commitLabels[state.kind];
+    if (label) {
+      onCommitSceneDrag(state.beforeScene, state.latestScene, label);
+    }
+  }, [canvasRef, onCommitSceneDrag, setDraftWall, toolMode, tryFinalizeDraftWall]);
+
+  // Finalizar arrastre incluso si se suelta el ratón fuera de los bordes del canvas
+  useEffect(() => {
+    const handleGlobalMouseUp = () => {
+      if (dragStateRef.current) {
+        commitActiveDrag();
+      }
+    };
+    window.addEventListener("mouseup", handleGlobalMouseUp);
+    return () => window.removeEventListener("mouseup", handleGlobalMouseUp);
+  }, [commitActiveDrag]);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const { planPxX, planPxY, xMeters, yMeters } = clientToPlanCoords(e.clientX, e.clientY);
+    const { planPxX, planPxY, exactXM, exactYM, xMeters, yMeters } = clientToPlanCoords(
+      e.clientX,
+      e.clientY
+    );
     const scale = scene.floorPlan.scalePxPerMeter || 25;
 
-    // Clic central o modo pan -> arrastrar lienzo
+    // Clic central o modo panorámica -> mover lienzo completo
     if (e.button === 1 || toolMode === "pan") {
       dragStateRef.current = {
         kind: "pan_canvas",
         startClientX: e.clientX,
         startClientY: e.clientY,
+        startPlanXM: exactXM,
+        startPlanYM: exactYM,
+        initialPanOffset: { ...panOffset },
+        beforeScene: scene,
+        latestScene: scene,
+        moved: false,
+      };
+      if (canvasRef.current) canvasRef.current.style.cursor = "grabbing";
+      return;
+    }
+
+    if (e.button !== 0) return;
+
+    // Modo Calibración de Escala
+    if (toolMode === "calibrate_scale") {
+      if (calibPtsPx.length === 0) {
+        setCalibPtsPx([{ x: planPxX, y: planPxY }]);
+      } else {
+        const p1 = calibPtsPx[0];
+        const ortho = OrthogonalSnapper.snap(p1.x, p1.y, planPxX, planPxY, e.shiftKey);
+        const p2 = { x: ortho.xM, y: ortho.yM };
+        const distPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        if (distPx > 5) {
+          setCalibPtsPx([p1, p2]);
+          onFinishCalibrationLine(distPx);
+        } else {
+          setCalibPtsPx([{ x: planPxX, y: planPxY }]);
+        }
+      }
+      return;
+    }
+
+    // Modo Trazado de Muro / Vidrio (soporta arrastre continuo o doble clic por vértices)
+    if (toolMode === "draw_wall_muro" || toolMode === "draw_wall_vidrio") {
+      const wType: WallType = toolMode === "draw_wall_vidrio" ? "vidrio" : "muro";
+      if (!draftWall) {
+        const initialPt =
+          wallDrawShape === "cyl"
+            ? { xM: roundMetric(exactXM), yM: roundMetric(exactYM) }
+            : findSnappedWallVertex(scene.walls, xMeters, yMeters, zoom, scale);
+        setDraftWall({
+          x1M: initialPt.xM,
+          y1M: initialPt.yM,
+          x2M: initialPt.xM,
+          y2M: initialPt.yM,
+          wallType: wType,
+          shapeType: wallDrawShape,
+          shiftKey: e.shiftKey,
+        });
+        drawDragRef.current = {
+          startedAtClientX: e.clientX,
+          startedAtClientY: e.clientY,
+          draggedEnough: false,
+        };
+      } else {
+        const finalPt = computeDraftEndpoint(
+          draftWall,
+          wallDrawShape === "cyl" ? exactXM : xMeters,
+          wallDrawShape === "cyl" ? exactYM : yMeters,
+          e.shiftKey
+        );
+        tryFinalizeDraftWall({
+          ...draftWall,
+          x2M: finalPt.xM,
+          y2M: finalPt.yM,
+          shiftKey: e.shiftKey,
+        });
+        drawDragRef.current = null;
+        setDraftWall(null);
+      }
+      return;
+    }
+
+    // Modo Selección y Manipulación directa
+    const hit = Canvas2DHitTester.hitTestSceneEntity(
+      scene,
+      selected,
+      planPxX,
+      planPxY,
+      scale,
+      zoom
+    );
+
+    if (hit) {
+      if (selected?.kind !== hit.selectedRef.kind || selected.id !== hit.selectedRef.id) {
+        onSelect(hit.selectedRef);
+      }
+      dragStateRef.current = {
+        kind: hit.interactionKind,
+        entityId: hit.selectedRef.id,
+        vertexIndex: hit.vertexIndex,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startPlanXM: exactXM,
+        startPlanYM: exactYM,
         initialPanOffset: { ...panOffset },
         beforeScene: scene,
         latestScene: scene,
@@ -141,181 +420,66 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
       return;
     }
 
-    if (e.button !== 0) return;
-
-    // Modo Calibración
-    if (toolMode === "calibrate_scale") {
-      if (calibPtsPx.length === 0) {
-        setCalibPtsPx([{ x: planPxX, y: planPxY }]);
-      } else if (calibPtsPx.length === 1) {
-        const p1 = calibPtsPx[0];
-        const p2 = { x: planPxX, y: planPxY };
-        const distPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-        if (distPx > 5) {
-          setCalibPtsPx([p1, p2]);
-          onFinishCalibrationLine(distPx);
-        }
-      } else {
-        setCalibPtsPx([{ x: planPxX, y: planPxY }]);
-      }
-      return;
-    }
-
-    // Modo Dibujar Muro
-    if (toolMode === "draw_wall_muro" || toolMode === "draw_wall_vidrio") {
-      const wType: WallType = toolMode === "draw_wall_vidrio" ? "vidrio" : "muro";
-      const snapped = snapWallVertex(xMeters, yMeters);
-      if (!draftWall) {
-        setDraftWall({
-          x1M: snapped.xM,
-          y1M: snapped.yM,
-          x2M: snapped.xM,
-          y2M: snapped.yM,
-          wallType: wType,
-        });
-      } else {
-        if (Math.hypot(snapped.xM - draftWall.x1M, snapped.yM - draftWall.y1M) > 0.25) {
-          onCreateWall(draftWall.x1M, draftWall.y1M, snapped.xM, snapped.yM, wType);
-        }
-        setDraftWall(null);
-      }
-      return;
-    }
-
-    // Modo Selección y Manipulación
-    if (selected?.kind === "camera") {
-      const selCam = scene.cameras.find((c) => c.id === selected.id);
-      if (selCam) {
-        const panRad = (selCam.panDeg * Math.PI) / 180;
-        const hx = selCam.xMeters * scale + selCam.maxReachM * scale * Math.cos(panRad);
-        const hy = selCam.yMeters * scale + selCam.maxReachM * scale * Math.sin(panRad);
-        if (Math.hypot(planPxX - hx, planPxY - hy) <= 13 / zoom) {
-          dragStateRef.current = {
-            kind: "aim_camera",
-            entityId: selCam.id,
-            startClientX: e.clientX,
-            startClientY: e.clientY,
-            initialPanOffset: { ...panOffset },
-            beforeScene: scene,
-            latestScene: scene,
-            moved: false,
-          };
-          return;
-        }
-      }
-    }
-
-    if (selected?.kind === "wall") {
-      const selWall = scene.walls.find((w) => w.id === selected.id);
-      if (selWall) {
-        const v1x = selWall.x1Meters * scale;
-        const v1y = selWall.y1Meters * scale;
-        const v2x = selWall.x2Meters * scale;
-        const v2y = selWall.y2Meters * scale;
-        if (Math.hypot(planPxX - v1x, planPxY - v1y) <= 12 / zoom) {
-          dragStateRef.current = {
-            kind: "move_wall_v1",
-            entityId: selWall.id,
-            startClientX: e.clientX,
-            startClientY: e.clientY,
-            initialPanOffset: { ...panOffset },
-            beforeScene: scene,
-            latestScene: scene,
-            moved: false,
-          };
-          return;
-        }
-        if (Math.hypot(planPxX - v2x, planPxY - v2y) <= 12 / zoom) {
-          dragStateRef.current = {
-            kind: "move_wall_v2",
-            entityId: selWall.id,
-            startClientX: e.clientX,
-            startClientY: e.clientY,
-            initialPanOffset: { ...panOffset },
-            beforeScene: scene,
-            latestScene: scene,
-            moved: false,
-          };
-          return;
-        }
-      }
-    }
-
-    // Hit-testing: 1. Cámaras
-    for (const cam of [...scene.cameras].reverse()) {
-      const cx = cam.xMeters * scale;
-      const cy = cam.yMeters * scale;
-      if (Math.hypot(planPxX - cx, planPxY - cy) <= 16 / zoom) {
-        onSelect({ kind: "camera", id: cam.id });
-        dragStateRef.current = {
-          kind: "move_camera",
-          entityId: cam.id,
-          startClientX: e.clientX,
-          startClientY: e.clientY,
-          initialPanOffset: { ...panOffset },
-          beforeScene: scene,
-          latestScene: scene,
-          moved: false,
-        };
-        return;
-      }
-    }
-
-    // Hit-testing: 2. Objetos 3D
-    for (const obj of [...scene.objects].reverse()) {
-      const ox = obj.xMeters * scale;
-      const oy = obj.yMeters * scale;
-      const ow = Math.max(16 / zoom, obj.widthM * scale);
-      const od = Math.max(16 / zoom, obj.depthM * scale);
-      if (Math.abs(planPxX - ox) <= ow / 2 && Math.abs(planPxY - oy) <= od / 2) {
-        onSelect({ kind: "object", id: obj.id });
-        dragStateRef.current = {
-          kind: "move_object",
-          entityId: obj.id,
-          startClientX: e.clientX,
-          startClientY: e.clientY,
-          initialPanOffset: { ...panOffset },
-          beforeScene: scene,
-          latestScene: scene,
-          moved: false,
-        };
-        return;
-      }
-    }
-
-    // Hit-testing: 3. Muros
-    for (const w of [...scene.walls].reverse()) {
-      const x1 = w.x1Meters * scale;
-      const y1 = w.y1Meters * scale;
-      const x2 = w.x2Meters * scale;
-      const y2 = w.y2Meters * scale;
-      const len = Math.hypot(x2 - x1, y2 - y1);
-      if (len > 0.001) {
-        const u = Math.max(0, Math.min(1, ((planPxX - x1) * (x2 - x1) + (planPxY - y1) * (y2 - y1)) / (len * len)));
-        const projX = x1 + u * (x2 - x1);
-        const projY = y1 + u * (y2 - y1);
-        if (Math.hypot(planPxX - projX, planPxY - projY) <= 10 / zoom) {
-          onSelect({ kind: "wall", id: w.id });
-          return;
-        }
-      }
-    }
-
     onSelect(null);
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const coords = clientToPlanCoords(e.clientX, e.clientY);
     setCursorMeters({ x: coords.xMeters, y: coords.yMeters });
+    latestMouseRef.current = {
+      xM: draftWall?.shapeType === "cyl" ? coords.exactXM : coords.xMeters,
+      yM: draftWall?.shapeType === "cyl" ? coords.exactYM : coords.yMeters,
+    };
     const scale = scene.floorPlan.scalePxPerMeter || 25;
 
-    // Actualizar previsualización de muro
+    // Previsualización de línea de calibración
+    if (toolMode === "calibrate_scale" && calibPtsPx.length >= 1) {
+      const p1 = calibPtsPx[0];
+      const ortho = OrthogonalSnapper.snap(p1.x, p1.y, coords.planPxX, coords.planPxY, e.shiftKey);
+      setCalibPtsPx([p1, { x: ortho.xM, y: ortho.yM }]);
+    }
+
+    // Previsualización de trazo de muro / figura volumétrica
     if (draftWall) {
-      const snapped = snapWallVertex(coords.xMeters, coords.yMeters);
-      setDraftWall((prev) => (prev ? { ...prev, x2M: snapped.xM, y2M: snapped.yM } : null));
+      if (
+        drawDragRef.current &&
+        Math.hypot(
+          e.clientX - drawDragRef.current.startedAtClientX,
+          e.clientY - drawDragRef.current.startedAtClientY
+        ) > 6
+      ) {
+        drawDragRef.current.draggedEnough = true;
+      }
+      const targetXM = draftWall.shapeType === "cyl" ? coords.exactXM : coords.xMeters;
+      const targetYM = draftWall.shapeType === "cyl" ? coords.exactYM : coords.yMeters;
+      const nextPt = computeDraftEndpoint(draftWall, targetXM, targetYM, e.shiftKey);
+      setDraftWall((prev) =>
+        prev
+          ? {
+              ...prev,
+              x2M: nextPt.xM,
+              y2M: nextPt.yM,
+              shiftKey: e.shiftKey,
+            }
+          : null
+      );
     }
 
     const state = dragStateRef.current;
+
+    if (canvasRef.current) {
+      canvasRef.current.style.cursor = Canvas2DHitTester.resolveHoverCursor(
+        toolMode,
+        scene,
+        selected,
+        coords.planPxX,
+        coords.planPxY,
+        scale,
+        zoom,
+        state?.kind ?? null
+      );
+    }
+
     if (!state) return;
 
     const dx = e.clientX - state.startClientX;
@@ -340,7 +504,10 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
       const angleRad = Math.atan2(coords.planPxY - cy, coords.planPxX - cx);
       let deg = Math.round((angleRad * 180) / Math.PI);
       if (deg < 0) deg += 360;
-      const distM = Math.max(2, Math.round(Math.hypot(coords.planPxX - cx, coords.planPxY - cy) / scale));
+      const distM = Math.max(
+        2,
+        Math.round(Math.hypot(coords.planPxX - cx, coords.planPxY - cy) / scale)
+      );
 
       const updated = {
         ...state.latestScene,
@@ -356,8 +523,8 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
     if (state.kind === "move_camera" && state.entityId) {
       const cam = state.beforeScene.cameras.find((c) => c.id === state.entityId);
       if (!cam) return;
-      const nextX = Math.max(0.5, coords.xMeters);
-      const nextY = Math.max(0.5, coords.yMeters);
+      const nextX = Number((cam.xMeters + (coords.exactXM - state.startPlanXM)).toFixed(3));
+      const nextY = Number((cam.yMeters + (coords.exactYM - state.startPlanYM)).toFixed(3));
       const updated = {
         ...state.latestScene,
         cameras: state.latestScene.cameras.map((c) =>
@@ -372,8 +539,8 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
     if (state.kind === "move_object" && state.entityId) {
       const obj = state.beforeScene.objects.find((o) => o.id === state.entityId);
       if (!obj) return;
-      const nextX = Math.max(0.5, coords.xMeters);
-      const nextY = Math.max(0.5, coords.yMeters);
+      const nextX = Number((obj.xMeters + (coords.exactXM - state.startPlanXM)).toFixed(3));
+      const nextY = Number((obj.yMeters + (coords.exactYM - state.startPlanYM)).toFixed(3));
       const updated = {
         ...state.latestScene,
         objects: state.latestScene.objects.map((o) =>
@@ -385,18 +552,87 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
       return;
     }
 
+    if (state.kind === "move_wall" && state.entityId) {
+      const beforeWall = state.beforeScene.walls.find((item) => item.id === state.entityId);
+      if (!beforeWall) return;
+      const translatedWall = Canvas2DHitTester.translateWall(
+        beforeWall,
+        coords.exactXM - state.startPlanXM,
+        coords.exactYM - state.startPlanYM,
+        e.shiftKey
+      );
+      const updated = {
+        ...state.latestScene,
+        walls: state.latestScene.walls.map((item) =>
+          item.id === beforeWall.id ? translatedWall : item
+        ),
+      };
+      state.latestScene = updated;
+      onLiveScenePreview(updated);
+      return;
+    }
+
+    if (state.kind === "move_wall_vertex" && state.entityId) {
+      const w = state.beforeScene.walls.find((item) => item.id === state.entityId);
+      if (!w) return;
+      const resolved = resolveWallShape(w);
+      let targetX = coords.exactXM;
+      let targetY = coords.exactYM;
+      if (resolved.shapeType !== "cyl") {
+        const snapped = findSnappedWallVertex(
+          state.beforeScene.walls.filter((item) => item.id !== w.id),
+          coords.xMeters,
+          coords.yMeters,
+          zoom,
+          scale
+        );
+        targetX = snapped.xM;
+        targetY = snapped.yM;
+      }
+      const resizedWall = resizeWallShapeVertex(
+        w,
+        state.vertexIndex ?? 0,
+        targetX,
+        targetY,
+        e.shiftKey
+      );
+      const updated = {
+        ...state.latestScene,
+        walls: state.latestScene.walls.map((item) =>
+          item.id === w.id ? resizedWall : item
+        ),
+      };
+      state.latestScene = updated;
+      onLiveScenePreview(updated);
+      return;
+    }
+
     if ((state.kind === "move_wall_v1" || state.kind === "move_wall_v2") && state.entityId) {
       const w = state.beforeScene.walls.find((item) => item.id === state.entityId);
       if (!w) return;
-      const snapped = snapWallVertex(coords.xMeters, coords.yMeters);
+      const originX = state.kind === "move_wall_v1" ? w.x2Meters : w.x1Meters;
+      const originY = state.kind === "move_wall_v1" ? w.y2Meters : w.y1Meters;
+      const ortho = OrthogonalSnapper.snap(
+        originX,
+        originY,
+        coords.xMeters,
+        coords.yMeters,
+        e.shiftKey
+      );
+      const snapped = findSnappedWallVertex(
+        state.beforeScene.walls.filter((item) => item.id !== w.id),
+        ortho.xM,
+        ortho.yM,
+        zoom,
+        scale
+      );
+      const vertexIdx = state.kind === "move_wall_v1" ? 0 : 1;
+      const resizedLine = resizeWallShapeVertex(w, vertexIdx, snapped.xM, snapped.yM, e.shiftKey);
       const updated = {
         ...state.latestScene,
-        walls: state.latestScene.walls.map((item) => {
-          if (item.id !== w.id) return item;
-          return state.kind === "move_wall_v1"
-            ? { ...item, x1Meters: snapped.xM, y1Meters: snapped.yM }
-            : { ...item, x2Meters: snapped.xM, y2Meters: snapped.yM };
-        }),
+        walls: state.latestScene.walls.map((item) =>
+          item.id === w.id ? resizedLine : item
+        ),
       };
       state.latestScene = updated;
       onLiveScenePreview(updated);
@@ -404,19 +640,7 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
   };
 
   const handleMouseUp = () => {
-    const state = dragStateRef.current;
-    dragStateRef.current = null;
-    if (!state || !state.moved) return;
-
-    if (state.kind === "move_camera") {
-      onCommitSceneDrag(state.beforeScene, state.latestScene, "Mover cámara");
-    } else if (state.kind === "aim_camera") {
-      onCommitSceneDrag(state.beforeScene, state.latestScene, "Ajustar orientación/alcance");
-    } else if (state.kind === "move_object") {
-      onCommitSceneDrag(state.beforeScene, state.latestScene, "Mover objeto 3D");
-    } else if (state.kind === "move_wall_v1" || state.kind === "move_wall_v2") {
-      onCommitSceneDrag(state.beforeScene, state.latestScene, "Modificar vértice de muro");
-    }
+    commitActiveDrag();
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -443,11 +667,10 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
 
-    // Detección directa de archivos soltados sobre el plano (PDF, JPG, PNG, WEBP)
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       const file = e.dataTransfer.files[0];
-      if (props.onDropFloorplanFile && /\.(pdf|png|jpe?g|webp|bmp)$/i.test(file.name)) {
-        props.onDropFloorplanFile(file);
+      if (onDropFloorplanFile && /\.(pdf|png|jpe?g|webp|bmp)$/i.test(file.name)) {
+        onDropFloorplanFile(file);
         return;
       }
     }
@@ -482,4 +705,3 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
 export const DragAndDropHandler: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
   return <>{children}</>;
 };
-

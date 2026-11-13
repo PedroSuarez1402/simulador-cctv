@@ -11,6 +11,7 @@ from app.domain.entities.geometry import ObstacleBox, WallSegment
 
 
 Segment2D = Tuple[float, float, float, float, float]  # x1, y1, x2, y2, obstacle_height_m
+Circle2D = Tuple[float, float, float, float]  # cx, cy, radius, obstacle_height_m
 
 
 def _ray_segment_intersection(
@@ -36,6 +37,101 @@ def _ray_segment_intersection(
     if t >= 0.02 and -1e-6 <= u <= 1.0 + 1e-6:
         return t
     return None
+
+
+def _ray_circle_intersection(
+    ox: float,
+    oy: float,
+    dx: float,
+    dy: float,
+    cx: float,
+    cy: float,
+    radius: float,
+) -> Optional[float]:
+    """Intersección analítica rayo-círculo para columnas/cilindros."""
+    fx = ox - cx
+    fy = oy - cy
+    a = dx * dx + dy * dy
+    b = 2.0 * (fx * dx + fy * dy)
+    cc = fx * fx + fy * fy - radius * radius
+    disc = b * b - 4.0 * a * cc
+    if disc < 0.0:
+        return None
+    sqrt_d = math.sqrt(disc)
+    t1 = (-b - sqrt_d) / (2.0 * a)
+    t2 = (-b + sqrt_d) / (2.0 * a)
+    if t1 >= 0.02:
+        return t1
+    if t1 < 0.02 and t2 >= 0.02 and cc < -0.02:
+        return 0.02
+    return None
+
+
+def _num_or(val: object, fallback: float) -> float:
+    if isinstance(val, (int, float)) and math.isfinite(val):
+        return float(val)
+    return fallback
+
+
+def _wall_to_blockers(w: WallSegment) -> Tuple[List[Segment2D], List[Circle2D]]:
+    """Convierte cualquier muro o volumen geométrico opaco en primitivos de raycasting 2D."""
+    g = w.geometry or {}
+    raw_h = g.get("h")
+    obs_h = _num_or(raw_h, w.height_m) if _num_or(raw_h, 0.0) > 0 else w.height_m
+    if w.wall_type.lower() == "vidrio" or obs_h <= 0.3:
+        return [], []
+
+    shape = (w.shape_type or "line").lower()
+    segs: List[Segment2D] = []
+    circles: List[Circle2D] = []
+
+    if shape == "cyl":
+        cx = _num_or(g.get("x"), w.x1_m)
+        cy = _num_or(g.get("y"), w.y1_m)
+        fallback_r = math.hypot(w.x2_m - w.x1_m, w.y2_m - w.y1_m)
+        radius = max(0.05, _num_or(g.get("radius"), fallback_r))
+        circles.append((cx, cy, radius, obs_h))
+        return segs, circles
+
+    if shape == "rect":
+        x = _num_or(g.get("x"), min(w.x1_m, w.x2_m))
+        y = _num_or(g.get("y"), min(w.y1_m, w.y2_m))
+        width = max(0.05, _num_or(g.get("width"), abs(w.x2_m - w.x1_m)))
+        depth_val = g.get("depth") if g.get("depth") is not None else g.get("height")
+        depth = max(0.05, _num_or(depth_val, abs(w.y2_m - w.y1_m)))
+        corners = [(x, y), (x + width, y), (x + width, y + depth), (x, y + depth)]
+        for i in range(4):
+            x1, y1 = corners[i]
+            x2, y2 = corners[(i + 1) % 4]
+            segs.append((x1, y1, x2, y2, obs_h))
+        return segs, circles
+
+    if shape == "poly":
+        raw_pts = g.get("points")
+        pts: List[Tuple[float, float]] = []
+        if isinstance(raw_pts, list):
+            for pt in raw_pts:
+                if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                    px, py = pt[0], pt[1]
+                    if isinstance(px, (int, float)) and isinstance(py, (int, float)):
+                        pts.append((float(px), float(py)))
+        if len(pts) < 3:
+            min_x, max_x = min(w.x1_m, w.x2_m), max(w.x1_m, w.x2_m)
+            min_y, max_y = min(w.y1_m, w.y2_m), max(w.y1_m, w.y2_m)
+            pts = [((min_x + max_x) / 2.0, min_y), (max_x, max_y), (min_x, max_y)]
+        n = len(pts)
+        for i in range(n):
+            x1, y1 = pts[i]
+            x2, y2 = pts[(i + 1) % n]
+            segs.append((x1, y1, x2, y2, obs_h))
+        return segs, circles
+
+    x1 = _num_or(g.get("x1"), w.x1_m)
+    y1 = _num_or(g.get("y1"), w.y1_m)
+    x2 = _num_or(g.get("x2"), w.x2_m)
+    y2 = _num_or(g.get("y2"), w.y2_m)
+    segs.append((x1, y1, x2, y2, obs_h))
+    return segs, circles
 
 
 def _box_to_segments(obs: ObstacleBox) -> List[Segment2D]:
@@ -103,16 +199,18 @@ class AngularRaycastVisibilityStrategy(VisibilityStrategy):
         start_ang = pan_rad - half_fov
         end_ang = pan_rad + half_fov
 
-        # Collect blocking segments (ignore 'vidrio' glass walls!)
+        # Collect blocking segments & circles (ignore 'vidrio' glass walls!)
         segments: List[Segment2D] = []
+        circles: List[Circle2D] = []
         for w in walls:
-            if w.wall_type.lower() != "vidrio" and w.height_m > 0.3:
-                segments.append((w.x1_m, w.y1_m, w.x2_m, w.y2_m, w.height_m))
+            w_segs, w_circles = _wall_to_blockers(w)
+            segments.extend(w_segs)
+            circles.extend(w_circles)
         for obs in obstacles:
             if obs.blocks_vision and obs.height_m >= 0.8:
                 segments.extend(_box_to_segments(obs))
 
-        # Uniform sweep angles + jittered vertex angles inside cone for crisp corners
+        # Uniform sweep angles + jittered vertex/tangent angles inside cone for crisp corners
         angles = [
             start_ang + (end_ang - start_ang) * (i / max(1, self.base_samples))
             for i in range(self.base_samples + 1)
@@ -121,13 +219,29 @@ class AngularRaycastVisibilityStrategy(VisibilityStrategy):
         def normalize_delta(a: float) -> float:
             return math.atan2(math.sin(a - pan_rad), math.cos(a - pan_rad))
 
+        def push_if_in_cone(cand: float) -> None:
+            if abs(normalize_delta(cand)) <= half_fov:
+                angles.append(cand)
+
         for x1, y1, x2, y2, _ in segments:
             for vx, vy in ((x1, y1), (x2, y2)):
                 ang = math.atan2(vy - cam.y_m, vx - cam.x_m)
                 for eps in (-1e-4, 0.0, 1e-4):
-                    cand = ang + eps
-                    if abs(normalize_delta(cand)) <= half_fov:
-                        angles.append(cand)
+                    push_if_in_cone(ang + eps)
+
+        for cx, cy, radius, _ in circles:
+            dist_c = math.hypot(cx - cam.x_m, cy - cam.y_m)
+            if dist_c > radius + 1e-4:
+                center_ang = math.atan2(cy - cam.y_m, cx - cam.x_m)
+                tangent_half = math.asin(min(1.0, radius / dist_c))
+                for t_ang in (center_ang - tangent_half, center_ang + tangent_half):
+                    for eps in (-1e-4, 0.0, 1e-4):
+                        push_if_in_cone(t_ang + eps)
+                arc_samples = 16
+                for k in range(1, arc_samples):
+                    push_if_in_cone(
+                        center_ang - tangent_half + (2.0 * tangent_half * k) / arc_samples
+                    )
 
         angles.sort(key=lambda a: normalize_delta(a))
 
@@ -143,16 +257,21 @@ class AngularRaycastVisibilityStrategy(VisibilityStrategy):
                 (round(cam.x_m + reach_m * math.cos(a), 3), round(cam.y_m + reach_m * math.sin(a), 3))
             )
 
+        def is_blocker_occluding(obs_h: float, t: float) -> bool:
+            ray_h_at_t = cam.mount_height_m - (cam.mount_height_m - target_eval_h) * (t / max(reach_m, 0.1))
+            return obs_h >= min(ray_h_at_t, cam.mount_height_m - 0.15) or obs_h >= 1.7
+
         for ang in angles:
             dx, dy = math.cos(ang), math.sin(ang)
             min_t = reach_m
             for x1, y1, x2, y2, obs_h in segments:
                 t = _ray_segment_intersection(cam.x_m, cam.y_m, dx, dy, x1, y1, x2, y2)
-                if t is not None and t < min_t:
-                    # Interpolate ray elevation from camera mount_height_m down to target_eval_h at reach_m
-                    ray_h_at_t = cam.mount_height_m - (cam.mount_height_m - target_eval_h) * (t / max(reach_m, 0.1))
-                    if obs_h >= min(ray_h_at_t, cam.mount_height_m - 0.15) or obs_h >= 1.7:
-                        min_t = t
+                if t is not None and t < min_t and is_blocker_occluding(obs_h, t):
+                    min_t = t
+            for cx, cy, radius, obs_h in circles:
+                t = _ray_circle_intersection(cam.x_m, cam.y_m, dx, dy, cx, cy, radius)
+                if t is not None and t < min_t and is_blocker_occluding(obs_h, t):
+                    min_t = t
             vis_poly.append(
                 (round(cam.x_m + min_t * dx, 3), round(cam.y_m + min_t * dy, 3))
             )

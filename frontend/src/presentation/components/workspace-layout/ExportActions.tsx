@@ -67,10 +67,10 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
   const handleFloorplanSelect = onImportFloorplan ?? onImportPdfFloorplan;
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2 text-slate-800 shadow-2xs select-none">
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#004482] bg-[#005BAA] px-4 py-2 text-white shadow-sm select-none">
       {/* Logotipo y Título de la Aplicación */}
       <div className="flex items-center gap-2.5 shrink-0">
-        <div className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200 p-1 flex items-center justify-center shadow-2xs">
+        <div className="w-7 h-7 rounded-lg bg-white border border-white/80 p-1 flex items-center justify-center shadow-xs">
           <Image
             src="/ans-logo.png"
             alt="Logo Grupo ANS"
@@ -79,7 +79,7 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
             className="w-full h-full object-contain"
           />
         </div>
-        <h1 className="text-sm font-bold tracking-tight text-slate-900">
+        <h1 className="text-sm font-bold tracking-tight text-white">
           Simulador CCTV
         </h1>
       </div>
@@ -88,10 +88,10 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
       <div className="flex flex-wrap items-center gap-2">
         {onNewProject && (
           <Button
-            variant="secondary"
+            variant="inverse"
             size="sm"
             onClick={onNewProject}
-            icon={<FolderPlus className="h-3.5 w-3.5 text-sky-600" />}
+            icon={<FolderPlus className="h-3.5 w-3.5 text-sky-200" />}
             title="Iniciar proyecto limpio o cargar maqueta demo"
           >
             Nuevo Proyecto
@@ -99,10 +99,10 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
         )}
 
         <Button
-          variant="outline"
+          variant="inverse"
           size="sm"
           onClick={onOpenCatalog}
-          icon={<Database className="h-3.5 w-3.5 text-slate-500" />}
+          icon={<Database className="h-3.5 w-3.5 text-sky-200" />}
         >
           Catálogo ({catalogCount})
         </Button>
@@ -110,7 +110,7 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
         {/* Menú Desplegable de Archivos, Guardado y Reportes */}
         <div className="relative">
           <Button
-            variant={isSavingProject || exportingFormat !== null ? "primary" : "outline"}
+            variant={isSavingProject || exportingFormat !== null ? "white" : "inverse"}
             size="sm"
             onClick={() => setIsMoreMenuOpen((prev) => !prev)}
             isLoading={isSavingProject || exportingFormat !== null}
@@ -126,14 +126,14 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
                 : "Archivos"}
             </span>
             {!isSavingProject && !exportingFormat && (
-              <ChevronDown className="h-3 w-3 text-slate-400 ml-0.5" />
+              <ChevronDown className="h-3 w-3 text-white/80 ml-0.5" />
             )}
           </Button>
 
           {isMoreMenuOpen && (
             <>
               <div className="fixed inset-0 z-30" onClick={() => setIsMoreMenuOpen(false)} />
-              <div className="absolute right-0 top-full mt-1.5 z-40 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl animate-fadeIn">
+              <div className="absolute right-0 top-full mt-1.5 z-40 w-64 rounded-xl border border-slate-200 bg-white p-1.5 text-slate-800 shadow-xl animate-fadeIn">
                 {/* Sección 1: Guardado y Persistencia */}
                 <MenuSectionLabel>Guardado de Proyecto</MenuSectionLabel>
 
@@ -225,12 +225,12 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
 
         {/* BOTÓN Y DROPDOWN DE USUARIO (Estilo Circular Simulador ANS) */}
         {user && onLogout && (
-          <div className="relative pl-2 border-l border-slate-200 flex items-center">
+          <div className="relative pl-2 border-l border-white/20 flex items-center">
             <button
               type="button"
               onClick={() => setIsUserMenuOpen((prev) => !prev)}
-              className={`relative rounded-full p-0.5 transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500 ${
-                isUserMenuOpen ? "ring-2 ring-[#005BAA]" : "hover:ring-2 hover:ring-sky-400/60"
+              className={`relative rounded-full p-0.5 transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/80 ${
+                isUserMenuOpen ? "ring-2 ring-white" : "hover:ring-2 hover:ring-white/60"
               }`}
               title={user.nombre}
               aria-label="Abrir menú de usuario"
@@ -243,17 +243,17 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
                   alt={user.nombre}
                   referrerPolicy="no-referrer"
                   onError={() => setAvatarLoadError(true)}
-                  className="w-8 h-8 rounded-full object-cover border-2 border-slate-300 hover:border-[#005BAA] transition-colors shadow-xs"
+                  className="w-8 h-8 rounded-full object-cover border-2 border-white/75 hover:border-white transition-colors shadow-xs"
                 />
               ) : (
-                <div className="w-8 h-8 rounded-full bg-[#005BAA] text-xs font-bold text-white flex items-center justify-center border-2 border-slate-300 hover:border-[#005BAA] transition-colors shadow-xs">
+                <div className="w-8 h-8 rounded-full bg-[#003f78] text-xs font-bold text-white flex items-center justify-center border-2 border-white/75 hover:border-white transition-colors shadow-xs">
                   {user.nombre ? user.nombre.charAt(0).toUpperCase() : "U"}
                 </div>
               )}
 
               {!user.has_password && (
                 <span
-                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white animate-pulse"
+                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[#005BAA] animate-pulse"
                   title="Configuración de contraseña pendiente"
                 />
               )}

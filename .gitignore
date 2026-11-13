@@ -47,3 +47,7 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 *.log
+
+# Local engineering rules & agent guidelines
+/rules/
+/AGENTS.md

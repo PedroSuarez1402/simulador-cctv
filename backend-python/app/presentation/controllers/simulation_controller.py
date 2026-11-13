@@ -51,6 +51,9 @@ class SimulationController:
                 y2_m=w.y2_m,
                 height_m=w.height_m,
                 wall_type=w.wall_type,
+                thickness_m=w.thickness_m,
+                shape_type=w.shape_type,
+                geometry=w.geometry.model_dump(exclude_none=True) if w.geometry is not None else None,
             )
             for w in req.walls
         ]

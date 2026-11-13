@@ -55,6 +55,7 @@ model Project {
   floorPlanWidthPx         Int      @default(0) @map("floor_plan_width_px")
   floorPlanHeightPx        Int      @default(0) @map("floor_plan_height_px")
   floorPlanScalePxPerMeter Decimal  @default(50.0000) @map("floor_plan_scale_px_per_meter") @db.Decimal(10, 4)
+  globalOffset3D           Json?    @map("global_offset_3d")
   createdAt                DateTime @default(now()) @map("created_at")
   updatedAt                DateTime @updatedAt @map("updated_at")
 
@@ -102,6 +103,8 @@ model ProjectWall {
   heightM    Decimal @map("height_m") @db.Decimal(6, 2)
   thicknessM Decimal @map("thickness_m") @db.Decimal(6, 2)
   wallType   String  @map("wall_type") @db.VarChar(20)
+  shapeType  String  @default("line") @map("shape_type") @db.VarChar(20)
+  geometry   Json?
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 

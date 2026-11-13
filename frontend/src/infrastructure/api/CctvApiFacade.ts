@@ -12,6 +12,7 @@ import {
   PlacedWall,
   ProjectSceneState,
 } from "@/domain/types";
+import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
 
 const NODE_API_BASE =
   process.env.NEXT_PUBLIC_NODE_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:4000/api";
@@ -178,6 +179,7 @@ export class CctvApiFacade {
         organization: scene.organization,
         notes: scene.notes,
         floorPlan: scene.floorPlan,
+        globalOffset3D: normalizeGlobalOffset3D(scene.globalOffset3D),
         cameras: scene.cameras,
         walls: scene.walls,
         objects: scene.objects,

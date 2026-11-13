@@ -9,6 +9,7 @@ import {
   CameraAnalysisResult, CameraCatalogItem, DEFAULT_LOCAL_CATALOG, ProjectSceneState,
 } from "@/domain/types";
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
+import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
 import { createEmptyProject, createInitialDemoProject } from "@/domain/demo/DemoProjectFactory";
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
 import { FloorplanLoader } from "@/infrastructure/floorplan/FloorplanLoader";
@@ -272,6 +273,7 @@ export function useWorkspacePersistence({ scene, setScene, activePovCameraId, cl
         try {
           const parsed = JSON.parse(ev.target?.result as string) as ProjectSceneState;
           if (parsed && Array.isArray(parsed.cameras) && Array.isArray(parsed.walls)) {
+            parsed.globalOffset3D = normalizeGlobalOffset3D(parsed.globalOffset3D);
             applyMutation(
               `Importar proyecto '${parsed.projectName ?? file.name}'`,
               () => parsed

@@ -3,12 +3,15 @@
  * Persistencia relacional 100% normalizada (Enfoque B) a través de projects,
  * project_cameras, project_walls y project_scene_objects.
  */
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import {
   CctvProject,
+  GlobalOffset3D,
   PlacedCamera,
   PlacedSceneObject,
   PlacedWall,
+  WallGeometryParams,
+  WallShapeType,
 } from "../../domain/entities/ProjectModel";
 import { ProjectRepositoryPort } from "../../domain/observers/CatalogObserver";
 
@@ -44,6 +47,11 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
 
   public async upsert(project: CctvProject): Promise<CctvProject> {
     const projectId = project.id;
+    const serializedOffset = {
+      x: Number.isFinite(project.globalOffset3D?.x) ? Number(project.globalOffset3D?.x) : 0,
+      y: Number.isFinite(project.globalOffset3D?.y) ? Number(project.globalOffset3D?.y) : 0,
+      z: Number.isFinite(project.globalOffset3D?.z) ? Number(project.globalOffset3D?.z) : 0,
+    } as Prisma.InputJsonValue;
 
     await prisma.$transaction(async (tx) => {
       // 1. Upsert project header & floor plan metadata
@@ -59,6 +67,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           floorPlanWidthPx: project.floorPlan?.widthPx ?? 0,
           floorPlanHeightPx: project.floorPlan?.heightPx ?? 0,
           floorPlanScalePxPerMeter: project.floorPlan?.scalePxPerMeter ?? 50.0,
+          globalOffset3D: serializedOffset,
         },
         create: {
           id: projectId,
@@ -71,6 +80,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           floorPlanWidthPx: project.floorPlan?.widthPx ?? 0,
           floorPlanHeightPx: project.floorPlan?.heightPx ?? 0,
           floorPlanScalePxPerMeter: project.floorPlan?.scalePxPerMeter ?? 50.0,
+          globalOffset3D: serializedOffset,
         },
       });
 
@@ -115,6 +125,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
             heightM: w.heightM,
             thicknessM: w.thicknessM,
             wallType: w.wallType,
+            shapeType: w.shape_type ?? "line",
+            geometry: w.geometry
+              ? (w.geometry as Prisma.InputJsonValue)
+              : undefined,
           })),
         });
       }
@@ -196,6 +210,8 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       heightM: Number(w.heightM),
       thicknessM: Number(w.thicknessM),
       wallType: w.wallType as "muro" | "vidrio",
+      shape_type: (w.shapeType as WallShapeType) || "line",
+      geometry: (w.geometry as WallGeometryParams | null) ?? undefined,
     }));
 
     const objects: PlacedSceneObject[] = (record.objects ?? []).map((o: any) => ({
@@ -212,6 +228,13 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       blocksVision: Boolean(o.blocksVision),
     }));
 
+    const rawOffset = record.globalOffset3D as Partial<GlobalOffset3D> | null | undefined;
+    const globalOffset3D: GlobalOffset3D = {
+      x: typeof rawOffset?.x === "number" && Number.isFinite(rawOffset.x) ? rawOffset.x : 0,
+      y: typeof rawOffset?.y === "number" && Number.isFinite(rawOffset.y) ? rawOffset.y : 0,
+      z: typeof rawOffset?.z === "number" && Number.isFinite(rawOffset.z) ? rawOffset.z : 0,
+    };
+
     return {
       id: record.id,
       name: record.name,
@@ -225,6 +248,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         heightPx: record.floorPlanHeightPx ?? 0,
         scalePxPerMeter: Number(record.floorPlanScalePxPerMeter ?? 50.0),
       },
+      globalOffset3D,
       cameras,
       walls,
       objects,

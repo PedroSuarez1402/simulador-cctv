@@ -14,7 +14,9 @@ export type ButtonVariant =
   | "success"
   | "warning"
   | "teal"
-  | "indigo";
+  | "indigo"
+  | "inverse"
+  | "white";
 
 export type ButtonSize =
   | "xs"
@@ -56,6 +58,10 @@ const variantStyles: Record<ButtonVariant, string> = {
     "bg-teal-600 hover:bg-teal-700 text-white shadow-2xs border border-transparent focus-visible:ring-teal-500",
   indigo:
     "bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs border border-transparent focus-visible:ring-indigo-500",
+  inverse:
+    "bg-white/15 hover:bg-white/25 text-white border border-white/25 shadow-2xs focus-visible:ring-white/80",
+  white:
+    "bg-white hover:bg-sky-50 text-[#005BAA] border border-white shadow-xs focus-visible:ring-white",
 };
 
 const sizeStyles: Record<ButtonSize, string> = {

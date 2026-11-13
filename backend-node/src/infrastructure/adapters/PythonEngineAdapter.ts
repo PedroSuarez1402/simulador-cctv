@@ -106,7 +106,10 @@ export class PythonEngineAdapter {
         x2_m: w.x2Meters,
         y2_m: w.y2Meters,
         height_m: w.heightM,
+        thickness_m: w.thicknessM ?? 0.2,
         wall_type: w.wallType,
+        shape_type: w.shape_type ?? "line",
+        geometry: w.geometry ?? null,
       })),
       obstacles: objects.map((o) => ({
         id: o.id,

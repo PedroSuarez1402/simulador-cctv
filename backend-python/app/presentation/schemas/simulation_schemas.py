@@ -2,8 +2,28 @@
 Capa de Presentación: Esquemas Pydantic para Simulación Óptica y Visibilidad DORI.
 Define contratos de entrada y salida para cálculo de lentes, cobertura y oclusión.
 """
-from typing import List, Literal
-from pydantic import BaseModel, Field
+from typing import List, Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field
+
+
+WallShapeType = Literal["line", "rect", "cyl", "poly"]
+
+
+class WallGeometrySchema(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    x: Optional[float] = None
+    y: Optional[float] = None
+    width: Optional[float] = None
+    height: Optional[float] = None
+    depth: Optional[float] = None
+    radius: Optional[float] = None
+    points: Optional[List[List[float]]] = None
+    x1: Optional[float] = None
+    y1: Optional[float] = None
+    x2: Optional[float] = None
+    y2: Optional[float] = None
+    h: Optional[float] = None
 
 
 class CameraInputSchema(BaseModel):
@@ -31,7 +51,10 @@ class WallInputSchema(BaseModel):
     x2_m: float
     y2_m: float
     height_m: float = Field(default=2.8, ge=0.1, le=30.0)
+    thickness_m: float = Field(default=0.2, ge=0.01, le=10.0)
     wall_type: Literal["muro", "vidrio"] = "muro"
+    shape_type: WallShapeType = "line"
+    geometry: Optional[WallGeometrySchema] = None
 
 
 class ObstacleInputSchema(BaseModel):

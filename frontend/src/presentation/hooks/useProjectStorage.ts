@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useRef } from "react";
 import { ProjectSceneState } from "@/domain/types";
+import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
 
 const STORAGE_KEY_SCENE = "cctv_active_project_state_v2";
 const STORAGE_KEY_POV_CAMERA = "cctv_active_pov_camera_id_v2";
@@ -32,6 +33,7 @@ export function loadSavedProjectFromStorage(): ProjectStorageData {
 
     const parsed = JSON.parse(rawScene) as ProjectSceneState;
     if (parsed && Array.isArray(parsed.cameras) && Array.isArray(parsed.walls)) {
+      parsed.globalOffset3D = normalizeGlobalOffset3D(parsed.globalOffset3D);
       return { scene: parsed, activePovCameraId, hasStarted };
     }
   } catch (err) {

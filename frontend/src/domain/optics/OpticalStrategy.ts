@@ -10,6 +10,10 @@ import {
   PlacedSceneObject,
   PlacedWall,
 } from "../types";
+import {
+  resolveWallShape,
+  toWallBoundarySegments,
+} from "../geometry/WallShapeGeometry";
 
 export interface ParsedLensInfo {
   kind: "fixed" | "varifocal" | "multifocal";
@@ -90,6 +94,35 @@ function raySegmentHit(
   const t = (qpx * sy - qpy * sx) / denom;
   const u = (qpx * dy - qpy * dx) / denom;
   if (t >= 0.02 && u >= -1e-6 && u <= 1.000001) return t;
+  return null;
+}
+
+interface Circle2D {
+  cx: number;
+  cy: number;
+  radius: number;
+  h: number;
+}
+
+function rayCircleHit(
+  ox: number,
+  oy: number,
+  dx: number,
+  dy: number,
+  c: Circle2D
+): number | null {
+  const fx = ox - c.cx;
+  const fy = oy - c.cy;
+  const a = dx * dx + dy * dy;
+  const b = 2 * (fx * dx + fy * dy);
+  const cc = fx * fx + fy * fy - c.radius * c.radius;
+  const disc = b * b - 4 * a * cc;
+  if (disc < 0) return null;
+  const sqrtDisc = Math.sqrt(disc);
+  const t1 = (-b - sqrtDisc) / (2 * a);
+  const t2 = (-b + sqrtDisc) / (2 * a);
+  if (t1 >= 0.02) return t1;
+  if (t1 < 0.02 && t2 >= 0.02 && cc < -0.02) return 0.02;
   return null;
 }
 
@@ -216,15 +249,22 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
     const endAng = panRad + halfFov;
 
     const segs: Seg2D[] = [];
+    const circles: Circle2D[] = [];
     for (const w of walls) {
-      if (w.wallType !== "vidrio" && w.heightM > 0.3) {
-        segs.push({
-          x1: w.x1Meters,
-          y1: w.y1Meters,
-          x2: w.x2Meters,
-          y2: w.y2Meters,
-          h: w.heightM,
-        });
+      const resolved = resolveWallShape(w);
+      if (w.wallType !== "vidrio" && resolved.heightM > 0.3) {
+        if (resolved.shapeType === "cyl") {
+          circles.push({
+            cx: resolved.cx,
+            cy: resolved.cy,
+            radius: resolved.radius,
+            h: resolved.heightM,
+          });
+        } else {
+          for (const seg of toWallBoundarySegments(w)) {
+            segs.push({ ...seg, h: resolved.heightM });
+          }
+        }
       }
     }
     for (const o of objects) {
@@ -240,6 +280,12 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
     }
 
     const normDelta = (a: number) => Math.atan2(Math.sin(a - panRad), Math.cos(a - panRad));
+    const pushIfInCone = (cand: number) => {
+      if (Math.abs(normDelta(cand)) <= halfFov) {
+        angles.push(cand);
+      }
+    };
+
     for (const s of segs) {
       for (const [vx, vy] of [
         [s.x1, s.y1],
@@ -247,10 +293,25 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
       ]) {
         const ang = Math.atan2(vy - cam.yMeters, vx - cam.xMeters);
         for (const eps of [-1e-4, 0, 1e-4]) {
-          const cand = ang + eps;
-          if (Math.abs(normDelta(cand)) <= halfFov) {
-            angles.push(cand);
+          pushIfInCone(ang + eps);
+        }
+      }
+    }
+
+    for (const c of circles) {
+      const distC = Math.hypot(c.cx - cam.xMeters, c.cy - cam.yMeters);
+      if (distC > c.radius + 1e-4) {
+        const centerAng = Math.atan2(c.cy - cam.yMeters, c.cx - cam.xMeters);
+        const tangentHalf = Math.asin(Math.min(1, c.radius / distC));
+        for (const tangentAng of [centerAng - tangentHalf, centerAng + tangentHalf]) {
+          for (const eps of [-1e-4, 0, 1e-4]) {
+            pushIfInCone(tangentAng + eps);
           }
+        }
+        const arcSamples = 16;
+        for (let k = 1; k < arcSamples; k++) {
+          const arcAng = centerAng - tangentHalf + (2 * tangentHalf * k) / arcSamples;
+          pushIfInCone(arcAng);
         }
       }
     }
@@ -268,19 +329,27 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
     }
 
     const targetEvalH = 1.0;
+    const isBlockerOccludingRay = (blockerH: number, t: number): boolean => {
+      const rayH =
+        cam.mountHeightM -
+        (cam.mountHeightM - targetEvalH) * (t / Math.max(0.1, effectiveReachM));
+      return blockerH >= Math.min(rayH, cam.mountHeightM - 0.15) || blockerH >= 1.7;
+    };
+
     for (const ang of angles) {
       const dx = Math.cos(ang);
       const dy = Math.sin(ang);
       let minT = effectiveReachM;
       for (const s of segs) {
         const t = raySegmentHit(cam.xMeters, cam.yMeters, dx, dy, s);
-        if (t !== null && t < minT) {
-          const rayH =
-            cam.mountHeightM -
-            (cam.mountHeightM - targetEvalH) * (t / Math.max(0.1, effectiveReachM));
-          if (s.h >= Math.min(rayH, cam.mountHeightM - 0.15) || s.h >= 1.7) {
-            minT = t;
-          }
+        if (t !== null && t < minT && isBlockerOccludingRay(s.h, t)) {
+          minT = t;
+        }
+      }
+      for (const c of circles) {
+        const t = rayCircleHit(cam.xMeters, cam.yMeters, dx, dy, c);
+        if (t !== null && t < minT && isBlockerOccludingRay(c.h, t)) {
+          minT = t;
         }
       }
       visibilityPolygonM.push([cam.xMeters + minT * dx, cam.yMeters + minT * dy]);

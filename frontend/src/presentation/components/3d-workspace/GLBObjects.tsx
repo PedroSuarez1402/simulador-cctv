@@ -51,15 +51,22 @@ export class GLBObjectsManager {
       housing.position.set(0, cam.mountHeightM, 0);
       const panRad = (cam.panDeg * Math.PI) / 180;
       const tiltRad = (cam.tiltDeg * Math.PI) / 180;
-      const targetPos = new THREE.Vector3(
-        cam.xMeters + Math.cos(tiltRad) * Math.cos(panRad) * 5,
+      // Orientación local invariante ante traslaciones del worldGroup raíz
+      const localEye = new THREE.Vector3(0, cam.mountHeightM, 0);
+      const localTarget = new THREE.Vector3(
+        Math.cos(tiltRad) * Math.cos(panRad) * 5,
         cam.mountHeightM - Math.sin(tiltRad) * 5,
-        cam.yMeters + Math.cos(tiltRad) * Math.sin(panRad) * 5
+        Math.cos(tiltRad) * Math.sin(panRad) * 5
       );
+      const lookMat = new THREE.Matrix4().lookAt(
+        localTarget,
+        localEye,
+        new THREE.Vector3(0, 1, 0)
+      );
+      housing.quaternion.setFromRotationMatrix(lookMat);
       camRig.position.set(cam.xMeters, 0, cam.yMeters);
-      worldGroup.add(camRig);
-      housing.lookAt(targetPos);
       camRig.add(housing);
+      worldGroup.add(camRig);
       cameraMeshesMap.set(cam.id, camRig);
     }
   }

@@ -8,10 +8,13 @@ import React from "react";
 import {
   CameraAnalysisResult,
   CameraCatalogItem,
+  FloorPlanMetadata,
   GlbObjectType,
+  GlobalOffset3D,
   PlacedCamera,
   PlacedSceneObject,
   PlacedWall,
+  WallShapeType,
 } from "@/domain/types";
 import { ActiveToolMode, SelectedEntityRef } from "@/presentation/components/Canvas2DViewport";
 import { Button } from "@/presentation/components/ui";
@@ -33,6 +36,13 @@ export interface WorkspaceLeftSidebarProps {
   onRemoveFloorplan?: () => void;
   floorplanDimensions?: { width: number; height: number } | null;
   // Propiedades para PropertiesPanel
+  toolMode: ActiveToolMode;
+  wallDrawShape: WallShapeType;
+  onChangeWallDrawShape: (shape: WallShapeType) => void;
+  floorPlan: FloorPlanMetadata;
+  globalOffset3D?: GlobalOffset3D;
+  onUpdateGlobalOffset3D: (patch: Partial<GlobalOffset3D>) => void;
+  onResetGlobalOffset3D: () => void;
   selected: SelectedEntityRef | null;
   selectedCamera: PlacedCamera | null;
   selectedWall: PlacedWall | null;
@@ -61,6 +71,13 @@ export const WorkspaceLeftSidebar: React.FC<WorkspaceLeftSidebarProps> = ({
   hasFloorplan,
   onRemoveFloorplan,
   floorplanDimensions,
+  toolMode,
+  wallDrawShape,
+  onChangeWallDrawShape,
+  floorPlan,
+  globalOffset3D,
+  onUpdateGlobalOffset3D,
+  onResetGlobalOffset3D,
   selected,
   selectedCamera,
   selectedWall,
@@ -123,6 +140,13 @@ export const WorkspaceLeftSidebar: React.FC<WorkspaceLeftSidebarProps> = ({
           />
         ) : (
           <PropertiesPanel
+            toolMode={toolMode}
+            wallDrawShape={wallDrawShape}
+            onChangeWallDrawShape={onChangeWallDrawShape}
+            floorPlan={floorPlan}
+            globalOffset3D={globalOffset3D}
+            onUpdateGlobalOffset3D={onUpdateGlobalOffset3D}
+            onResetGlobalOffset3D={onResetGlobalOffset3D}
             selected={selected}
             selectedCamera={selectedCamera}
             selectedWall={selectedWall}

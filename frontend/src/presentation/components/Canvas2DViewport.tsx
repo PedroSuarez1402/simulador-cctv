@@ -15,10 +15,12 @@ import React, {
 import {
   CameraAnalysisResult,
   ProjectSceneState,
+  WallShapeType,
   WallType,
 } from "@/domain/types";
 import {
   ActiveToolMode,
+  DraftWallState,
   SelectedEntityRef,
   useCanvasDraw,
 } from "@/presentation/hooks/useCanvasDraw";
@@ -35,13 +37,22 @@ interface Props {
   scene: ProjectSceneState;
   analyses: Record<string, CameraAnalysisResult>;
   toolMode: ActiveToolMode;
+  wallDrawShape: WallShapeType;
   selected: SelectedEntityRef | null;
   showAllDoriCones: boolean;
   onSelect: (sel: SelectedEntityRef | null) => void;
   onDropCatalogCamera: (catalogId: string, xMeters: number, yMeters: number) => void;
   onDropGlbPreset: (presetType: string, xMeters: number, yMeters: number) => void;
   onDropWallPreset: (wallType: WallType, xMeters: number, yMeters: number) => void;
-  onCreateWall: (x1M: number, y1M: number, x2M: number, y2M: number, wallType: WallType) => void;
+  onCreateWall: (
+    x1M: number,
+    y1M: number,
+    x2M: number,
+    y2M: number,
+    wallType: WallType,
+    shapeType?: WallShapeType,
+    shiftKey?: boolean
+  ) => void;
   onCommitSceneDrag: (
     beforeSnapshot: ProjectSceneState,
     updatedScene: ProjectSceneState,
@@ -50,6 +61,7 @@ interface Props {
   onLiveScenePreview: (previewScene: ProjectSceneState) => void;
   onFinishCalibrationLine: (pixelDistance: number) => void;
   onDropFloorplanFile?: (file: File) => void;
+  onOpenScaleModal?: () => void;
 }
 
 export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
@@ -58,6 +70,7 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       scene,
       analyses,
       toolMode,
+      wallDrawShape,
       selected,
       showAllDoriCones,
       onSelect,
@@ -69,6 +82,7 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       onLiveScenePreview,
       onFinishCalibrationLine,
       onDropFloorplanFile,
+      onOpenScaleModal,
     },
     ref
   ) {
@@ -81,13 +95,7 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
     const [panOffset, setPanOffset] = useState({ x: 28, y: 24 });
     const [cursorMeters, setCursorMeters] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
-    const [draftWall, setDraftWall] = useState<{
-      x1M: number;
-      y1M: number;
-      x2M: number;
-      y2M: number;
-      wallType: WallType;
-    } | null>(null);
+    const [draftWall, setDraftWall] = useState<DraftWallState | null>(null);
     const [calibPtsPx, setCalibPtsPx] = useState<Array<{ x: number; y: number }>>([]);
 
     const { render: renderCompleteScene } = useCanvasDraw();
@@ -103,6 +111,7 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       canvasRef,
       scene,
       toolMode,
+      wallDrawShape,
       selected,
       zoom,
       panOffset,
@@ -139,15 +148,20 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       img.src = scene.floorPlan.dataUrl;
     }, [scene.floorPlan.dataUrl]);
 
-    // Limpiar estados de calibración o muro si cambia el modo de herramienta
+    // Limpiar estados de calibración o muro y cursor inline si cambia el modo o forma de trazo
     useEffect(() => {
+      if (canvasRef.current) {
+        canvasRef.current.style.cursor = "";
+      }
       if (toolMode !== "calibrate_scale") {
         setCalibPtsPx([]);
       }
       if (toolMode !== "draw_wall_muro" && toolMode !== "draw_wall_vidrio") {
         setDraftWall(null);
+      } else {
+        setDraftWall((prev) => (prev ? { ...prev, shapeType: wallDrawShape } : null));
       }
-    }, [toolMode]);
+    }, [toolMode, wallDrawShape]);
 
     const fitToScreen = useCallback(() => {
       const el = containerRef.current;
@@ -279,7 +293,7 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
         />
 
         {/* HUD Inferior de Coordenadas y Escala */}
-        <div className="absolute bottom-3 left-3 bg-white/95 backdrop-blur-xs border border-slate-200/90 rounded-xl px-3.5 py-1.5 text-xs text-slate-700 font-mono shadow-md flex items-center gap-3 pointer-events-none">
+        <div className="absolute bottom-3 left-3 bg-white/95 backdrop-blur-xs border border-slate-200/90 rounded-xl px-3.5 py-1.5 text-xs text-slate-700 font-mono shadow-md flex items-center gap-3">
           <span>
             X: <strong className="text-sky-700 font-semibold">{cursorMeters.x.toFixed(2)}m</strong>
           </span>
@@ -292,9 +306,17 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
             Zoom: <strong className="text-slate-900 font-semibold">{Math.round(zoom * 100)}%</strong>
           </span>
           <span className="text-slate-300">|</span>
-          <span>
-            Escala: <strong className="text-emerald-700 font-semibold">{scene.floorPlan.scalePxPerMeter} px/m</strong>
-          </span>
+          <button
+            type="button"
+            onClick={onOpenScaleModal}
+            className="flex items-center gap-1.5 hover:bg-slate-100 rounded px-1.5 py-0.5 text-slate-700 transition-colors cursor-pointer"
+            title="Haz clic para calibrar o ajustar la escala del plano"
+          >
+            <span>Escala:</span>
+            <strong className="text-emerald-700 font-semibold underline decoration-dotted">
+              {scene.floorPlan.scalePxPerMeter} px/m
+            </strong>
+          </button>
         </div>
       </div>
     );

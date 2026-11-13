@@ -7,13 +7,17 @@
  * (useWorkspacePersistence), el motor óptico (useOpticalMath) y la composición
  * de los subcomponentes visuales.
  */
-import React, { useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { useAuth } from "@/presentation/context/AuthContext";
 import { useToast } from "@/presentation/hooks/useToast";
 import { useWorkspaceState } from "@/presentation/hooks/useWorkspaceState";
 import { useOpticalMath } from "@/presentation/hooks/useOpticalMath";
 import { useWorkspacePersistence } from "@/presentation/hooks/useWorkspacePersistence";
-import { Canvas2DViewport, Canvas2DViewportHandle } from "./Canvas2DViewport";
+import {
+  ActiveToolMode,
+  Canvas2DViewport,
+  Canvas2DViewportHandle,
+} from "./Canvas2DViewport";
 import { Viewport3DPovHandle } from "./Viewport3DPov";
 import { ExportActions } from "./workspace-layout/ExportActions";
 import { Toolbar } from "./workspace-layout/Toolbar";
@@ -63,6 +67,23 @@ export function SimulatorWorkspace() {
   const activeAnalyses = persistence.activeAnalyses;
   const activePovAnalysis = activePovCamera ? activeAnalyses[activePovCamera.id] ?? null : null;
 
+  const {
+    setToolMode: applyWorkspaceToolMode,
+    setSelected: applyWorkspaceSelected,
+  } = workspaceState;
+
+  // Al elegir Muro/Vidrio abrimos Propiedades limpiando selección previa para mostrar "Modo de Trazado"
+  const handleSelectToolMode = useCallback(
+    (mode: ActiveToolMode) => {
+      applyWorkspaceToolMode(mode);
+      if (mode === "draw_wall_muro" || mode === "draw_wall_vidrio") {
+        applyWorkspaceSelected(null);
+        setLeftTab("inspector");
+      }
+    },
+    [applyWorkspaceSelected, applyWorkspaceToolMode]
+  );
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-100 font-sans text-slate-800 antialiased">
       {/* 1. Cabecera y Acciones de Exportación */}
@@ -87,7 +108,7 @@ export function SimulatorWorkspace() {
       {/* 2. Barra de Herramientas y Modos */}
       <Toolbar
         toolMode={workspaceState.toolMode}
-        setToolMode={workspaceState.setToolMode}
+        setToolMode={handleSelectToolMode}
         showAllDoriCones={showAllDoriCones}
         setShowAllDoriCones={setShowAllDoriCones}
         onFitToScreen={() => canvas2dRef.current?.fitToScreen()}
@@ -105,7 +126,10 @@ export function SimulatorWorkspace() {
           leftTab={leftTab}
           setLeftTab={setLeftTab}
           catalog={persistence.catalog}
-          setToolMode={workspaceState.setToolMode}
+          setToolMode={handleSelectToolMode}
+          toolMode={workspaceState.toolMode}
+          wallDrawShape={workspaceState.wallDrawShape}
+          onChangeWallDrawShape={workspaceState.setWallDrawShape}
           onCustomGlbUpload={workspaceState.handleCustomGlbUpload}
           onSelectDemoProject={persistence.handleSelectDemoProject}
           onImportFloorplan={persistence.handleImportFloorplan}
@@ -152,6 +176,10 @@ export function SimulatorWorkspace() {
           onDeleteCamera={workspaceState.handleDeleteCamera}
           onUpdateWall={workspaceState.handleUpdateWall}
           onDeleteWall={workspaceState.handleDeleteWall}
+          floorPlan={workspaceState.scene.floorPlan}
+          globalOffset3D={workspaceState.scene.globalOffset3D}
+          onUpdateGlobalOffset3D={workspaceState.handleUpdateGlobalOffset3D}
+          onResetGlobalOffset3D={workspaceState.handleResetGlobalOffset3D}
           onUpdateObject={workspaceState.handleUpdateObject}
           onDeleteObject={workspaceState.handleDeleteObject}
           onDeselect={() => workspaceState.setSelected(null)}
@@ -164,6 +192,7 @@ export function SimulatorWorkspace() {
             scene={workspaceState.scene}
             analyses={activeAnalyses}
             toolMode={workspaceState.toolMode}
+            wallDrawShape={workspaceState.wallDrawShape}
             selected={workspaceState.selected}
             showAllDoriCones={showAllDoriCones}
             onSelect={(sel) => {
@@ -184,15 +213,30 @@ export function SimulatorWorkspace() {
             onCommitSceneDrag={workspaceState.handleCommitSceneDrag}
             onFinishCalibrationLine={(pxDist) => workspaceState.setPendingCalibPx(pxDist)}
             onDropFloorplanFile={persistence.handleImportFloorplanFile}
+            onOpenScaleModal={() => workspaceState.setIsScaleModalOpen(true)}
           />
 
           {/* Diálogo Modal de Calibración Métrica Visual */}
           <ScaleCalibrationModal
+            isOpen={workspaceState.isScaleModalOpen || workspaceState.pendingCalibPx !== null}
             pendingCalibPx={workspaceState.pendingCalibPx}
             calibRealMetersInput={workspaceState.calibRealMetersInput}
             onRealMetersChange={workspaceState.setCalibRealMetersInput}
+            currentScale={workspaceState.scene.floorPlan.scalePxPerMeter || 25}
+            keepElementsPinned={workspaceState.keepElementsPinnedToFloorplan}
+            onToggleKeepElementsPinned={workspaceState.setKeepElementsPinnedToFloorplan}
             onConfirm={workspaceState.confirmScaleCalibration}
             onCancel={workspaceState.cancelScaleCalibration}
+            onRealignShiftedElements={workspaceState.handleRealignShiftedElements}
+            onStartMeasuring={() => {
+              workspaceState.cancelScaleCalibration();
+              workspaceState.setToolMode("calibrate_scale");
+            }}
+            hasElements={
+              workspaceState.scene.walls.length > 0 ||
+              workspaceState.scene.cameras.length > 0 ||
+              workspaceState.scene.objects.length > 0
+            }
           />
         </main>
 
@@ -208,6 +252,8 @@ export function SimulatorWorkspace() {
             workspaceState.setSelected({ kind: "camera", id: camId });
             setLeftTab("inspector");
           }}
+          onUpdateGlobalOffset3D={workspaceState.handleUpdateGlobalOffset3D}
+          onResetGlobalOffset3D={workspaceState.handleResetGlobalOffset3D}
         />
       </div>
 

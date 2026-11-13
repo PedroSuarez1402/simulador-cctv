@@ -9,18 +9,26 @@ import React, {
   useEffect,
   useImperativeHandle,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import * as THREE from "three";
 import {
   CameraAnalysisResult,
+  GlobalOffset3D,
   PlacedCamera,
   ProjectSceneState,
 } from "@/domain/types";
+import {
+  computeFloorplanCenter3D,
+  computeWorldGroupOffset3D,
+  normalizeGlobalOffset3D,
+} from "@/domain/geometry/SceneTransform3D";
 import { evaluateTargetTelemetry } from "@/domain/optics/OpticalStrategy";
 import { ResolutionDegradationDecorator } from "@/infrastructure/three/ResolutionDecorator";
 import { useThreeScene } from "@/presentation/hooks/useThreeScene";
 import { Button, Select } from "@/presentation/components/ui";
+import { GlobalOffsetPanel } from "./workspace-layout/GlobalOffsetPanel";
 import { SceneLighting } from "./3d-workspace/SceneLighting";
 import { CameraManager3D } from "./3d-workspace/CameraManager3D";
 import { EnvironmentMesh } from "./3d-workspace/EnvironmentMesh";
@@ -35,10 +43,19 @@ interface Props {
   activeCameraId: string | null;
   analyses: Record<string, CameraAnalysisResult>;
   onSelectCamera: (cameraId: string) => void;
+  onUpdateGlobalOffset3D?: (patch: Partial<GlobalOffset3D>) => void;
+  onResetGlobalOffset3D?: () => void;
 }
 
 export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Viewport3DPov(
-  { scene, activeCameraId, analyses, onSelectCamera },
+  {
+    scene,
+    activeCameraId,
+    analyses,
+    onSelectCamera,
+    onUpdateGlobalOffset3D,
+    onResetGlobalOffset3D,
+  },
   ref
 ) {
   const [viewMode, setViewMode] = useState<"pov" | "orbit">("pov");
@@ -48,7 +65,23 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
   const [sensorBadge, setSensorBadge] = useState("");
   const [pixelatedCss, setPixelatedCss] = useState<"auto" | "pixelated">("auto");
 
-  const { mountRef, threeCtxRef, isReady } = useThreeScene({ viewMode });
+  const { mountRef, threeCtxRef, isReady, resetOrbitView } = useThreeScene({ viewMode });
+
+  const planGeometryInfo = useMemo(
+    () => computeFloorplanCenter3D(scene.floorPlan),
+    [scene.floorPlan]
+  );
+  const manualGlobalOffset = useMemo(
+    () => normalizeGlobalOffset3D(scene.globalOffset3D),
+    [scene.globalOffset3D]
+  );
+  const worldOffset = useMemo(
+    () => computeWorldGroupOffset3D(scene.floorPlan, manualGlobalOffset),
+    [scene.floorPlan, manualGlobalOffset]
+  );
+  const worldOffsetRef = useRef<GlobalOffset3D>(worldOffset);
+  worldOffsetRef.current = worldOffset;
+  const lastCenteredFloorPlanKeyRef = useRef<string>("");
 
   const activeCamera: PlacedCamera | null = useMemo(() => {
     if (activeCameraId) {
@@ -102,7 +135,31 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
     return () => {
       cancelled = true;
     };
-  }, [scene, isReady]);
+    // Reconstruimos mallas solo ante cambios de plano, muros, objetos o cámaras
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene.floorPlan, scene.walls, scene.objects, scene.cameras, isReady]);
+
+  // Aplicación reactiva del centrado automático y desfase manual sin reconstruir GLBs
+  useEffect(() => {
+    const ctx = threeCtxRef.current;
+    if (!ctx) return;
+    ctx.worldGroup.position.set(worldOffset.x, worldOffset.y, worldOffset.z);
+  }, [worldOffset.x, worldOffset.y, worldOffset.z, isReady, threeCtxRef]);
+
+  // Reencuadrar OrbitControls automáticamente al origen (0,0,0) al cargar o recalibrar el plano
+  const floorPlanKey = `${scene.floorPlan.widthPx}x${scene.floorPlan.heightPx}@${scene.floorPlan.scalePxPerMeter}`;
+  useEffect(() => {
+    if (!isReady) return;
+    if (lastCenteredFloorPlanKeyRef.current === floorPlanKey) return;
+    lastCenteredFloorPlanKeyRef.current = floorPlanKey;
+    resetOrbitView(planGeometryInfo.planWidthM, planGeometryInfo.planDepthM);
+  }, [
+    floorPlanKey,
+    isReady,
+    planGeometryInfo.planWidthM,
+    planGeometryInfo.planDepthM,
+    resetOrbitView,
+  ]);
 
   // Loop de renderizado y sincronización de cámara / luces
   useEffect(() => {
@@ -154,6 +211,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
           camera: activeCamera,
           vfovDeg: vfov,
           digitalZoomFactor: digitalZoom,
+          worldOffset: worldOffsetRef.current,
         });
         renderer.render(tScene, povCam);
       } else {
@@ -215,6 +273,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
             camera: cam,
             vfovDeg: camAnalysis?.vfovDeg ?? 52,
             digitalZoomFactor: 1.0,
+            worldOffset: worldOffsetRef.current,
           });
           renderer.render(tScene, povCam);
 
@@ -376,6 +435,19 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
           </div>
         )}
       </div>
+
+      {/* Controles manuales de desfase global (Entorno 3D Global) */}
+      {viewMode === "orbit" && onUpdateGlobalOffset3D && onResetGlobalOffset3D && (
+        <GlobalOffsetPanel
+          variant="compact"
+          offset={manualGlobalOffset}
+          onChangeOffset={onUpdateGlobalOffset3D}
+          onResetOffset={onResetGlobalOffset3D}
+          onCenterOrbitView={() =>
+            resetOrbitView(planGeometryInfo.planWidthM, planGeometryInfo.planDepthM)
+          }
+        />
+      )}
     </div>
   );
 });

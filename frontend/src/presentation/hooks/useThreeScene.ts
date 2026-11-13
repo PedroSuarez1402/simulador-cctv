@@ -3,7 +3,7 @@
  * Inicializa y administra el ciclo de vida del renderizador Three.js WebGL,
  * la escena, cámaras POV y de órbita, OrbitControls y el bucle de animación.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
@@ -26,7 +26,18 @@ export interface UseThreeSceneOptions {
 export function useThreeScene(options: UseThreeSceneOptions) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const threeCtxRef = useRef<ThreeSceneContext | null>(null);
+  const viewModeRef = useRef<"pov" | "orbit">(options.viewMode);
+  viewModeRef.current = options.viewMode;
   const [isReady, setIsReady] = useState(false);
+
+  const resetOrbitView = useCallback((planWidthM = 30, planDepthM = 24) => {
+    const ctx = threeCtxRef.current;
+    if (!ctx) return;
+    const span = Math.max(10, Math.hypot(planWidthM, planDepthM) * 0.62);
+    ctx.controls.target.set(0, 0, 0);
+    ctx.orbitCam.position.set(span * 0.55, span * 0.62, span * 0.78);
+    ctx.controls.update();
+  }, []);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -53,30 +64,35 @@ export function useThreeScene(options: UseThreeSceneOptions) {
 
     const povCam = new THREE.PerspectiveCamera(55, w / Math.max(1, h), 0.12, 300);
     const orbitCam = new THREE.PerspectiveCamera(50, w / Math.max(1, h), 0.2, 400);
-    orbitCam.position.set(24, 22, 38);
+    orbitCam.position.set(20, 22, 28);
 
     const controls = new OrbitControls(orbitCam, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.target.set(22, 0, 15);
+    controls.target.set(0, 0, 0);
     controls.update();
 
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
     threeScene.add(ambientLight);
 
     const dirLight = new THREE.DirectionalLight(0xffffff, 1.25);
-    dirLight.position.set(28, 45, 20);
+    dirLight.position.set(28, 48, 22);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.width = 2048;
     dirLight.shadow.mapSize.height = 2048;
     dirLight.shadow.camera.near = 1;
-    dirLight.shadow.camera.far = 120;
-    const d = 35;
+    dirLight.shadow.camera.far = 140;
+    const d = 45;
     dirLight.shadow.camera.left = -d;
     dirLight.shadow.camera.right = d;
     dirLight.shadow.camera.top = d;
     dirLight.shadow.camera.bottom = -d;
     threeScene.add(dirLight);
+
+    // Grilla global fija en el origen (0,0,0) de Three.js
+    const globalGrid = new THREE.GridHelper(120, 60, 0x334155, 0x1e293b);
+    globalGrid.position.set(0, -0.02, 0);
+    threeScene.add(globalGrid);
 
     const worldGroup = new THREE.Group();
     threeScene.add(worldGroup);
@@ -100,7 +116,7 @@ export function useThreeScene(options: UseThreeSceneOptions) {
     let animationFrameId: number;
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
-      if (options.viewMode === "orbit") {
+      if (viewModeRef.current === "orbit") {
         controls.update();
         renderer.render(threeScene, orbitCam);
       } else {
@@ -137,6 +153,7 @@ export function useThreeScene(options: UseThreeSceneOptions) {
     mountRef,
     threeCtxRef,
     isReady,
+    resetOrbitView,
   };
 }
 

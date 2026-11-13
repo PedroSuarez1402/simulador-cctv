@@ -54,7 +54,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           size="sm"
           onClick={() => setToolMode("select")}
           icon={<MousePointer className="h-3.5 w-3.5" />}
-          title="Modo Selección y Edición (V)"
+          title="Modo Selección, Mover y Editar Elementos (V)"
         >
           Seleccionar
         </Button>
@@ -64,9 +64,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           size="sm"
           onClick={() => setToolMode("pan")}
           icon={<Hand className="h-3.5 w-3.5" />}
-          title="Mover Plano (H)"
+          title="Desplazar vista del plano (H)"
         >
-          Mover
+          Mover Plano
         </Button>
 
         <div className="h-4 w-[1px] bg-slate-200 mx-1" />
