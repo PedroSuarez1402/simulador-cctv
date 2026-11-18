@@ -26,6 +26,7 @@ import {
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
 import { Button, Input, Select } from "@/presentation/components/ui";
 import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
+import { glbAssetStorage } from "@/infrastructure/three/GlbAssetStorage";
 import { GlobalOffsetPanel } from "./GlobalOffsetPanel";
 import { WallDrawingModePanel } from "./WallDrawingModePanel";
 import { WallPropertiesSection } from "./WallPropertiesSection";
@@ -338,9 +339,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       const file = e.target.files?.[0];
       if (!file || !selectedObject) return;
 
-      const objectUrl = URL.createObjectURL(file);
+      const persistentUrl = await glbAssetStorage.saveGlbFile(file);
       try {
-        await glbFlyweightCache.loadPrototype(objectUrl);
+        await glbFlyweightCache.loadPrototype(persistentUrl);
       } catch {
         // El fallback procedimental de GlbFlyweightCache cubrirá errores de carga
       }
@@ -348,7 +349,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       // Preservar las dimensiones físicas actuales del objeto (ej. 1.85m x 4.5m x 1.48m del Sedán)
       // para que GlbFlyweightCache escale la nueva malla .glb proporcionalmente a escala real.
       onUpdateObject({
-        glbUrl: objectUrl,
+        glbUrl: persistentUrl,
         label: file.name.replace(/\.glb$/i, ""),
       });
       e.target.value = "";

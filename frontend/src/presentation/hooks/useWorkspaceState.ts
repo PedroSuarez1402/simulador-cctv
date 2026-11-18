@@ -39,6 +39,7 @@ import {
 } from "@/domain/commands/SceneClipboard";
 import { ActiveToolMode, SelectedEntityRef } from "@/presentation/components/Canvas2DViewport";
 import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
+import { glbAssetStorage } from "@/infrastructure/three/GlbAssetStorage";
 
 export interface UseWorkspaceStateOptions {
   initialScene?: ProjectSceneState;
@@ -366,7 +367,7 @@ export function useWorkspaceState({
       const file = e.target.files?.[0];
       if (!file) return;
 
-      const objectUrl = URL.createObjectURL(file);
+      const persistentUrl = await glbAssetStorage.saveGlbFile(file);
       const newId = `obj-${Date.now().toString(36).slice(-5)}`;
 
       let widthM = 1.2;
@@ -374,7 +375,7 @@ export function useWorkspaceState({
       let heightM = 1.8;
 
       try {
-        const dims = await glbFlyweightCache.inspectGlb(objectUrl);
+        const dims = await glbFlyweightCache.inspectGlb(persistentUrl);
         widthM = dims.naturalWidth;
         depthM = dims.naturalDepth;
         heightM = dims.naturalHeight;
@@ -389,7 +390,7 @@ export function useWorkspaceState({
           id: newId,
           type: "custom_glb",
           label: file.name.replace(/\.glb$/i, ""),
-          glbUrl: objectUrl,
+          glbUrl: persistentUrl,
           xMeters: Number(cx.toFixed(2)),
           yMeters: Number(cy.toFixed(2)),
           widthM,

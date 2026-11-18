@@ -102,17 +102,6 @@ export const LoginPage: React.FC = () => {
             ¡Bienvenido al Simulador CCTV! Accede con tu cuenta corporativa para continuar diseñando tus sistemas de videovigilancia.
           </p>
 
-          {/* Recordatorio de Dominios Autorizados */}
-          <div className="mb-6 p-3 rounded-lg bg-sky-50/80 border border-sky-100 flex items-center gap-2.5 text-xs text-sky-800">
-            <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0" />
-            <span>
-              Acceso restringido a colaboradores de{" "}
-              <strong>
-                {allowedDomains.map((d) => `@${d.replace(/^@/, "")}`).join(" y ")}
-              </strong>
-            </span>
-          </div>
-
           {/* Banner de alerta en caso de error de autenticación */}
           {authError && (
             <div className="mb-6 p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2.5 animate-fadeIn">

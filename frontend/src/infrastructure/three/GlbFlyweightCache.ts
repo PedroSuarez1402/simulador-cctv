@@ -6,7 +6,8 @@
  * (Ancho, Largo y Alto) preservando su relación de aspecto (aspect ratio) sin deformación.
  */
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { glbAssetStorage } from "./GlbAssetStorage";
 
 export interface NormalizedPrototype {
   group: THREE.Group;
@@ -33,68 +34,88 @@ class GlbModelFlyweightFactory {
     return this.loader;
   }
 
+  private normalizeLoadedGltf(gltf: GLTF): NormalizedPrototype {
+    const root = gltf.scene || new THREE.Group();
+    root.updateMatrixWorld(true);
+
+    // 1. Calcular Bounding Box original del modelo
+    const box = new THREE.Box3().setFromObject(root);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    const wrapper = new THREE.Group();
+    // 2. Centrar modelo en plano horizontal (X, Z = 0) y asentar base en el suelo (Y = 0)
+    root.position.set(-center.x, -box.min.y, -center.z);
+
+    root.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mesh = child as THREE.Mesh;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      }
+    });
+    wrapper.add(root);
+
+    return {
+      group: wrapper,
+      rawSize: new THREE.Vector3(
+        Math.max(0.01, size.x),
+        Math.max(0.01, size.y),
+        Math.max(0.01, size.z)
+      ),
+    };
+  }
+
+  private createFallbackPrototype(): NormalizedPrototype {
+    const fallbackGroup = new THREE.Group();
+    const geom = new THREE.BoxGeometry(1, 1, 1);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      roughness: 0.55,
+      metalness: 0.15,
+    });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.position.y = 0.5;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    fallbackGroup.add(mesh);
+    return {
+      group: fallbackGroup,
+      rawSize: new THREE.Vector3(1, 1, 1),
+    };
+  }
+
   public loadPrototype(glbUrl: string): Promise<NormalizedPrototype> {
     const existing = this.cache.get(glbUrl);
     if (existing) return existing;
 
-    const promise = new Promise<NormalizedPrototype>((resolve) => {
-      this.getLoader().load(
-        glbUrl,
-        (gltf) => {
-          const root = gltf.scene || new THREE.Group();
-          root.updateMatrixWorld(true);
-
-          // 1. Calcular Bounding Box original del modelo
-          const box = new THREE.Box3().setFromObject(root);
-          const size = new THREE.Vector3();
-          const center = new THREE.Vector3();
-          box.getSize(size);
-          box.getCenter(center);
-
-          const wrapper = new THREE.Group();
-          // 2. Centrar modelo en plano horizontal (X, Z = 0) y asentar base en el suelo (Y = 0)
-          root.position.set(-center.x, -box.min.y, -center.z);
-
-          root.traverse((child) => {
-            if ((child as THREE.Mesh).isMesh) {
-              const mesh = child as THREE.Mesh;
-              mesh.castShadow = true;
-              mesh.receiveShadow = true;
-            }
-          });
-          wrapper.add(root);
-
-          resolve({
-            group: wrapper,
-            rawSize: new THREE.Vector3(
-              Math.max(0.01, size.x),
-              Math.max(0.01, size.y),
-              Math.max(0.01, size.z)
-            ),
-          });
-        },
-        undefined,
-        () => {
-          // Fallback procedimental limpio si el modelo no puede cargarse
-          const fallbackGroup = new THREE.Group();
-          const geom = new THREE.BoxGeometry(1, 1, 1);
-          const mat = new THREE.MeshStandardMaterial({
-            color: 0x38bdf8,
-            roughness: 0.55,
-            metalness: 0.15,
-          });
-          const mesh = new THREE.Mesh(geom, mat);
-          mesh.position.y = 0.5;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          fallbackGroup.add(mesh);
-          resolve({
-            group: fallbackGroup,
-            rawSize: new THREE.Vector3(1, 1, 1),
-          });
+    const promise = (async (): Promise<NormalizedPrototype> => {
+      if (glbAssetStorage.isIdbUri(glbUrl)) {
+        const buffer = await glbAssetStorage.getGlbArrayBuffer(glbUrl);
+        if (!buffer) {
+          return this.createFallbackPrototype();
         }
-      );
-    });
+        return new Promise<NormalizedPrototype>((resolve) => {
+          this.getLoader().parse(
+            buffer,
+            "",
+            (gltf) => resolve(this.normalizeLoadedGltf(gltf)),
+            () => resolve(this.createFallbackPrototype())
+          );
+        });
+      }
+
+      return new Promise<NormalizedPrototype>((resolve) => {
+        this.getLoader().load(
+          glbUrl,
+          (gltf) => resolve(this.normalizeLoadedGltf(gltf)),
+          undefined,
+          () => resolve(this.createFallbackPrototype())
+        );
+      });
+    })();
 
     this.cache.set(glbUrl, promise);
     return promise;

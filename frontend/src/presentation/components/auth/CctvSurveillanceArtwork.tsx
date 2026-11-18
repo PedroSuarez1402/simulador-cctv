@@ -465,39 +465,19 @@ export const CctvSurveillanceArtwork: React.FC = () => {
               <span className="text-xs uppercase tracking-widest text-sky-400 font-bold font-mono">
                 Grupo ANS
               </span>
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="text-[10px] font-mono text-emerald-400 uppercase tracking-wider font-semibold">
-                Online
-              </span>
             </div>
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white drop-shadow-md">
               Simulador CCTV
             </h1>
-            <p className="text-xs sm:text-sm text-slate-400 font-medium tracking-wide">
-              Diseño Óptico 2D/3D, Zonas DORI & Smart Surveillance
-            </p>
           </div>
         </div>
 
-        {/* Badges de Certificación y Analítica */}
-        <div className="mt-6 flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-950/80 border border-sky-500/40 text-[11px] font-mono font-medium text-sky-300">
-            <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
-            DORI IEC 62676-4
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-950/80 border border-indigo-500/40 text-[11px] font-mono font-medium text-indigo-300">
-            AI Video Analytics
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-950/80 border border-emerald-500/40 text-[11px] font-mono font-medium text-emerald-300">
-            Raycasting 2D / 3D POV
-          </span>
-        </div>
+        
       </div>
 
       {/* Pie del Panel Izquierdo con Aviso de Seguridad */}
       <div className="relative z-10 p-8 lg:p-12 text-slate-500 text-[11px] flex items-center justify-between border-t border-slate-800/80 bg-slate-950/40 backdrop-blur-xs">
         <span>© 2026 Grupo ANS — Plataforma Corporativa</span>
-        <span className="font-mono text-slate-400">v2.0-SURVEILLANCE</span>
       </div>
     </div>
   );

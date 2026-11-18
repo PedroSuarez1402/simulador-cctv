@@ -131,6 +131,27 @@ export function drawFloorplanBackground(
   ctx.strokeRect(0, 0, planW, planH);
 }
 
+export function getObjectRotationHandlePx(
+  obj: PlacedSceneObject,
+  scale: number,
+  zoom: number
+): { ox: number; oy: number; ow: number; od: number; hx: number; hy: number } {
+  const ox = obj.xMeters * scale;
+  const oy = obj.yMeters * scale;
+  const ow = Math.max(16 / zoom, obj.widthM * scale);
+  const od = Math.max(16 / zoom, obj.depthM * scale);
+  const handleDistPx = od / 2 + 18 / zoom;
+  const rad = (obj.rotationDeg * Math.PI) / 180;
+  return {
+    ox,
+    oy,
+    ow,
+    od,
+    hx: ox - handleDistPx * Math.sin(rad),
+    hy: oy + handleDistPx * Math.cos(rad),
+  };
+}
+
 export function drawWallsAndObstacles(
   ctx: CanvasRenderingContext2D,
   wallOpts: DrawWallsOptions,
@@ -183,10 +204,80 @@ export function drawWallsAndObstacles(
     ctx.restore();
 
     ctx.save();
-    ctx.font = `600 ${Math.max(9, Math.round(10.5 / zoom))}px sans-serif`;
-    ctx.fillStyle = "#0f172a";
-    ctx.fillText(obj.label, ox - ow / 2, oy - od / 2 - 5 / zoom);
+    const fontSize = Math.max(10, Math.round(11 / zoom));
+    ctx.font = `700 ${fontSize}px sans-serif`;
+    const tw = ctx.measureText(obj.label).width;
+    const padX = 6 / zoom;
+    const pillH = 16 / zoom;
+    const screenW = ow * zoom;
+    const screenD = od * zoom;
+    const isLargeObject =
+      Math.max(screenW, screenD) >= 68 && Math.min(screenW, screenD) >= 32;
+
+    if (isLargeObject) {
+      // Objeto grande (p. ej. vehículo): centrar etiqueta dentro del objeto
+      const rotateText = ow < tw + padX * 2 && od >= ow * 1.15;
+      ctx.translate(ox, oy);
+      if (rotateText) {
+        ctx.rotate(-Math.PI / 2);
+      }
+      const maxBoxW = (rotateText ? od : ow) - 8 / zoom;
+      const pillW = Math.min(tw + padX * 2, Math.max(tw + padX * 2, maxBoxW));
+      ctx.fillStyle = isObjSelected
+        ? "rgba(2, 132, 199, 0.92)"
+        : "rgba(15, 23, 42, 0.82)";
+      ctx.beginPath();
+      ctx.roundRect(-pillW / 2, -pillH / 2, pillW, pillH, 4 / zoom);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(obj.label, 0, 0.5 / zoom);
+    } else {
+      // Objeto pequeño: etiqueta tipo insignia de alto contraste encima del objeto
+      const pillW = tw + padX * 2;
+      const px = ox - pillW / 2;
+      const py = oy - od / 2 - pillH - 6 / zoom;
+      ctx.fillStyle = isObjSelected ? "#0284c7" : "rgba(15, 23, 42, 0.9)";
+      ctx.beginPath();
+      ctx.roundRect(px, py, pillW, pillH, 4 / zoom);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(obj.label, ox, py + pillH / 2 + 0.5 / zoom);
+    }
     ctx.restore();
+  }
+
+  // 4. Manija amarilla de rotación para el objeto 3D seleccionado (capa superior)
+  if (selected?.kind === "object") {
+    const selectedObj = objOpts.objects.find((o) => o.id === selected.id);
+    if (selectedObj) {
+      const { ox, oy, hx, hy } = getObjectRotationHandlePx(
+        selectedObj,
+        scale,
+        zoom
+      );
+      ctx.save();
+      ctx.setLineDash([4 / zoom, 4 / zoom]);
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 1.4 / zoom;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#f59e0b";
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2 / zoom;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 7 / zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 }
 

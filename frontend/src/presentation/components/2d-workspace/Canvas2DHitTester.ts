@@ -11,7 +11,11 @@ import {
   resolveWallShape,
   translateWallShape,
 } from "@/domain/geometry/WallShapeGeometry";
-import { ActiveToolMode, SelectedEntityRef } from "@/presentation/hooks/useCanvasDraw";
+import {
+  ActiveToolMode,
+  SelectedEntityRef,
+  getObjectRotationHandlePx,
+} from "@/presentation/hooks/useCanvasDraw";
 
 export type WallHandleKind =
   | "move_wall"
@@ -24,6 +28,7 @@ export type DragInteractionKind =
   | "move_camera"
   | "aim_camera"
   | "move_object"
+  | "rotate_object"
   | WallHandleKind;
 
 export interface SceneHitResult {
@@ -173,6 +178,19 @@ export class Canvas2DHitTester {
       }
     }
 
+    if (selected?.kind === "object") {
+      const selObj = scene.objects.find((o) => o.id === selected.id);
+      if (selObj) {
+        const { hx, hy } = getObjectRotationHandlePx(selObj, scale, zoom);
+        if (Math.hypot(planPxX - hx, planPxY - hy) <= 13 / zoom) {
+          return {
+            interactionKind: "rotate_object",
+            selectedRef: { kind: "object", id: selObj.id },
+          };
+        }
+      }
+    }
+
     for (const cam of [...scene.cameras].reverse()) {
       const cx = cam.xMeters * scale;
       const cy = cam.yMeters * scale;
@@ -253,6 +271,7 @@ export class Canvas2DHitTester {
     if (activeDragKind === "pan_canvas") return "grabbing";
     if (activeDragKind) {
       return activeDragKind === "aim_camera" ||
+        activeDragKind === "rotate_object" ||
         activeDragKind === "move_wall_v1" ||
         activeDragKind === "move_wall_v2" ||
         activeDragKind === "move_wall_vertex"
@@ -273,6 +292,7 @@ export class Canvas2DHitTester {
     if (!hit) return "default";
     if (
       hit.interactionKind === "aim_camera" ||
+      hit.interactionKind === "rotate_object" ||
       hit.interactionKind === "move_wall_v1" ||
       hit.interactionKind === "move_wall_v2" ||
       hit.interactionKind === "move_wall_vertex"

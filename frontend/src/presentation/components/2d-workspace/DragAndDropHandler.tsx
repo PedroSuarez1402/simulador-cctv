@@ -281,6 +281,7 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
       move_camera: "Mover cámara",
       aim_camera: "Ajustar orientación/alcance",
       move_object: "Mover objeto 3D",
+      rotate_object: "Rotar objeto 3D",
       move_wall: "Mover muro/volumen completo",
       move_wall_v1: "Modificar vértice de muro",
       move_wall_v2: "Modificar vértice de muro",
@@ -529,6 +530,27 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
         ...state.latestScene,
         cameras: state.latestScene.cameras.map((c) =>
           c.id === cam.id ? { ...c, xMeters: nextX, yMeters: nextY } : c
+        ),
+      };
+      state.latestScene = updated;
+      onLiveScenePreview(updated);
+      return;
+    }
+
+    if (state.kind === "rotate_object" && state.entityId) {
+      const obj = state.beforeScene.objects.find((o) => o.id === state.entityId);
+      if (!obj) return;
+      const dx = coords.exactXM - obj.xMeters;
+      const dy = coords.exactYM - obj.yMeters;
+      const rawDeg = (Math.atan2(-dx, dy) * 180) / Math.PI;
+      const normalizedDeg = ((rawDeg % 360) + 360) % 360;
+      const nextDeg = e.shiftKey
+        ? Math.round(normalizedDeg / 15) * 15
+        : Math.round(normalizedDeg);
+      const updated = {
+        ...state.latestScene,
+        objects: state.latestScene.objects.map((o) =>
+          o.id === obj.id ? { ...o, rotationDeg: nextDeg % 360 } : o
         ),
       };
       state.latestScene = updated;
