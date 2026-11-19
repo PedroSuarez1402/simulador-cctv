@@ -226,10 +226,12 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
         {/* BOTÓN Y DROPDOWN DE USUARIO (Estilo Circular Simulador ANS) */}
         {user && onLogout && (
           <div className="relative pl-2 border-l border-white/20 flex items-center">
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon-xs"
               onClick={() => setIsUserMenuOpen((prev) => !prev)}
-              className={`relative rounded-full p-0.5 transition-all duration-150 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/80 ${
+              className={`relative rounded-full p-0.5 hover:bg-transparent focus-visible:ring-white/80 ${
                 isUserMenuOpen ? "ring-2 ring-white" : "hover:ring-2 hover:ring-white/60"
               }`}
               title={user.nombre}
@@ -257,7 +259,7 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
                   title="Configuración de contraseña pendiente"
                 />
               )}
-            </button>
+            </Button>
 
             {isUserMenuOpen && (
               <>
