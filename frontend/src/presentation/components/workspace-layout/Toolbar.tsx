@@ -96,7 +96,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           size="sm"
           onClick={() => setToolMode("calibrate_scale")}
           icon={<Ruler className={`h-3.5 w-3.5 ${toolMode === "calibrate_scale" ? "text-white" : "text-emerald-600"}`} />}
-          title="Calibrar Escala Métrica Real"
+          title="Cinta Métrica y Calibrar Escala Real"
         >
           Calibrar
         </Button>

@@ -254,7 +254,7 @@ export function SimulatorWorkspace() {
             onCreateWall={workspaceState.handleCreateWall}
             onLiveScenePreview={workspaceState.handleLiveScenePreview}
             onCommitSceneDrag={workspaceState.handleCommitSceneDrag}
-            onFinishCalibrationLine={(pxDist) => workspaceState.setPendingCalibPx(pxDist)}
+            onFinishCalibrationLine={workspaceState.handleFinishCalibrationLine}
             onDropFloorplanFile={persistence.handleImportFloorplanFile}
             onOpenScaleModal={() => workspaceState.setIsScaleModalOpen(true)}
           />

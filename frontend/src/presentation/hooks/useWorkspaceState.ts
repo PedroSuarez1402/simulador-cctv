@@ -26,6 +26,12 @@ import {
   scaleWallShape,
   translateWallShape,
 } from "@/domain/geometry/WallShapeGeometry";
+import {
+  DEFAULT_SCALE_PX_PER_METER,
+  clampScalePxPerMeter,
+  computeScaleFromMeasurement,
+  formatMeasuredMeters,
+} from "@/domain/geometry/ScaleCalibration";
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
 import { createEmptyProject } from "@/domain/demo/DemoProjectFactory";
 import {
@@ -65,7 +71,7 @@ export function useWorkspaceState({
 
   // Estado de calibración métrica visual y anclaje al plano
   const [pendingCalibPx, setPendingCalibPx] = useState<number | null>(null);
-  const [calibRealMetersInput, setCalibRealMetersInput] = useState("10.0");
+  const [calibRealMetersInput, setCalibRealMetersInput] = useState("");
   const [keepElementsPinnedToFloorplan, setKeepElementsPinnedToFloorplan] = useState(true);
   const [isScaleModalOpen, setIsScaleModalOpen] = useState(false);
 
@@ -607,21 +613,42 @@ export function useWorkspaceState({
     []
   );
 
+  // Finalización de trazo de cinta métrica / calibrador: pre-llena con la medida actual en metros
+  const handleFinishCalibrationLine = useCallback(
+    (pxDist: number) => {
+      const currentScale = scene.floorPlan.scalePxPerMeter || DEFAULT_SCALE_PX_PER_METER;
+      const measuredMetersStr = formatMeasuredMeters(pxDist, currentScale);
+      setPendingCalibPx(pxDist);
+      setCalibRealMetersInput(measuredMetersStr);
+    },
+    [scene.floorPlan.scalePxPerMeter]
+  );
+
   // Calibración visual de escala y sincronización métrica de entidades
   const confirmScaleCalibration = useCallback(
     (e?: React.FormEvent, customNewScale?: number, customKeepPinned?: boolean) => {
       if (e) e.preventDefault();
 
-      let newScale = customNewScale;
-      if (!newScale) {
+      let newScale: number | null = customNewScale !== undefined ? clampScalePxPerMeter(customNewScale) : null;
+      if (newScale === null) {
         const realMeters = parseFloat(calibRealMetersInput);
-        if (!pendingCalibPx || !realMeters || realMeters <= 0.05) return;
-        newScale = Math.round(pendingCalibPx / realMeters);
+        if (pendingCalibPx === null) return;
+        newScale = computeScaleFromMeasurement(pendingCalibPx, realMeters);
+        if (newScale === null) return;
       }
-      newScale = Math.max(5, Math.min(200, newScale));
 
-      const oldScale = scene.floorPlan.scalePxPerMeter || 25;
+      const oldScale = scene.floorPlan.scalePxPerMeter || DEFAULT_SCALE_PX_PER_METER;
       const shouldKeepPinned = customKeepPinned ?? keepElementsPinnedToFloorplan;
+
+      if (newScale === oldScale) {
+        setPendingCalibPx(null);
+        setIsScaleModalOpen(false);
+        setToolMode("select");
+        if (notifyToast) {
+          notifyToast(`Escala verificada: el plano ya se encuentra calibrado a ${oldScale} px/m.`);
+        }
+        return;
+      }
 
       applyMutation(`Calibrar escala a ${newScale} px/m`, (draft) => {
         draft.floorPlan.scalePxPerMeter = newScale;
@@ -763,6 +790,7 @@ export function useWorkspaceState({
     handleCommitSceneDrag,
     pendingCalibPx,
     setPendingCalibPx,
+    handleFinishCalibrationLine,
     calibRealMetersInput,
     setCalibRealMetersInput,
     keepElementsPinnedToFloorplan,

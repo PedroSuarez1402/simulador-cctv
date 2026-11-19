@@ -22,6 +22,7 @@ import {
   resolveWallShape,
   roundMetric,
 } from "@/domain/geometry/WallShapeGeometry";
+import { computePixelDistance } from "@/domain/geometry/ScaleCalibration";
 import { OrthogonalSnapper } from "./OrthogonalSnapper";
 import { Canvas2DHitTester, DragInteractionKind } from "./Canvas2DHitTester";
 
@@ -339,7 +340,7 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
         const p1 = calibPtsPx[0];
         const ortho = OrthogonalSnapper.snap(p1.x, p1.y, planPxX, planPxY, e.shiftKey);
         const p2 = { x: ortho.xM, y: ortho.yM };
-        const distPx = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const distPx = computePixelDistance(p1, p2);
         if (distPx > 5) {
           setCalibPtsPx([p1, p2]);
           onFinishCalibrationLine(distPx);

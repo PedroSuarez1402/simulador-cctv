@@ -6,6 +6,10 @@
  */
 import React, { useEffect, useState } from "react";
 import { Ruler, X, RotateCcw, ArrowRight } from "lucide-react";
+import {
+  computeScaleFromMeasurement,
+  formatMeasuredMeters,
+} from "@/domain/geometry/ScaleCalibration";
 import { Button, Input } from "@/presentation/components/ui";
 
 export interface ScaleCalibrationModalProps {
@@ -49,9 +53,11 @@ export const ScaleCalibrationModal: React.FC<ScaleCalibrationModalProps> = ({
   if (!isOpen) return null;
 
   const realMetersNum = parseFloat(calibRealMetersInput) || 0;
+  const currentMeasuredMetersStr =
+    pendingCalibPx !== null ? formatMeasuredMeters(pendingCalibPx, currentScale) : null;
   const calculatedScaleFromMeasurement =
-    pendingCalibPx && realMetersNum > 0.05
-      ? Math.round(pendingCalibPx / realMetersNum)
+    pendingCalibPx !== null
+      ? computeScaleFromMeasurement(pendingCalibPx, realMetersNum)
       : null;
 
   const handleManualSubmit = (e: React.FormEvent) => {
@@ -107,39 +113,54 @@ export const ScaleCalibrationModal: React.FC<ScaleCalibrationModalProps> = ({
 
         {/* Cuerpo desplazable para pantallas pequeñas */}
         <div className="flex-1 overflow-y-auto px-5 py-3.5 flex flex-col gap-3">
-          {/* Caso A: Se trazó una línea con la regla */}
+          {/* Caso A: Se trazó una línea con la cinta métrica / calibrador */}
           {pendingCalibPx !== null ? (
-            <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-950 flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-sky-900">Medida con regla:</span>
-                <span className="font-mono font-bold text-sky-800 bg-white px-2 py-0.5 rounded border border-sky-200">
-                  {pendingCalibPx.toFixed(1)} px
-                </span>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-slate-800 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-emerald-950">Medición actual:</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-200">
+                    {currentMeasuredMetersStr} m
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-500">
+                    ({pendingCalibPx.toFixed(1)} px)
+                  </span>
+                </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-sky-900 mb-1">
-                  Equivalencia real en el plano:
+                <label className="block text-[11px] font-semibold text-slate-800 mb-1">
+                  ¿Cuánto mide esta distancia en metros?
                 </label>
                 <div className="flex items-center gap-2">
                   <Input
                     type="number"
                     step="0.01"
-                    min="0.1"
+                    min="0.05"
                     autoFocus
+                    onFocus={(e) => e.currentTarget.select()}
                     value={calibRealMetersInput}
                     onChange={(e) => onRealMetersChange(e.target.value)}
                     className="font-mono text-sm bg-white"
                   />
-                  <span className="text-xs font-semibold text-sky-800 shrink-0">metros</span>
+                  <span className="text-xs font-semibold text-slate-700 shrink-0">metros</span>
                 </div>
+                <p className="mt-1 text-[10.5px] text-slate-500 leading-snug">
+                  Si la medida es correcta, pulsa <strong>Cancelar</strong>. Si no coincide, escribe el valor real y aplica para recalibrar.
+                </p>
               </div>
 
-              {calculatedScaleFromMeasurement && (
-                <div className="flex items-center justify-between pt-1.5 border-t border-sky-200/60 text-[11px]">
-                  <span className="text-sky-700">Nueva escala calculada:</span>
+              {calculatedScaleFromMeasurement !== null && (
+                <div className="flex items-center justify-between pt-1.5 border-t border-emerald-200/70 text-[11px]">
+                  <span className="text-slate-600">
+                    {calculatedScaleFromMeasurement === currentScale
+                      ? "Estado de escala:"
+                      : "Nueva escala calculada:"}
+                  </span>
                   <span className="font-bold text-emerald-700 font-mono text-xs">
-                    {calculatedScaleFromMeasurement} px/m
+                    {calculatedScaleFromMeasurement === currentScale
+                      ? `Sin cambios (${currentScale} px/m)`
+                      : `${calculatedScaleFromMeasurement} px/m`}
                   </span>
                 </div>
               )}
