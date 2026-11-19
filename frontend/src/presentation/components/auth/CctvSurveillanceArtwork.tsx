@@ -1,15 +1,23 @@
 "use client";
 
+/**
+ * Capa de Presentación - Auth: CctvSurveillanceArtwork
+ * Ilustración vectorial corporativa para el panel izquierdo de la pantalla de inicio de sesión.
+ * Utiliza el azul corporativo ANS (#005BAA) como fondo base y representa cobertura óptica
+ * DORI 2D/3D, cámara bullet articulada, torre de enlace y cámara domo perimetral.
+ */
 import React from "react";
 import Image from "next/image";
 
 export const CctvSurveillanceArtwork: React.FC = () => {
   return (
-    <div className="relative w-full h-full flex flex-col justify-between bg-[#090d16] overflow-hidden select-none">
-      {/* Ilustración Vectorial SVG Completa de CCTV, Cámaras y Smart Surveillance */}
+    <div className="relative w-full h-full flex flex-col justify-between bg-[#005BAA] overflow-hidden select-none">
+      {/* =========================================================================
+          ILUSTRACIÓN VECTORIAL SVG: Cobertura CCTV 2D/3D, DORI y Cámaras
+          ========================================================================= */}
       <div className="absolute inset-0 w-full h-full pointer-events-none">
         <svg
-          viewBox="0 0 720 900"
+          viewBox="0 0 720 860"
           preserveAspectRatio="xMidYMid slice"
           className="w-full h-full"
           fill="none"
@@ -17,467 +25,461 @@ export const CctvSurveillanceArtwork: React.FC = () => {
           aria-hidden="true"
         >
           <defs>
-            {/* Filtro Sutil para Óptica y Detección Técnica */}
-            <filter id="cctv-cyan-glow" x="-10%" y="-10%" width="120%" height="120%">
-              <feGaussianBlur stdDeviation="1.5" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-
-            {/* Baliza REC */}
-            <filter id="cctv-rec-glow" x="-20%" y="-20%" width="140%" height="140%">
-              <feGaussianBlur stdDeviation="2" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-
-            {/* Bounding Boxes */}
-            <filter id="cctv-green-glow" x="-10%" y="-10%" width="120%" height="120%">
-              <feGaussianBlur stdDeviation="1.5" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-
-            {/* Gradiente Fondo Tecnológico */}
-            <linearGradient id="bg-cctv-dark" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#070b14" />
-              <stop offset="45%" stopColor="#0b1324" />
-              <stop offset="100%" stopColor="#101d36" />
+            {/* Fondo Azul Corporativo ANS (#005BAA) con profundidad sutil */}
+            <linearGradient id="ans-bg-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#004d92" />
+              <stop offset="45%" stopColor="#005BAA" />
+              <stop offset="100%" stopColor="#004482" />
             </linearGradient>
 
-            {/* Cono de Visión PTZ Domo (DORI) */}
-            <linearGradient id="ptz-vision-cone" x1="50%" y1="0%" x2="50%" y2="100%">
-              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.45" />
-              <stop offset="30%" stopColor="#0ea5e9" stopOpacity="0.25" />
-              <stop offset="65%" stopColor="#0284c7" stopOpacity="0.12" />
-              <stop offset="100%" stopColor="#0369a1" stopOpacity="0.0" />
-            </linearGradient>
-
-            {/* Haz de Visión de la Cámara Bala (Bullet) */}
-            <linearGradient id="bullet-beam-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.5" />
-              <stop offset="50%" stopColor="#0ea5e9" stopOpacity="0.2" />
-              <stop offset="100%" stopColor="#0284c7" stopOpacity="0.0" />
-            </linearGradient>
-
-            {/* Cúpula de Cristal Reflectante del Domo */}
-            <radialGradient id="dome-glass-grad" cx="45%" cy="40%" r="55%">
-              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.45" />
-              <stop offset="35%" stopColor="#1e293b" stopOpacity="0.75" />
-              <stop offset="85%" stopColor="#090d16" stopOpacity="0.95" />
-              <stop offset="100%" stopColor="#0284c7" stopOpacity="0.8" />
+            {/* Resplandor ambiental luminoso detrás de la cuadrícula y el haz */}
+            <radialGradient id="ans-ambient-glow" cx="52%" cy="44%" r="50%">
+              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.28" />
+              <stop offset="55%" stopColor="#0ea5e9" stopOpacity="0.1" />
+              <stop offset="100%" stopColor="#005BAA" stopOpacity="0" />
             </radialGradient>
 
-            {/* Lente Óptico Central */}
-            <radialGradient id="lens-iris-grad" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#0284c7" />
-              <stop offset="40%" stopColor="#0f172a" />
-              <stop offset="70%" stopColor="#0369a1" />
-              <stop offset="100%" stopColor="#000000" />
+            {/* Patrón de cuadrícula técnica */}
+            <pattern id="ans-tech-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+              <path
+                d="M 24 0 L 0 0 0 24"
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="0.7"
+                strokeOpacity="0.18"
+              />
+            </pattern>
+
+            {/* Haz principal volumétrico de la cámara bullet */}
+            <linearGradient id="ans-bullet-cone-main" x1="0%" y1="30%" x2="100%" y2="55%">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.68" />
+              <stop offset="32%" stopColor="#bae6fd" stopOpacity="0.42" />
+              <stop offset="72%" stopColor="#7dd3fc" stopOpacity="0.2" />
+              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.06" />
+            </linearGradient>
+
+            {/* Haz secundario amplio inferior (detección) */}
+            <linearGradient id="ans-bullet-cone-wide" x1="25%" y1="0%" x2="55%" y2="100%">
+              <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.3" />
+              <stop offset="55%" stopColor="#7dd3fc" stopOpacity="0.14" />
+              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.03" />
+            </linearGradient>
+
+            {/* Haz de la cámara domo inferior derecha */}
+            <linearGradient id="ans-dome-cone" x1="100%" y1="50%" x2="0%" y2="50%">
+              <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.52" />
+              <stop offset="48%" stopColor="#7dd3fc" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.02" />
+            </linearGradient>
+
+            {/* Carcasa metálica de cámara bullet y soportes */}
+            <linearGradient id="ans-metal-light" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#e2e8f0" />
+              <stop offset="45%" stopColor="#94a3b8" />
+              <stop offset="100%" stopColor="#475569" />
+            </linearGradient>
+
+            <linearGradient id="ans-metal-dark" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#1e3a5f" />
+              <stop offset="50%" stopColor="#47668a" />
+              <stop offset="100%" stopColor="#172e4d" />
+            </linearGradient>
+
+            {/* Cúpula del domo */}
+            <linearGradient id="ans-dome-cap" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#e2e8f0" />
+              <stop offset="65%" stopColor="#94a3b8" />
+              <stop offset="100%" stopColor="#64748b" />
+            </linearGradient>
+
+            <radialGradient id="ans-dome-glass" cx="38%" cy="40%" r="60%">
+              <stop offset="0%" stopColor="#3b5b82" />
+              <stop offset="55%" stopColor="#122845" />
+              <stop offset="100%" stopColor="#08172b" />
             </radialGradient>
 
-            {/* Sombreado de Carcasa Metálica */}
-            <linearGradient id="metal-housing" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#334155" />
-              <stop offset="25%" stopColor="#64748b" />
-              <stop offset="50%" stopColor="#94a3b8" />
-              <stop offset="75%" stopColor="#475569" />
-              <stop offset="100%" stopColor="#1e293b" />
-            </linearGradient>
+            {/* Resplandor de baliza roja */}
+            <radialGradient id="ans-red-beacon-glow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#ff6b6b" stopOpacity="0.95" />
+              <stop offset="40%" stopColor="#ef4444" stopOpacity="0.45" />
+              <stop offset="100%" stopColor="#ef4444" stopOpacity="0" />
+            </radialGradient>
 
-            <linearGradient id="bullet-body-metal" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#475569" />
-              <stop offset="20%" stopColor="#94a3b8" />
-              <stop offset="50%" stopColor="#334155" />
-              <stop offset="80%" stopColor="#64748b" />
-              <stop offset="100%" stopColor="#1e293b" />
-            </linearGradient>
+            {/* Resplandor del lente cian */}
+            <radialGradient id="ans-lens-glow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.98" />
+              <stop offset="45%" stopColor="#7dd3fc" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+            </radialGradient>
           </defs>
 
-          {/* Fondo Base Oscuro */}
-          <rect width="720" height="900" fill="url(#bg-cctv-dark)" />
+          {/* 1. Fondo base Azul Corporativo ANS y resplandor */}
+          <rect width="720" height="860" fill="url(#ans-bg-grad)" />
+          <rect width="720" height="860" fill="url(#ans-ambient-glow)" />
 
-          {/* Cuadrícula Táctica de Centro de Control / Radar HUD */}
-          <g opacity="0.07" stroke="#38bdf8" strokeWidth="0.8">
-            <line x1="0" y1="180" x2="720" y2="180" strokeDasharray="3 9" />
-            <line x1="0" y1="360" x2="720" y2="360" strokeDasharray="3 9" />
-            <line x1="0" y1="540" x2="720" y2="540" strokeDasharray="3 9" />
-            <line x1="0" y1="720" x2="720" y2="720" strokeDasharray="3 9" />
-            <line x1="180" y1="0" x2="180" y2="900" strokeDasharray="3 9" />
-            <line x1="360" y1="0" x2="360" y2="900" strokeDasharray="3 9" />
-            <line x1="540" y1="0" x2="540" y2="900" strokeDasharray="3 9" />
-          </g>
-
-          {/* Anillos Concéntricos de Radar y Campo Visual (FOV / DORI) */}
-          <g opacity="0.18">
-            <circle cx="360" cy="210" r="140" stroke="#0ea5e9" strokeWidth="1" strokeDasharray="5 7" />
-            <circle cx="360" cy="210" r="260" stroke="#0ea5e9" strokeWidth="1" strokeDasharray="4 8" />
-            <circle cx="360" cy="210" r="390" stroke="#38bdf8" strokeWidth="0.8" strokeDasharray="2 10" />
-            <circle cx="360" cy="210" r="520" stroke="#38bdf8" strokeWidth="0.5" strokeDasharray="2 12" />
-          </g>
-
-          {/* =========================================================================
-              CONOS DE COBERTURA Y DETECCIÓN INTELIGENTE (FOV / DORI RANGES)
-             ========================================================================= */}
-
-          {/* Cono Semitransparente PTZ Domo (Ángulo de Cobertura ~85°) */}
+          {/* 2. Cuadrícula técnica enmarcada */}
           <g>
-            <path
-              d="M 360 215 L 140 760 L 580 760 Z"
-              fill="url(#ptz-vision-cone)"
+            <rect
+              x="104"
+              y="156"
+              width="546"
+              height="376"
+              fill="url(#ans-tech-grid)"
+              stroke="#ffffff"
+              strokeWidth="1"
+              strokeOpacity="0.28"
             />
-            {/* Líneas guía vectoriales del ángulo de cobertura */}
-            <line x1="360" y1="215" x2="140" y2="760" stroke="#38bdf8" strokeWidth="1.2" strokeDasharray="6 4" opacity="0.6" filter="url(#cctv-cyan-glow)" />
-            <line x1="360" y1="215" x2="580" y2="760" stroke="#38bdf8" strokeWidth="1.2" strokeDasharray="6 4" opacity="0.6" filter="url(#cctv-cyan-glow)" />
-            <line x1="360" y1="215" x2="360" y2="760" stroke="#0ea5e9" strokeWidth="0.8" strokeDasharray="3 7" opacity="0.4" />
-
-            {/* Arcos DORI IEC 62676-4 grabados en el cono */}
-            {/* Identificación (Identify ~5m) */}
-            <path d="M 320 340 A 130 130 0 0 1 400 340" stroke="#38bdf8" strokeWidth="1.5" fill="none" opacity="0.5" />
-            <text x="408" y="343" fill="#38bdf8" fontSize="8" fontFamily="monospace" opacity="0.6">DORI: IDENTIFICACIÓN [250 px/m]</text>
-
-            {/* Reconocimiento (Recognize ~10m) */}
-            <path d="M 280 470 A 260 260 0 0 1 440 470" stroke="#0ea5e9" strokeWidth="1.2" fill="none" opacity="0.45" strokeDasharray="4 4" />
-            <text x="448" y="473" fill="#0ea5e9" fontSize="8" fontFamily="monospace" opacity="0.55">DORI: RECONOCIMIENTO [125 px/m]</text>
-
-            {/* Observación (Observe ~20m) */}
-            <path d="M 220 610 A 400 400 0 0 1 500 610" stroke="#0284c7" strokeWidth="1" fill="none" opacity="0.4" strokeDasharray="6 6" />
-            <text x="508" y="613" fill="#0284c7" fontSize="8" fontFamily="monospace" opacity="0.5">DORI: OBSERVACIÓN [62 px/m]</text>
-
-            {/* Detección (Detect ~30m) */}
-            <path d="M 150 740 A 530 530 0 0 1 570 740" stroke="#0369a1" strokeWidth="1" fill="none" opacity="0.35" strokeDasharray="8 6" />
-            <text x="575" y="743" fill="#0369a1" fontSize="8" fontFamily="monospace" opacity="0.45">DORI: DETECCIÓN [25 px/m]</text>
+            <rect
+              x="118"
+              y="170"
+              width="518"
+              height="348"
+              stroke="#ffffff"
+              strokeWidth="0.7"
+              strokeOpacity="0.18"
+            />
           </g>
 
-          {/* Haz Diagonal de la Cámara Bala (Bullet Camera) desde (105, 435) */}
+          {/* 3. Torre metálica de telecomunicaciones / mástil derecho */}
+          <g stroke="#bae6fd" strokeOpacity="0.42" strokeWidth="1.6" strokeLinecap="round">
+            <line x1="612" y1="148" x2="612" y2="198" strokeWidth="2.4" stroke="#e0f2fe" />
+            <line x1="608" y1="198" x2="578" y2="528" />
+            <line x1="616" y1="198" x2="646" y2="528" />
+            <line x1="603" y1="248" x2="621" y2="248" />
+            <line x1="598" y1="303" x2="626" y2="303" />
+            <line x1="593" y1="361" x2="631" y2="361" />
+            <line x1="588" y1="421" x2="636" y2="421" />
+            <line x1="582" y1="481" x2="642" y2="481" />
+
+            <line x1="608" y1="198" x2="621" y2="248" strokeWidth="1.2" />
+            <line x1="616" y1="198" x2="603" y2="248" strokeWidth="1.2" />
+            <line x1="603" y1="248" x2="626" y2="303" strokeWidth="1.2" />
+            <line x1="621" y1="248" x2="598" y2="303" strokeWidth="1.2" />
+            <line x1="598" y1="303" x2="631" y2="361" strokeWidth="1.2" />
+            <line x1="626" y1="303" x2="593" y2="361" strokeWidth="1.2" />
+            <line x1="593" y1="361" x2="636" y2="421" strokeWidth="1.2" />
+            <line x1="631" y1="361" x2="588" y2="421" strokeWidth="1.2" />
+            <line x1="588" y1="421" x2="642" y2="481" strokeWidth="1.2" />
+            <line x1="636" y1="421" x2="582" y2="481" strokeWidth="1.2" />
+          </g>
+
+          {/* Baliza roja superior de la torre derecha */}
           <g>
-            <path
-              d="M 105 435 L 530 680 L 320 830 Z"
-              fill="url(#bullet-beam-grad)"
-            />
-            <line x1="105" y1="435" x2="530" y2="680" stroke="#06b6d4" strokeWidth="1.2" strokeDasharray="5 5" opacity="0.6" filter="url(#cctv-cyan-glow)" />
-            <line x1="105" y1="435" x2="320" y2="830" stroke="#06b6d4" strokeWidth="1" strokeDasharray="4 6" opacity="0.4" />
-            <line x1="105" y1="435" x2="425" y2="755" stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="12 6" opacity="0.7" filter="url(#cctv-cyan-glow)" />
+            <circle cx="612" cy="142" r="22" fill="url(#ans-red-beacon-glow)" />
+            <rect x="607" y="136" width="10" height="12" rx="4" fill="#ef4444" />
+            <circle cx="612" cy="140" r="3" fill="#fecaca" />
           </g>
 
-          {/* =========================================================================
-              CÁMARA DOMO PTZ PRINCIPAL (CENTRO / SUPERIOR)
-              Ubicación: (cx=360, cy=180-215)
-             ========================================================================= */}
-          <g id="ptz-dome-camera">
-            {/* Placa de Montaje en Techo / Colgante */}
-            <rect x="310" y="80" width="100" height="14" rx="4" fill="url(#metal-housing)" stroke="#64748b" strokeWidth="1" />
-            <line x1="330" y1="80" x2="330" y2="94" stroke="#1e293b" strokeWidth="2" />
-            <line x1="390" y1="80" x2="390" y2="94" stroke="#1e293b" strokeWidth="2" />
-
-            {/* Brazo de Fijación / Cuello Vertical */}
-            <path d="M 345 94 L 345 125 L 375 125 L 375 94 Z" fill="#334155" stroke="#475569" strokeWidth="1" />
-
-            {/* Carcasa Superior Domo (Campana Metálica PTZ) */}
-            <path
-              d="M 290 155 C 290 128 320 125 360 125 C 400 125 430 128 430 155 L 436 172 C 436 176 430 178 360 178 C 290 178 284 176 284 172 Z"
-              fill="url(#metal-housing)"
-              stroke="#64748b"
-              strokeWidth="1.5"
-            />
-            {/* Ranuras de ventilación térmica / Disipador */}
-            <line x1="330" y1="145" x2="390" y2="145" stroke="#1e293b" strokeWidth="1.5" />
-            <line x1="335" y1="150" x2="385" y2="150" stroke="#1e293b" strokeWidth="1.5" />
-
-            {/* Anillo de Montura de Cúpula (Gimbal Collar) */}
-            <rect x="290" y="174" width="140" height="12" rx="3" fill="#1e293b" stroke="#38bdf8" strokeWidth="1" />
-            <circle cx="305" cy="180" r="2" fill="#64748b" />
-            <circle cx="415" cy="180" r="2" fill="#64748b" />
-
-            {/* Cúpula Hemisférica Semitransparente (Smoked Acrylic Bubble) */}
-            <ellipse cx="360" cy="195" rx="65" ry="46" fill="url(#dome-glass-grad)" stroke="#38bdf8" strokeWidth="1.5" opacity="0.95" />
-            <ellipse cx="360" cy="195" rx="60" ry="42" fill="#090d16" opacity="0.6" />
-
-            {/* Reflejo Especular Superior en la Cúpula de Cristal */}
-            <path
-              d="M 320 185 C 335 178 385 178 400 185 C 385 192 335 192 320 185 Z"
-              fill="#ffffff"
-              opacity="0.35"
-            />
-
-            {/* Núcleo Óptico Interno (Motorized PTZ Lens Assembly) */}
-            <circle cx="360" cy="205" r="32" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
-            <circle cx="360" cy="205" r="24" fill="url(#lens-iris-grad)" />
-            <circle cx="360" cy="205" r="14" fill="#0284c7" opacity="0.75" />
-            <circle cx="360" cy="205" r="7" fill="#082f49" />
-
-            {/* Destello del Sensor Óptico Reflectante */}
-            <ellipse cx="356" cy="201" rx="4" ry="2.5" fill="#ffffff" opacity="0.8" />
-            <ellipse cx="364" cy="208" rx="2" ry="1.2" fill="#38bdf8" opacity="0.6" />
-
-            {/* =========================================================================
-                ANILLO DE LEDS INFRARROJOS (IR ILLUMINATOR RING)
-                Matriz circular de micro-diodos IR luminosos rodeando la lente
-               ========================================================================= */}
-            <g id="ir-led-ring">
-              {/* Círculo base de leds a r=30 del centro (360, 205) */}
-              {[
-                { angle: 0 },
-                { angle: 25.7 },
-                { angle: 51.4 },
-                { angle: 77.1 },
-                { angle: 102.8 },
-                { angle: 128.5 },
-                { angle: 154.2 },
-                { angle: 180 },
-                { angle: 205.7 },
-                { angle: 231.4 },
-                { angle: 257.1 },
-                { angle: 282.8 },
-                { angle: 308.5 },
-                { angle: 334.2 },
-              ].map((item, idx) => {
-                const rad = (item.angle * Math.PI) / 180;
-                const lx = 360 + 29 * Math.cos(rad);
-                const ly = 205 + 23 * Math.sin(rad); // adaptado a la perspectiva elíptica
-                return (
-                  <g key={`ir-${idx}`}>
-                    <circle cx={lx} cy={ly} r="2.8" fill="#dc2626" opacity="0.9" filter="url(#cctv-rec-glow)" />
-                    <circle cx={lx} cy={ly} r="1.3" fill="#fecaca" />
-                  </g>
-                );
-              })}
-            </g>
-
-            {/* Etiqueta Técnica del Domo */}
-            <g opacity="0.85">
-              <rect x="306" y="246" width="108" height="15" rx="3" fill="#0f172a" stroke="#0284c7" strokeWidth="0.8" />
-              <text x="360" y="257" fill="#38bdf8" fontSize="8" fontFamily="monospace" textAnchor="middle" fontWeight="bold">
-                CAM-01 [PTZ 4K AUTO-TRACK]
-              </text>
-            </g>
-          </g>
-
-          {/* =========================================================================
-              CÁMARA TIPO BALA (BULLET CAMERA CON BRAZO ARTICULADO)
-              Ubicación: Lateral Izquierdo (Muro / Poste x=25, y=380-460)
-             ========================================================================= */}
-          <g id="bullet-camera">
-            {/* Placa Base de Pared / Muro Lateral */}
-            <rect x="18" y="380" width="14" height="70" rx="3" fill="url(#metal-housing)" stroke="#64748b" strokeWidth="1" />
-            <circle cx="25" cy="392" r="2.5" fill="#1e293b" />
-            <circle cx="25" cy="438" r="2.5" fill="#1e293b" />
-
-            {/* Brazo Articulado / Rótula Giratoria de Ajuste */}
-            <path d="M 32 410 L 58 410 L 74 425 L 68 435 L 48 422 L 32 422 Z" fill="#334155" stroke="#475569" strokeWidth="1.2" />
-            <circle cx="58" cy="416" r="5" fill="#1e293b" stroke="#38bdf8" strokeWidth="1" />
-            <circle cx="58" cy="416" r="2" fill="#94a3b8" />
-
-            {/* Cuerpo Cilíndrico de la Cámara Bala (Inclinada hacia abajo a ~30°) */}
-            <g transform="rotate(28, 70, 428)">
-              {/* Visor / Parasol Superior Extendido (Sunshield) */}
-              <path
-                d="M 50 408 L 132 408 L 136 414 L 54 414 Z"
-                fill="#1e293b"
-                stroke="#64748b"
-                strokeWidth="1"
-              />
-
-              {/* Cilindro Principal / Carcasa de Aluminio Anodizado */}
-              <rect x="52" y="414" width="70" height="28" rx="4" fill="url(#bullet-body-metal)" stroke="#475569" strokeWidth="1.2" />
-
-              {/* Anillo Frontal / Bisel Óptico */}
-              <rect x="120" y="412" width="7" height="32" rx="2" fill="#0f172a" stroke="#38bdf8" strokeWidth="1" />
-
-              {/* Lente Frontal Oscura */}
-              <ellipse cx="127" cy="428" rx="3" ry="13" fill="#0284c7" opacity="0.8" />
-              <ellipse cx="127" cy="428" rx="1.5" ry="7" fill="#38bdf8" />
-
-              {/* =========================================================================
-                  LED ROJO DE GRABACIÓN ACTIVA (REC) EN LA CÁMARA BALA
-                 ========================================================================= */}
-              <circle cx="106" cy="419" r="3" fill="#ef4444" filter="url(#cctv-rec-glow)" />
-              <circle cx="106" cy="419" r="1.5" fill="#fee2e2" />
-              <text x="75" y="422" fill="#f87171" fontSize="7" fontFamily="monospace" fontWeight="bold">
-                ● REC
-              </text>
-            </g>
-
-            {/* Etiqueta Técnica Cámara Bala */}
-            <g opacity="0.85">
-              <rect x="25" y="475" width="115" height="15" rx="3" fill="#0f172a" stroke="#0ea5e9" strokeWidth="0.8" />
-              <text x="82" y="486" fill="#38bdf8" fontSize="8" fontFamily="monospace" textAnchor="middle" fontWeight="bold">
-                CAM-02 [BULLET 4MP VARI-FOCAL]
-              </text>
-            </g>
-          </g>
-
-          {/* =========================================================================
-              ANÁLISIS DE VIDEO INTELIGENTE: BOUNDING BOXES & HUD DE SEGURIDAD
-             ========================================================================= */}
-
-          {/* OBJETIVO #01: DETECCIÓN HUMANA / PERSON DETECTION (X=360..470, Y=540..740) */}
-          <g id="hud-target-person">
-            {/* Caja Delimitadora Neón Cian con Esquinas Tácticas */}
-            <rect
-              x="365"
-              y="545"
-              width="105"
-              height="185"
-              fill="#0ea5e9"
-              fillOpacity="0.06"
-              stroke="#0ea5e9"
-              strokeWidth="1.2"
-              strokeDasharray="4 4"
-            />
-            {/* Esquinas Reforzadas */}
-            <path d="M 365 565 L 365 545 L 385 545" stroke="#38bdf8" strokeWidth="2.5" fill="none" filter="url(#cctv-cyan-glow)" />
-            <path d="M 450 545 L 470 545 L 470 565" stroke="#38bdf8" strokeWidth="2.5" fill="none" filter="url(#cctv-cyan-glow)" />
-            <path d="M 365 710 L 365 730 L 385 730" stroke="#38bdf8" strokeWidth="2.5" fill="none" filter="url(#cctv-cyan-glow)" />
-            <path d="M 450 730 L 470 730 L 470 710" stroke="#38bdf8" strokeWidth="2.5" fill="none" filter="url(#cctv-cyan-glow)" />
-
-            {/* Retícula Central / Punto de Tracking del Objetivo */}
-            <circle cx="417" cy="635" r="4" fill="#38bdf8" filter="url(#cctv-cyan-glow)" />
-            <circle cx="417" cy="635" r="1.5" fill="#ffffff" />
-            <line x1="407" y1="635" x2="427" y2="635" stroke="#38bdf8" strokeWidth="1" />
-            <line x1="417" y1="625" x2="417" y2="645" stroke="#38bdf8" strokeWidth="1" />
-
-            {/* Wireframe simplificado de postura humana (Head, Torso, Arms) */}
-            <g opacity="0.35" stroke="#38bdf8" strokeWidth="1.2" fill="none">
-              <circle cx="417" cy="575" r="10" />
-              <line x1="417" y1="585" x2="417" y2="650" />
-              <line x1="392" y1="608" x2="442" y2="608" />
-              <line x1="417" y1="650" x2="397" y2="720" />
-              <line x1="417" y1="650" x2="437" y2="720" />
-            </g>
-
-            {/* Insignia / Tag del Objetivo */}
-            <rect x="365" y="528" width="135" height="16" rx="2" fill="#0284c7" />
-            <text x="372" y="540" fill="#ffffff" fontSize="8" fontFamily="monospace" fontWeight="bold">
-              TARGET #01: HUMAN [98.4%]
-            </text>
-            <text x="370" y="744" fill="#38bdf8" fontSize="7.5" fontFamily="monospace" opacity="0.8">
-              ID: PER-8492 // VEL: 1.2 m/s
-            </text>
-          </g>
-
-          {/* OBJETIVO #02: DETECCIÓN VEHICULAR / VEHICLE LPR (X=130..300, Y=650..760) */}
-          <g id="hud-target-vehicle">
-            {/* Caja Delimitadora Esmeralda */}
-            <rect
-              x="135"
-              y="650"
-              width="170"
-              height="105"
-              fill="#10b981"
-              fillOpacity="0.05"
-              stroke="#10b981"
-              strokeWidth="1.2"
-              strokeDasharray="4 4"
-            />
-            {/* Esquinas Reforzadas */}
-            <path d="M 135 665 L 135 650 L 150 650" stroke="#34d399" strokeWidth="2.5" fill="none" filter="url(#cctv-green-glow)" />
-            <path d="M 290 650 L 305 650 L 305 665" stroke="#34d399" strokeWidth="2.5" fill="none" filter="url(#cctv-green-glow)" />
-            <path d="M 135 740 L 135 755 L 150 755" stroke="#34d399" strokeWidth="2.5" fill="none" filter="url(#cctv-green-glow)" />
-            <path d="M 290 755 L 305 755 L 305 740" stroke="#34d399" strokeWidth="2.5" fill="none" filter="url(#cctv-green-glow)" />
-
-            {/* Sub-caja LPR (License Plate Recognition) */}
-            <rect x="180" y="718" width="80" height="24" rx="2" fill="#064e3b" stroke="#34d399" strokeWidth="1" />
-            <text x="220" y="733" fill="#6ee7b7" fontSize="8" fontFamily="monospace" textAnchor="middle" fontWeight="bold">
-              [ LPR: ANS-2026 ]
-            </text>
-
-            {/* Tag del Vehículo */}
-            <rect x="135" y="634" width="140" height="15" rx="2" fill="#059669" />
-            <text x="142" y="645" fill="#ffffff" fontSize="8" fontFamily="monospace" fontWeight="bold">
-              TARGET #02: VEHICLE [96.1%]
-            </text>
-          </g>
-
-          {/* =========================================================================
-              LÍNEAS DE BARRIDO Y HUD ESTILO CENTRO DE CONTROL (SOC)
-             ========================================================================= */}
-          {/* Línea Láser Horizontal de Escaneo */}
-          <line
-            x1="0"
-            y1="510"
-            x2="720"
-            y2="510"
-            stroke="#38bdf8"
-            strokeWidth="1"
-            opacity="0.4"
-            filter="url(#cctv-cyan-glow)"
+          {/* 4. Colinas azules en capas (terreno inferior armónico con #005BAA) */}
+          <path
+            d="M 0 548 Q 145 488 310 538 T 595 475 Q 665 458 720 472 L 720 860 L 0 860 Z"
+            fill="#004a8c"
+          />
+          <path
+            d="M 0 638 Q 185 585 375 642 T 720 598 L 720 860 L 0 860 Z"
+            fill="#003c73"
+          />
+          <path
+            d="M 210 785 Q 430 698 720 715 L 720 860 L 210 860 Z"
+            fill="#004684"
           />
 
-          {/* Cruces HUD de Coordenadas */}
-          <g stroke="#38bdf8" strokeWidth="1" opacity="0.4">
-            <path d="M 90 280 L 110 280 M 100 270 L 100 290" />
-            <path d="M 620 280 L 640 280 M 630 270 L 630 290" />
-            <path d="M 90 600 L 110 600 M 100 590 L 100 610" />
-            <path d="M 620 600 L 640 600 M 630 590 L 630 610" />
+          {/* 5. Conos de visión volumétricos de la cámara bullet (DORI) */}
+          <g>
+            <polygon
+              points="244,312 164,532 412,526"
+              fill="url(#ans-bullet-cone-wide)"
+            />
+            <polygon
+              points="244,312 612,272 606,450 458,558"
+              fill="url(#ans-bullet-cone-main)"
+            />
+
+            {/* Bordes del haz */}
+            <line
+              x1="244"
+              y1="312"
+              x2="612"
+              y2="272"
+              stroke="#e0f2fe"
+              strokeOpacity="0.55"
+              strokeWidth="1.2"
+            />
+            <line
+              x1="244"
+              y1="312"
+              x2="458"
+              y2="558"
+              stroke="#bae6fd"
+              strokeOpacity="0.45"
+              strokeWidth="1.2"
+            />
+            <line
+              x1="244"
+              y1="312"
+              x2="164"
+              y2="532"
+              stroke="#bae6fd"
+              strokeOpacity="0.32"
+              strokeWidth="1"
+              strokeDasharray="4 4"
+            />
+
+            {/* Arcos DORI punteados concéntricos */}
+            <path
+              d="M 358 300 A 120 120 0 0 1 206 420"
+              stroke="#ffffff"
+              strokeOpacity="0.55"
+              strokeWidth="1.4"
+              strokeDasharray="5 5"
+              fill="none"
+            />
+            <path
+              d="M 484 286 A 242 242 0 0 1 182 502"
+              stroke="#e0f2fe"
+              strokeOpacity="0.45"
+              strokeWidth="1.4"
+              strokeDasharray="6 6"
+              fill="none"
+            />
+            <path
+              d="M 594 274 A 355 355 0 0 1 162 550"
+              stroke="#bae6fd"
+              strokeOpacity="0.38"
+              strokeWidth="1.3"
+              strokeDasharray="7 7"
+              fill="none"
+            />
           </g>
 
-          {/* Telemetría y Textos de Estado de Alta Tecnología */}
-          <g fontFamily="monospace" fontSize="8.5" opacity="0.75">
-            {/* Esquina Inferior Izquierda */}
-            <text x="30" y="830" fill="#38bdf8" fontWeight="bold">
-              AI DETECTION: ACTIVE [YOLO-CCTV v9]
-            </text>
-            <text x="30" y="845" fill="#94a3b8">
-              FOV COVERAGE: 108.4° // H-RES: 3840x2160
-            </text>
-            <text x="30" y="860" fill="#64748b">
-              LAT: 4.7110° N // LON: 74.0721° W // BOGOTÁ D.C.
-            </text>
+          {/* 6. Nodos circulares de cobertura / radar */}
+          {/* Nodo 1: Superior derecho (sobre la torre) */}
+          <g transform="translate(612, 310)">
+            <circle r="44" stroke="#e0f2fe" strokeOpacity="0.38" strokeWidth="1.2" strokeDasharray="8 6" />
+            <circle r="31" fill="#003a70" fillOpacity="0.9" stroke="#bae6fd" strokeOpacity="0.8" strokeWidth="2" />
+            <circle r="22" fill="#004d92" stroke="#7dd3fc" strokeOpacity="0.55" strokeWidth="1.2" />
+            <circle r="10" fill="#7dd3fc" />
+          </g>
 
-            {/* Esquina Inferior Derecha */}
-            <text x="690" y="830" fill="#34d399" fontWeight="bold" textAnchor="end">
-              ● SYSTEM ONLINE // FPS: 30.0
-            </text>
-            <text x="690" y="845" fill="#94a3b8" textAnchor="end">
-              BITRATE: 8192 Kbps // CODEC: H.265+
-            </text>
-            <text x="690" y="860" fill="#64748b" textAnchor="end">
-              NORMATIVA DORI: IEC/EN 62676-4
-            </text>
+          {/* Nodo 2: Medio derecho */}
+          <g transform="translate(604, 452)">
+            <circle r="46" stroke="#e0f2fe" strokeOpacity="0.34" strokeWidth="1.2" strokeDasharray="8 6" />
+            <circle r="34" fill="#003a70" fillOpacity="0.86" stroke="#bae6fd" strokeOpacity="0.72" strokeWidth="1.6" />
+            <circle r="22" stroke="#e0f2fe" strokeOpacity="0.75" strokeWidth="1.5" />
+            <circle r="11" fill="#004d92" stroke="#7dd3fc" strokeOpacity="0.9" strokeWidth="1.4" />
+          </g>
+
+          {/* Nodo 3: Inferior centro */}
+          <g transform="translate(412, 526)">
+            <circle r="38" stroke="#e0f2fe" strokeOpacity="0.34" strokeWidth="1.2" strokeDasharray="7 5" />
+            <circle r="28" fill="#003a70" fillOpacity="0.86" stroke="#bae6fd" strokeOpacity="0.75" strokeWidth="1.6" />
+            <circle r="18" stroke="#e0f2fe" strokeOpacity="0.7" strokeWidth="1.4" />
+            <circle r="9" fill="#004d92" stroke="#7dd3fc" strokeOpacity="0.85" strokeWidth="1.2" />
+          </g>
+
+          {/* Nodo 4: Inferior izquierdo */}
+          <g transform="translate(158, 534)">
+            <circle r="42" stroke="#e0f2fe" strokeOpacity="0.34" strokeWidth="1.2" strokeDasharray="7 5" />
+            <circle r="30" fill="#003a70" fillOpacity="0.86" stroke="#bae6fd" strokeOpacity="0.72" strokeWidth="1.6" />
+            <circle r="19" stroke="#e0f2fe" strokeOpacity="0.7" strokeWidth="1.4" />
+            <circle r="10" fill="#004d92" stroke="#7dd3fc" strokeOpacity="0.85" strokeWidth="1.2" />
+          </g>
+
+          {/* 7. Poste izquierdo con baliza roja y Cámara Bullet articulada */}
+          <g>
+            <rect x="6" y="196" width="16" height="368" fill="url(#ans-metal-dark)" />
+            <rect x="2" y="190" width="24" height="8" rx="2" fill="#6483a8" />
+
+            <circle cx="14" cy="180" r="24" fill="url(#ans-red-beacon-glow)" />
+            <rect x="8" y="172" width="12" height="16" rx="5" fill="#ef4444" />
+            <circle cx="14" cy="178" r="3.5" fill="#fecaca" />
+
+            {/* Cable de datos/alimentación curvo */}
+            <path
+              d="M 88 262 C 52 256, 42 292, 66 326 C 82 349, 86 376, 44 389"
+              stroke="#93c5fd"
+              strokeOpacity="0.65"
+              strokeWidth="3.2"
+              fill="none"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 88 270 C 60 268, 54 300, 72 329"
+              stroke="#1e3a5f"
+              strokeWidth="2.4"
+              fill="none"
+              strokeLinecap="round"
+            />
+
+            {/* Placa de anclaje en poste y brazo articulado */}
+            <rect x="22" y="366" width="14" height="66" rx="4" fill="#6483a8" />
+            <path
+              d="M 32 410 L 122 346 L 146 314"
+              stroke="#64748b"
+              strokeWidth="16"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+            <path
+              d="M 32 408 L 122 344 L 146 312"
+              stroke="#cbd5e1"
+              strokeWidth="6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+            <circle cx="122" cy="345" r="16" fill="#334155" stroke="#cbd5e1" strokeWidth="3.5" />
+            <circle cx="122" cy="345" r="6" fill="#0f172a" />
+
+            {/* Cuerpo de la Cámara Bullet inclinado */}
+            <g transform="translate(166, 280) rotate(22)">
+              <rect x="-46" y="22" width="44" height="12" rx="4" fill="#334155" />
+              <rect
+                x="-84"
+                y="-28"
+                width="168"
+                height="52"
+                rx="8"
+                fill="url(#ans-metal-light)"
+              />
+              <rect x="-84" y="10" width="164" height="14" rx="4" fill="#1e293b" fillOpacity="0.45" />
+              <path d="M -86 -28 L 92 -28 L 104 -18 L -86 -18 Z" fill="#f1f5f9" />
+              <ellipse cx="82" cy="-2" rx="14" ry="24" fill="#0f172a" stroke="#cbd5e1" strokeWidth="2.5" />
+              <ellipse cx="84" cy="-2" rx="8.5" ry="15" fill="#003a70" stroke="#bae6fd" strokeWidth="1.6" />
+              <circle cx="86" cy="-2" r="12" fill="url(#ans-lens-glow)" />
+              <circle cx="-62" cy="-4" r="3.5" fill="#1e293b" />
+              <circle cx="-48" cy="-4" r="3" fill="#34d399" />
+            </g>
+          </g>
+
+          {/* 9. Cámara Domo PTZ inferior derecha + Cono hacia la izquierda */}
+          <g>
+            <polygon
+              points="550,646 338,552 368,748"
+              fill="url(#ans-dome-cone)"
+            />
+            <path
+              d="M 412 584 A 145 145 0 0 0 426 718"
+              stroke="#e0f2fe"
+              strokeOpacity="0.5"
+              strokeWidth="1.3"
+              strokeDasharray="5 5"
+              fill="none"
+            />
+            <path
+              d="M 380 570 A 180 180 0 0 0 398 732"
+              stroke="#bae6fd"
+              strokeOpacity="0.38"
+              strokeWidth="1.2"
+              strokeDasharray="5 5"
+              fill="none"
+            />
+            <path
+              d="M 346 556 A 215 215 0 0 0 368 746"
+              stroke="#7dd3fc"
+              strokeOpacity="0.26"
+              strokeWidth="1.1"
+              strokeDasharray="6 6"
+              fill="none"
+            />
+
+            {/* Poste derecho inferior y baliza roja */}
+            <rect x="656" y="576" width="14" height="170" fill="url(#ans-metal-dark)" />
+            <rect x="652" y="572" width="22" height="6" rx="2" fill="#6483a8" />
+            <circle cx="663" cy="562" r="20" fill="url(#ans-red-beacon-glow)" />
+            <rect x="658" y="555" width="10" height="15" rx="4" fill="#ef4444" />
+            <circle cx="663" cy="560" r="3" fill="#fecaca" />
+
+            {/* Soporte en L hacia la cámara domo */}
+            <path
+              d="M 658 608 L 584 608 Q 576 608 576 616 L 576 626"
+              stroke="#94a3b8"
+              strokeWidth="9"
+              strokeLinecap="round"
+              fill="none"
+            />
+            <rect x="646" y="598" width="12" height="24" rx="2" fill="#475569" />
+
+            {/* Cuerpo de la Cámara Domo */}
+            <g transform="translate(576, 644)">
+              <path d="M -42 0 A 42 36 0 0 1 42 0 Z" fill="url(#ans-dome-cap)" />
+              <rect x="-44" y="-3" width="88" height="7" rx="3" fill="#475569" />
+              <path
+                d="M -36 4 A 36 34 0 0 0 36 4 Z"
+                fill="url(#ans-dome-glass)"
+                stroke="#94a3b8"
+                strokeWidth="1"
+              />
+              <ellipse cx="-14" cy="18" rx="10" ry="11" fill="#09111f" stroke="#64748b" strokeWidth="1.5" />
+              <circle cx="-16" cy="18" r="5" fill="#004d92" stroke="#7dd3fc" strokeWidth="1.2" />
+              <circle cx="-17" cy="16" r="1.8" fill="#ffffff" />
+            </g>
           </g>
         </svg>
       </div>
 
       {/* =========================================================================
-          CABECERA SUPERIOR IZQUIERDA: Logotipo Corporativo y Título del Sistema
+          CABECERA SUPERIOR IZQUIERDA: Logotipo Corporativo y Título
           ========================================================================= */}
-      <div className="relative z-10 p-8 lg:p-12">
+      <div className="relative z-10 p-7 lg:p-10">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white p-2 flex items-center justify-center shadow-2xl shadow-black/50 border border-white/90 shrink-0">
+          <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-white p-2 flex items-center justify-center shadow-xl shadow-black/20 border border-white/90 shrink-0">
             <Image
               src="/ans-logo.png"
               alt="Logo Grupo ANS"
-              width={56}
-              height={56}
+              width={52}
+              height={52}
               className="w-full h-full object-contain"
               priority
             />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs uppercase tracking-widest text-sky-400 font-bold font-mono">
-                Grupo ANS
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white drop-shadow-md">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white drop-shadow-xs">
               Simulador CCTV
             </h1>
           </div>
         </div>
-
-        
       </div>
 
-      {/* Pie del Panel Izquierdo con Aviso de Seguridad */}
-      <div className="relative z-10 p-8 lg:p-12 text-slate-500 text-[11px] flex items-center justify-between border-t border-slate-800/80 bg-slate-950/40 backdrop-blur-xs">
-        <span>© 2026 Grupo ANS — Plataforma Corporativa</span>
+      {/* =========================================================================
+          PIE INFERIOR: Ola blanca anclada al borde inferior izquierdo + Grupo ANS
+          ========================================================================= */}
+      <div className="relative z-10 w-full">
+        <svg
+          viewBox="0 0 720 130"
+          preserveAspectRatio="none"
+          className="absolute bottom-0 left-0 w-full h-[115px] pointer-events-none"
+          aria-hidden="true"
+        >
+          <path
+            d="M 0 18 Q 140 2 275 64 T 455 130 L 0 130 Z"
+            fill="#ffffff"
+          />
+        </svg>
+
+        <div className="relative z-10 px-7 pb-5 pt-8 lg:px-10 lg:pb-6 flex items-end justify-between">
+          <div className="flex items-center gap-3">
+            <Image
+              src="/ans-logo.png"
+              alt="Grupo ANS"
+              width={40}
+              height={40}
+              className="w-9 h-9 object-contain"
+            />
+            <div className="leading-tight">
+              <span className="block text-base font-extrabold tracking-tight text-slate-800">
+                Grupo ANS
+              </span>
+              <span className="block text-[10.5px] font-medium text-slate-500">
+                Plataforma Corporativa
+              </span>
+            </div>
+          </div>
+          <span className="text-[11px] text-sky-100/80 font-medium">
+            © 2026 Grupo ANS
+          </span>
+        </div>
       </div>
     </div>
   );

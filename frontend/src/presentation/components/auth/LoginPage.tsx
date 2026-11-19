@@ -7,11 +7,8 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
-  HelpCircle,
   Lock,
   Mail,
-  ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { useAuth } from "@/presentation/context/AuthContext";
 import { CctvSurveillanceArtwork } from "./CctvSurveillanceArtwork";
@@ -24,14 +21,12 @@ export const LoginPage: React.FC = () => {
     authError,
     clearAuthError,
     googleEnabled,
-    allowedDomains,
     getGoogleLoginUrl,
   } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [showHelp, setShowHelp] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,12 +40,12 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen w-full grid grid-cols-1 lg:grid-cols-2 bg-white font-sans selection:bg-sky-600 selection:text-white">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full grid grid-cols-1 lg:grid-cols-2 bg-white font-sans selection:bg-sky-600 selection:text-white">
       {/* =========================================================================
           PANEL IZQUIERDO: Identidad de Marca y Arte CCTV (Cámaras / Smart Surveillance)
           Visible únicamente en pantallas grandes (desktop lg: 50%)
          ========================================================================= */}
-      <div className="hidden lg:relative lg:flex flex-col justify-between bg-[#090d16] overflow-hidden select-none">
+      <div className="hidden lg:relative lg:flex lg:h-full flex-col justify-between bg-[#005BAA] overflow-hidden select-none">
         <CctvSurveillanceArtwork />
       </div>
 
@@ -58,9 +53,9 @@ export const LoginPage: React.FC = () => {
           PANEL DERECHO: Formulario de Autenticación (Fondo Blanco Limpio)
           Ocupa el 100% en pantallas móviles y el 50% en escritorio
          ========================================================================= */}
-      <div className="w-full flex flex-col justify-between bg-white px-6 sm:px-12 lg:px-16 py-8 min-h-screen">
+      <div className="w-full flex flex-col justify-between bg-white px-6 sm:px-12 lg:px-16 py-5 min-h-screen lg:min-h-0 lg:h-full">
         {/* Cabecera derecha: Selector de Idioma */}
-        <div className="w-full flex justify-end items-center">
+        <div className="w-full flex justify-end items-center shrink-0">
           <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 text-xs text-gray-700 bg-white shadow-xs cursor-default">
             <span role="img" aria-label="Colombia" className="text-sm">
               🇨🇴
@@ -71,7 +66,7 @@ export const LoginPage: React.FC = () => {
         </div>
 
         {/* Contenido Central: Formulario de Login */}
-        <div className="max-w-md w-full mx-auto my-auto py-8">
+        <div className="max-w-md w-full mx-auto my-auto py-4">
           {/* Cabecera móvil (muestra logotipo si el panel izquierdo está oculto) */}
           <div className="lg:hidden flex items-center gap-3.5 mb-8 pb-4 border-b border-gray-100">
             <div className="w-12 h-12 rounded-xl bg-white p-1.5 flex items-center justify-center shadow-md border border-gray-200 shrink-0">
@@ -170,7 +165,7 @@ export const LoginPage: React.FC = () => {
           </form>
 
           {/* Separador con "o" central */}
-          <div className="relative my-6 flex items-center justify-center">
+          <div className="relative my-5 flex items-center justify-center">
             <div className="border-t border-gray-200 w-full" />
             <span className="bg-white px-3 text-xs text-gray-400 font-normal">
               o
@@ -215,39 +210,10 @@ export const LoginPage: React.FC = () => {
               Configura <code className="font-mono text-[11px]">GOOGLE_CLIENT_ID</code> en el servidor para habilitar el selector OAuth de Google.
             </p>
           )}
-
-          {/* Enlaces de Ayuda o Recuperación al pie */}
-          <div className="mt-6 text-center">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowHelp((prev) => !prev)}
-              icon={<HelpCircle className="w-3.5 h-3.5 text-sky-600" />}
-              className="text-sky-600 hover:text-sky-700 hover:bg-sky-50"
-            >
-              ¿Olvidaste tu contraseña o es tu primera vez?
-            </Button>
-
-            {showHelp && (
-              <div className="mt-3 p-4 rounded-lg bg-sky-50/70 border border-sky-100 text-left text-xs text-gray-600 space-y-2">
-                <div className="flex items-center gap-1.5 font-semibold text-sky-900">
-                  <Sparkles className="w-3.5 h-3.5 text-sky-600" />
-                  <span>Activación directa con Google Workspace</span>
-                </div>
-                <p className="leading-relaxed">
-                  Si aún no tienes una contraseña local o la olvidaste, haz clic directamente en{" "}
-                  <strong>&quot;Iniciar sesión con Google Workspace&quot;</strong>. Tu cuenta se activará automáticamente con los datos de tu correo corporativo.
-                </p>
-                <p className="leading-relaxed text-gray-500">
-                  Una vez dentro del Simulador CCTV, podrás crear o modificar tu contraseña local desde tu perfil de usuario.
-                </p>
-              </div>
-            )}
-          </div>
         </div>
 
         {/* Pie del Panel Derecho */}
-        <div className="w-full text-center text-xs text-gray-400 py-4 border-t border-gray-100">
+        <div className="w-full text-center text-xs text-gray-400 pt-3 border-t border-gray-100 shrink-0">
           Simulador CCTV © {new Date().getFullYear()} Grupo ANS — Todos los derechos reservados
         </div>
       </div>
