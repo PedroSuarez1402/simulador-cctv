@@ -75,6 +75,9 @@ export function useWorkspaceState({
   const [keepElementsPinnedToFloorplan, setKeepElementsPinnedToFloorplan] = useState(true);
   const [isScaleModalOpen, setIsScaleModalOpen] = useState(false);
 
+  // Estado de cambios sin guardar en servidor (Dirty State)
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
   // Historial de comandos (Patrón Command) y portapapeles (Patrón Prototype)
   const historyRef = useRef(new CommandHistoryManager());
   const clipboardRef = useRef<{
@@ -87,6 +90,7 @@ export function useWorkspaceState({
   const applyMutation = useCallback(
     (label: string, mutator: (draft: ProjectSceneState) => ProjectSceneState) => {
       onMutation?.();
+      setHasUnsavedChanges(true);
       setScene((prev) => {
         const cmd = new SnapshotMutationCommand(label, mutator, prev);
         const next = historyRef.current.executeCommand(cmd, prev);
@@ -101,6 +105,9 @@ export function useWorkspaceState({
     onMutation?.();
     setScene((prev) => {
       const undone = historyRef.current.undo(prev);
+      if (undone) {
+        setHasUnsavedChanges(true);
+      }
       setHistoryTick((t) => t + 1);
       return undone ?? prev;
     });
@@ -110,6 +117,9 @@ export function useWorkspaceState({
     onMutation?.();
     setScene((prev) => {
       const redone = historyRef.current.redo(prev);
+      if (redone) {
+        setHasUnsavedChanges(true);
+      }
       setHistoryTick((t) => t + 1);
       return redone ?? prev;
     });
@@ -607,6 +617,7 @@ export function useWorkspaceState({
         beforeSnapshot
       );
       historyRef.current.executeCommand(cmd, beforeSnapshot);
+      setHasUnsavedChanges(true);
       setScene(updatedScene);
       setHistoryTick((t) => t + 1);
     },
@@ -752,6 +763,8 @@ export function useWorkspaceState({
   return {
     scene,
     setScene,
+    hasUnsavedChanges,
+    setHasUnsavedChanges,
     toolMode,
     setToolMode,
     wallDrawShape,

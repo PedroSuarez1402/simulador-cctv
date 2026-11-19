@@ -7,7 +7,7 @@ import { SimulatorWorkspace } from "@/presentation/components/SimulatorWorkspace
 import { ShieldCheck } from "lucide-react";
 
 function RootContent() {
-  const { isAuthenticated, initializing } = useAuth();
+  const { isAuthenticated, initializing, user } = useAuth();
 
   if (initializing) {
     return (
@@ -32,7 +32,7 @@ function RootContent() {
 
   return (
     <>
-      <SimulatorWorkspace />
+      <SimulatorWorkspace key={user ? String(user.id) : "guest"} />
       <SetPasswordModal />
     </>
   );

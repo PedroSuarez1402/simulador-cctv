@@ -15,6 +15,7 @@ import {
   PlacedCamera,
   PlacedSceneObject,
   PlacedWall,
+  ProjectSummary,
 } from "../../domain/entities/ProjectModel";
 import {
   CatalogSubject,
@@ -27,6 +28,16 @@ import {
 } from "../../infrastructure/adapters/PythonEngineAdapter";
 import { PrismaCatalogRepository } from "../../infrastructure/repositories/PrismaCatalogRepository";
 import { PrismaProjectRepository } from "../../infrastructure/repositories/PrismaProjectRepository";
+
+export class ProjectAccessError extends Error {
+  constructor(
+    public readonly statusCode: 403 | 404,
+    message: string
+  ) {
+    super(message);
+    this.name = "ProjectAccessError";
+  }
+}
 
 export class CctvSimulationFacade {
   private readonly catalogSubject = new CatalogSubject();
@@ -125,28 +136,93 @@ export class CctvSimulationFacade {
     return imported;
   }
 
-  // --- Project Management ---
+  // --- Project Management (Aislado por Propiedad Multiusuario) ---
 
   public async listProjects(): Promise<CctvProject[]> {
     return this.projectRepo.findAll();
+  }
+
+  public async listProjectsForUser(userId: bigint): Promise<ProjectSummary[]> {
+    return this.projectRepo.findSummariesByUser(userId);
   }
 
   public async getProject(id: string): Promise<CctvProject | undefined> {
     return this.projectRepo.findById(id);
   }
 
+  public async getProjectForUser(id: string, userId: bigint): Promise<CctvProject> {
+    const owner = await this.projectRepo.findOwnerById(id);
+    if (!owner.exists) {
+      throw new ProjectAccessError(404, "Proyecto no encontrado.");
+    }
+    if (owner.userId === null || owner.userId !== userId) {
+      throw new ProjectAccessError(
+        403,
+        "Acceso denegado: este proyecto pertenece a otro usuario."
+      );
+    }
+
+    const project = await this.projectRepo.findById(id);
+    if (!project) {
+      throw new ProjectAccessError(404, "Proyecto no encontrado.");
+    }
+    return project;
+  }
+
   public async saveProject(
-    payload: Omit<CctvProject, "id" | "updatedAt"> & { id?: string }
+    payload: Omit<CctvProject, "id" | "updatedAt"> & { id?: string },
+    ownerUserId?: bigint
   ): Promise<CctvProject> {
     const id = payload.id?.trim() || `proj-${crypto.randomUUID().slice(0, 8)}`;
-    return this.projectRepo.upsert({
-      ...payload,
-      id,
-      updatedAt: new Date().toISOString(),
-    });
+    return this.projectRepo.upsert(
+      {
+        ...payload,
+        id,
+        userId: ownerUserId !== undefined ? String(ownerUserId) : payload.userId ?? null,
+        updatedAt: new Date().toISOString(),
+      },
+      ownerUserId
+    );
+  }
+
+  public async saveProjectForUser(
+    payload: Omit<CctvProject, "id" | "updatedAt"> & { id?: string },
+    userId: bigint,
+    isUpdate = false
+  ): Promise<CctvProject> {
+    const candidateId = payload.id?.trim();
+
+    if (isUpdate || candidateId) {
+      const targetId = candidateId || "";
+      if (targetId) {
+        const owner = await this.projectRepo.findOwnerById(targetId);
+        if (owner.exists && owner.userId !== userId) {
+          throw new ProjectAccessError(
+            403,
+            "Acceso denegado: no tienes permiso para modificar este proyecto."
+          );
+        }
+      }
+    }
+
+    return this.saveProject(payload, userId);
   }
 
   public async deleteProject(id: string): Promise<boolean> {
+    return this.projectRepo.deleteById(id);
+  }
+
+  public async deleteProjectForUser(id: string, userId: bigint): Promise<boolean> {
+    const owner = await this.projectRepo.findOwnerById(id);
+    if (!owner.exists) {
+      throw new ProjectAccessError(404, "Proyecto no encontrado.");
+    }
+    if (owner.userId === null || owner.userId !== userId) {
+      throw new ProjectAccessError(
+        403,
+        "Acceso denegado: no tienes permiso para eliminar este proyecto."
+      );
+    }
     return this.projectRepo.deleteById(id);
   }
 

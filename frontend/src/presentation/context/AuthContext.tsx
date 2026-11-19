@@ -2,7 +2,12 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { AuthConfig, AuthUser } from "@/domain/authTypes";
-import { AuthClient, AUTH_TOKEN_STORAGE_KEY } from "@/infrastructure/auth/authClient";
+import {
+  AuthClient,
+  clearStoredAuthToken,
+  getStoredAuthToken,
+  setStoredAuthToken,
+} from "@/infrastructure/auth/authClient";
 
 interface AuthContextType {
   token: string | null;
@@ -66,13 +71,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         // 2. Revisar si Google OAuth entregó el JWT en el hash fragment (#auth_token=...)
-        let activeToken = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+        let activeToken = getStoredAuthToken();
         if (window.location.hash && window.location.hash.includes("auth_token=")) {
           const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
           const hashToken = hashParams.get("auth_token");
           if (hashToken) {
             activeToken = hashToken;
-            localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, hashToken);
+            setStoredAuthToken(hashToken);
             urlModified = true;
           }
         }
@@ -111,7 +116,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               return;
             }
           } catch {
-            localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+            clearStoredAuthToken(activeToken);
             activeToken = null;
           }
         }
@@ -141,7 +146,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       const res = await AuthClient.loginWithPassword(email, pass);
-      localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, res.access_token);
+      setStoredAuthToken(res.access_token);
       const needsPassword = res.requires_password_setup || !res.user.has_password;
 
       setToken(res.access_token);
@@ -181,7 +186,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token
       );
 
-      localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, res.access_token);
+      setStoredAuthToken(res.access_token);
       setToken(res.access_token);
       setUser(res.user);
       setIsPasswordModalOpen(false);
@@ -209,7 +214,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
-    localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    clearStoredAuthToken(token);
     setToken(null);
     setUser(null);
     setIsAuthenticated(false);

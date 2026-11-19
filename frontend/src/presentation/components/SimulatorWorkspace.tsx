@@ -29,6 +29,8 @@ import { ScaleCalibrationModal } from "./workspace-layout/ScaleCalibrationModal"
 import { WorkspaceRightSidebar } from "./workspace-layout/WorkspaceRightSidebar";
 import { WorkspaceToast } from "./workspace-layout/WorkspaceToast";
 import { ProjectStartupModal } from "./workspace-layout/ProjectStartupModal";
+import { SavedProjectsModal } from "./workspace-layout/SavedProjectsModal";
+import { UnsavedChangesModal } from "./workspace-layout/UnsavedChangesModal";
 import { CatalogManagerModal } from "./CatalogManagerModal";
 
 export function SimulatorWorkspace() {
@@ -54,15 +56,16 @@ export function SimulatorWorkspace() {
     workspaceState.activePovCameraId
   );
 
-  // Hook 2B: Desacoplamiento multi-monitor del visor 3D y sincronización en tiempo real
+  // Hook 2B: Desacoplamiento multi-monitor del visor 3D y sincronización aislada por usuario
   const {
     isComponentDetached,
     openDetachedWindow,
     focusDetachedWindow,
     reattachComponent,
-  } = useDetachedViewport();
+  } = useDetachedViewport(user?.id ?? null);
 
   const { captureDetachedCameraPovs } = useWorkspaceWindowSync({
+    userId: user?.id ?? null,
     scene: workspaceState.scene,
     activePovCameraId: workspaceState.activePovCameraId,
     isComponentDetached,
@@ -81,11 +84,14 @@ export function SimulatorWorkspace() {
     [isComponentDetached, captureDetachedCameraPovs]
   );
 
-  // Hook 3: Persistencia, almacenamiento local/remoto, catálogo y exportación
+  // Hook 3: Persistencia aislada por usuario, almacenamiento local/remoto, catálogo y exportación
   const persistence = useWorkspacePersistence({
+    userId: user?.id ?? null,
     scene: workspaceState.scene,
     setScene: workspaceState.setScene,
     activePovCameraId: workspaceState.activePovCameraId,
+    hasUnsavedChanges: workspaceState.hasUnsavedChanges,
+    setHasUnsavedChanges: workspaceState.setHasUnsavedChanges,
     clientAnalyses,
     canvas2dRef,
     viewport3dRef: effectiveViewport3dRef,
@@ -123,13 +129,15 @@ export function SimulatorWorkspace() {
         onOpenCatalog={() => persistence.setIsCatalogOpen(true)}
         onSaveProject={persistence.handleSaveProject}
         isSavingProject={persistence.isSavingProject}
+        hasUnsavedChanges={workspaceState.hasUnsavedChanges}
         onExportReport={persistence.handleExportReport}
         exportingFormat={persistence.exportingFormat}
         onExportJson={persistence.handleExportJson}
         onImportJson={persistence.handleImportJson}
         onImportFloorplan={persistence.handleImportFloorplan}
         onImportPdfFloorplan={persistence.handleImportFloorplan}
-        onNewProject={() => persistence.setIsStartupModalOpen(true)}
+        onNewProject={persistence.requestNewProject}
+        onOpenSavedProjects={persistence.requestOpenSavedProjects}
         user={user}
         onLogout={logout}
         onOpenChangePasswordModal={openChangePasswordModal}
@@ -169,7 +177,7 @@ export function SimulatorWorkspace() {
           wallDrawShape={workspaceState.wallDrawShape}
           onChangeWallDrawShape={workspaceState.setWallDrawShape}
           onCustomGlbUpload={workspaceState.handleCustomGlbUpload}
-          onSelectDemoProject={persistence.handleSelectDemoProject}
+          onSelectDemoProject={persistence.requestSelectDemoProject}
           onImportFloorplan={persistence.handleImportFloorplan}
           hasFloorplan={Boolean(workspaceState.scene.floorPlan.dataUrl)}
           onRemoveFloorplan={persistence.handleRemoveFloorplan}
@@ -310,11 +318,12 @@ export function SimulatorWorkspace() {
         )}
       </div>
 
-      {/* Modal de Arranque de Proyecto (Limpio vs Ejemplo) */}
+      {/* Modal de Arranque de Proyecto (Limpio vs Guardado vs Ejemplo) */}
       <ProjectStartupModal
         isOpen={persistence.isStartupModalOpen}
         onSelectClean={persistence.handleSelectCleanProject}
         onSelectDemo={persistence.handleSelectDemoProject}
+        onOpenSavedProjects={persistence.handleOpenSavedProjectsFromStartup}
         savedProject={persistence.savedProjectAvailable}
         onSelectResume={
           persistence.savedProjectAvailable ? persistence.handleResumeSavedProject : undefined
@@ -322,6 +331,15 @@ export function SimulatorWorkspace() {
         onImportFloorplanFile={persistence.handleStartupFloorplanFile}
         canDismiss={persistence.isProjectStarted}
         onDismiss={() => persistence.setIsStartupModalOpen(false)}
+      />
+
+      {/* Modal Gestor de Proyectos Guardados en MySQL (Multiusuario) */}
+      <SavedProjectsModal
+        isOpen={persistence.isSavedProjectsModalOpen}
+        activeProjectId={persistence.savedProjectId}
+        onClose={() => persistence.setIsSavedProjectsModalOpen(false)}
+        onOpenProject={persistence.handleOpenSavedProjectFromServer}
+        onProjectDeleted={persistence.handleSavedProjectDeleted}
       />
 
       {/* Modal CRUD del Catálogo Sincronizado */}
@@ -332,6 +350,25 @@ export function SimulatorWorkspace() {
         onSaveItem={persistence.handleSaveCatalogItem}
         onDeleteItem={persistence.handleDeleteCatalogItem}
         onImportCsv={persistence.handleImportCatalogCsv}
+      />
+
+      {/* Modal de Protección contra Pérdida de Cambios sin Guardar */}
+      <UnsavedChangesModal
+        isOpen={persistence.pendingGuardedAction !== null}
+        projectName={workspaceState.scene.projectName}
+        actionDescription={
+          persistence.pendingGuardedAction?.kind === "import_json"
+            ? `Cargar proyecto '${persistence.pendingGuardedAction.file.name}'`
+            : persistence.pendingGuardedAction?.kind === "load_demo"
+            ? "Cargar maqueta de ejemplo"
+            : persistence.pendingGuardedAction?.kind === "open_saved_projects"
+            ? "Abrir Mis Proyectos Guardados"
+            : "Iniciar un nuevo proyecto"
+        }
+        isSaving={persistence.isSavingProject}
+        onSaveAndContinue={persistence.handleSaveAndContinue}
+        onDiscardAndContinue={persistence.handleDiscardAndContinue}
+        onCancel={persistence.handleCancelGuardedAction}
       />
 
       {/* Notificación Flotante Toast */}

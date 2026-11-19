@@ -26,63 +26,45 @@ export interface SyncStatePayload {
   activePovCameraId: string | null;
 }
 
-export type WorkspaceSyncMessage =
+export type WorkspaceSyncMessage = (
   | {
-      msgId: string;
-      senderTabId: string;
-      timestamp: number;
       type: "REQUEST_SYNC";
       payload?: undefined;
     }
   | {
-      msgId: string;
-      senderTabId: string;
-      timestamp: number;
       type: "SYNC_STATE";
       payload: SyncStatePayload;
     }
   | {
-      msgId: string;
-      senderTabId: string;
-      timestamp: number;
       type: "PATCH_GLOBAL_OFFSET_3D";
       payload: Partial<GlobalOffset3D>;
     }
   | {
-      msgId: string;
-      senderTabId: string;
-      timestamp: number;
       type: "RESET_GLOBAL_OFFSET_3D";
       payload?: undefined;
     }
   | {
-      msgId: string;
-      senderTabId: string;
-      timestamp: number;
       type: "SELECT_ACTIVE_CAMERA";
       payload: { cameraId: string };
     }
   | {
-      msgId: string;
-      senderTabId: string;
-      timestamp: number;
       type: "DETACHED_CLOSED" | "REQUEST_REATTACH";
       payload?: undefined;
     }
   | {
-      msgId: string;
-      senderTabId: string;
-      timestamp: number;
       type: "CAPTURE_POVS_REQUEST";
       payload: { requestId: string };
     }
   | {
-      msgId: string;
-      senderTabId: string;
-      timestamp: number;
       type: "CAPTURE_POVS_RESPONSE";
       payload: { requestId: string; snapshots: Record<string, string> };
-    };
+    }
+) & {
+  msgId: string;
+  senderTabId: string;
+  ownerUserId?: string | null;
+  timestamp: number;
+};
 
 export type OutgoingSyncMessage =
   | { type: "REQUEST_SYNC"; payload?: undefined }
@@ -105,6 +87,18 @@ class CrossWindowSyncBusImpl {
   private seenMsgIds = new Set<string>();
   private seenQueue: string[] = [];
   private isListening = false;
+  private scopeUserId: string | null = null;
+
+  /**
+   * Define el ID del usuario propietario de esta ventana para aislar la sincronización
+   * multi-monitor entre distintos perfiles abiertos en pestañas del mismo navegador.
+   */
+  public setScopeUserId(userId: string | number | null | undefined): void {
+    this.scopeUserId =
+      userId !== null && userId !== undefined && String(userId).trim() !== ""
+        ? String(userId).trim()
+        : null;
+  }
 
   /**
    * Bandera de protección para hidratar el estado en memoria sin disparar
@@ -161,6 +155,13 @@ class CrossWindowSyncBusImpl {
   private handleIncoming(msg: WorkspaceSyncMessage | null | undefined): void {
     if (!msg || typeof msg !== "object" || !msg.msgId || !msg.type) return;
     if (msg.senderTabId === TAB_ID) return;
+    // Ignorar mensajes pertenecientes a otro usuario autenticado en otra pestaña
+    if (this.scopeUserId && msg.ownerUserId && msg.ownerUserId !== this.scopeUserId) {
+      return;
+    }
+    if (this.scopeUserId && !msg.ownerUserId) {
+      return;
+    }
     if (this.seenMsgIds.has(msg.msgId)) return;
 
     this.markSeen(msg.msgId);
@@ -177,6 +178,7 @@ class CrossWindowSyncBusImpl {
       ...message,
       msgId: generateUniqueId(),
       senderTabId: TAB_ID,
+      ownerUserId: this.scopeUserId,
       timestamp: Date.now(),
     } as WorkspaceSyncMessage;
 

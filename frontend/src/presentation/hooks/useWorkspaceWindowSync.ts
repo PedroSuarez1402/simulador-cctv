@@ -9,6 +9,7 @@ import { GlobalOffset3D, ProjectSceneState } from "@/domain/types";
 import { crossWindowSyncBus } from "@/infrastructure/sync/CrossWindowSyncBus";
 
 export interface UseWorkspaceWindowSyncOptions {
+  userId?: string | number | null;
   scene: ProjectSceneState;
   activePovCameraId: string | null;
   isComponentDetached: boolean;
@@ -18,6 +19,7 @@ export interface UseWorkspaceWindowSyncOptions {
 }
 
 export function useWorkspaceWindowSync({
+  userId,
   scene,
   activePovCameraId,
   isComponentDetached,
@@ -25,6 +27,9 @@ export function useWorkspaceWindowSync({
   onUpdateGlobalOffset3D,
   onResetGlobalOffset3D,
 }: UseWorkspaceWindowSyncOptions) {
+  useEffect(() => {
+    crossWindowSyncBus.setScopeUserId(userId);
+  }, [userId]);
   const latestSceneRef = useRef(scene);
   latestSceneRef.current = scene;
 

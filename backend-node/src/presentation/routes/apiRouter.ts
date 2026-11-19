@@ -8,6 +8,7 @@ import { SystemController } from "../controllers/SystemController";
 import { CatalogController } from "../controllers/CatalogController";
 import { ProjectController } from "../controllers/ProjectController";
 import { SimulationController } from "../controllers/SimulationController";
+import { requireAuth } from "../middlewares/authMiddleware";
 import { createAuthRouter } from "./authRouter";
 
 export function createApiRouter(facade = new CctvSimulationFacade()): Router {
@@ -33,12 +34,12 @@ export function createApiRouter(facade = new CctvSimulationFacade()): Router {
   router.delete("/catalog/:id", catalogController.delete);
   router.post("/catalog/import-csv", catalogController.importCsv);
 
-  // --- Proyectos CCTV ---
-  router.get("/projects", projectController.list);
-  router.get("/projects/:id", projectController.getById);
-  router.post("/projects", projectController.create);
-  router.put("/projects/:id", projectController.update);
-  router.delete("/projects/:id", projectController.delete);
+  // --- Proyectos CCTV (Protegidos por JWT y aislados por user_id) ---
+  router.get("/projects", requireAuth, projectController.list);
+  router.get("/projects/:id", requireAuth, projectController.getById);
+  router.post("/projects", requireAuth, projectController.create);
+  router.put("/projects/:id", requireAuth, projectController.update);
+  router.delete("/projects/:id", requireAuth, projectController.delete);
 
   // --- Simulación Óptica, Planos y Reportes ---
   router.post("/simulation/analyze", simulationController.analyze);

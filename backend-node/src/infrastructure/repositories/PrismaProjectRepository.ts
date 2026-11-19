@@ -10,12 +10,45 @@ import {
   PlacedCamera,
   PlacedSceneObject,
   PlacedWall,
+  ProjectSummary,
   WallGeometryParams,
   WallShapeType,
 } from "../../domain/entities/ProjectModel";
 import { ProjectRepositoryPort } from "../../domain/observers/CatalogObserver";
 
 const prisma = new PrismaClient();
+
+function safeNum(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function safeStr(value: unknown, maxLen: number, fallback = ""): string {
+  const str = typeof value === "string" ? value.trim() : "";
+  const effective = str.length > 0 ? str : fallback;
+  return effective.slice(0, maxLen);
+}
+
+/**
+ * Prefija el ID de una entidad hija (cámara, muro u objeto 3D) con el ID del proyecto
+ * para garantizar unicidad global en las llaves primarias de MySQL entre proyectos distintos.
+ */
+function toScopedChildId(projectId: string, entityId: string, index: number): string {
+  const cleanEntityId = (entityId || `item-${index}`).trim();
+  const prefix = `${projectId}:`;
+  const scoped = cleanEntityId.startsWith(prefix)
+    ? cleanEntityId
+    : `${prefix}${cleanEntityId}`;
+  return scoped.slice(0, 64);
+}
+
+/**
+ * Restaura el ID de dominio original removiendo el prefijo de alcance del proyecto.
+ */
+function fromScopedChildId(projectId: string, dbId: string): string {
+  const prefix = `${projectId}:`;
+  return dbId.startsWith(prefix) ? dbId.slice(prefix.length) : dbId;
+}
 
 export class PrismaProjectRepository implements ProjectRepositoryPort {
   public async findAll(): Promise<CctvProject[]> {
@@ -29,6 +62,58 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     });
 
     return records.map((p) => this.mapToDomain(p));
+  }
+
+  public async findSummariesByUser(userId: bigint): Promise<ProjectSummary[]> {
+    const records = await prisma.project.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        userId: true,
+        name: true,
+        author: true,
+        organization: true,
+        floorPlanName: true,
+        createdAt: true,
+        updatedAt: true,
+        _count: {
+          select: {
+            cameras: true,
+            walls: true,
+            objects: true,
+          },
+        },
+      },
+      orderBy: { updatedAt: "desc" },
+    });
+
+    return records.map((r) => ({
+      id: r.id,
+      userId: r.userId !== null && r.userId !== undefined ? String(r.userId) : null,
+      name: r.name,
+      author: r.author ?? "",
+      organization: r.organization ?? "",
+      floorPlanName: r.floorPlanName ?? "",
+      cameraCount: r._count.cameras,
+      wallCount: r._count.walls,
+      objectCount: r._count.objects,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+  }
+
+  public async findOwnerById(
+    id: string
+  ): Promise<{ exists: boolean; userId: bigint | null }> {
+    const record = await prisma.project.findUnique({
+      where: { id },
+      select: { id: true, userId: true },
+    });
+
+    if (!record) {
+      return { exists: false, userId: null };
+    }
+    return { exists: true, userId: record.userId ?? null };
   }
 
   public async findById(id: string): Promise<CctvProject | undefined> {
@@ -45,8 +130,16 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     return this.mapToDomain(record);
   }
 
-  public async upsert(project: CctvProject): Promise<CctvProject> {
+  public async upsert(project: CctvProject, ownerUserId?: bigint): Promise<CctvProject> {
     const projectId = project.id;
+    let resolvedUserId: bigint | null = ownerUserId ?? null;
+    if (resolvedUserId === null && project.userId) {
+      try {
+        resolvedUserId = BigInt(project.userId);
+      } catch {
+        resolvedUserId = null;
+      }
+    }
     const serializedOffset = {
       x: Number.isFinite(project.globalOffset3D?.x) ? Number(project.globalOffset3D?.x) : 0,
       y: Number.isFinite(project.globalOffset3D?.y) ? Number(project.globalOffset3D?.y) : 0,
@@ -54,32 +147,52 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     } as Prisma.InputJsonValue;
 
     await prisma.$transaction(async (tx) => {
+      const projectName = safeStr(project.name, 150, "Nuevo Proyecto CCTV");
+      const author = project.author ? safeStr(project.author, 120) : null;
+      const organization = project.organization ? safeStr(project.organization, 150) : null;
+      const notes = typeof project.notes === "string" ? project.notes : null;
+      const floorPlanName = project.floorPlan?.name
+        ? safeStr(project.floorPlan.name, 255)
+        : null;
+      const floorPlanDataUrl =
+        typeof project.floorPlan?.dataUrl === "string" && project.floorPlan.dataUrl.length > 0
+          ? project.floorPlan.dataUrl
+          : null;
+      const floorPlanWidthPx = Math.max(0, Math.round(safeNum(project.floorPlan?.widthPx, 0)));
+      const floorPlanHeightPx = Math.max(0, Math.round(safeNum(project.floorPlan?.heightPx, 0)));
+      const floorPlanScalePxPerMeter = Math.max(
+        1,
+        safeNum(project.floorPlan?.scalePxPerMeter, 50.0)
+      );
+
       // 1. Upsert project header & floor plan metadata
       await tx.project.upsert({
         where: { id: projectId },
         update: {
-          name: project.name,
-          author: project.author,
-          organization: project.organization,
-          notes: project.notes,
-          floorPlanName: project.floorPlan?.name ?? null,
-          floorPlanDataUrl: project.floorPlan?.dataUrl ?? null,
-          floorPlanWidthPx: project.floorPlan?.widthPx ?? 0,
-          floorPlanHeightPx: project.floorPlan?.heightPx ?? 0,
-          floorPlanScalePxPerMeter: project.floorPlan?.scalePxPerMeter ?? 50.0,
+          ...(resolvedUserId !== null ? { userId: resolvedUserId } : {}),
+          name: projectName,
+          author,
+          organization,
+          notes,
+          floorPlanName,
+          floorPlanDataUrl,
+          floorPlanWidthPx,
+          floorPlanHeightPx,
+          floorPlanScalePxPerMeter,
           globalOffset3D: serializedOffset,
         },
         create: {
           id: projectId,
-          name: project.name,
-          author: project.author,
-          organization: project.organization,
-          notes: project.notes,
-          floorPlanName: project.floorPlan?.name ?? null,
-          floorPlanDataUrl: project.floorPlan?.dataUrl ?? null,
-          floorPlanWidthPx: project.floorPlan?.widthPx ?? 0,
-          floorPlanHeightPx: project.floorPlan?.heightPx ?? 0,
-          floorPlanScalePxPerMeter: project.floorPlan?.scalePxPerMeter ?? 50.0,
+          userId: resolvedUserId,
+          name: projectName,
+          author,
+          organization,
+          notes,
+          floorPlanName,
+          floorPlanDataUrl,
+          floorPlanWidthPx,
+          floorPlanHeightPx,
+          floorPlanScalePxPerMeter,
           globalOffset3D: serializedOffset,
         },
       });
@@ -88,25 +201,25 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       await tx.projectCamera.deleteMany({ where: { projectId } });
       if (project.cameras && project.cameras.length > 0) {
         await tx.projectCamera.createMany({
-          data: project.cameras.map((c) => ({
-            id: c.id,
+          data: project.cameras.map((c, idx) => ({
+            id: toScopedChildId(projectId, c.id, idx),
             projectId,
-            catalogId: c.catalogId ?? null,
-            name: c.name,
-            brand: c.brand,
-            model: c.model,
-            xMeters: c.xMeters,
-            yMeters: c.yMeters,
-            mountHeightM: c.mountHeightM,
-            panDeg: c.panDeg,
-            tiltDeg: c.tiltDeg,
-            focalLengthMm: c.focalLengthMm,
-            lensSpec: c.lensSpec,
-            sensorWidthMm: c.sensorWidthMm,
-            sensorHeightMm: c.sensorHeightMm,
-            megapixels: c.megapixels,
-            maxReachM: c.maxReachM,
-            colorHex: c.colorHex,
+            catalogId: c.catalogId ? safeStr(c.catalogId, 64) : null,
+            name: safeStr(c.name, 100, `CAM-${idx + 1}`),
+            brand: safeStr(c.brand, 80, "Genérica"),
+            model: safeStr(c.model, 120, "Modelo"),
+            xMeters: safeNum(c.xMeters, 0),
+            yMeters: safeNum(c.yMeters, 0),
+            mountHeightM: safeNum(c.mountHeightM, 3.0),
+            panDeg: safeNum(c.panDeg, 0),
+            tiltDeg: safeNum(c.tiltDeg, 15.0),
+            focalLengthMm: safeNum(c.focalLengthMm, 2.8),
+            lensSpec: safeStr(c.lensSpec, 60, "2.8"),
+            sensorWidthMm: safeNum(c.sensorWidthMm, 5.12),
+            sensorHeightMm: safeNum(c.sensorHeightMm, 2.88),
+            megapixels: safeNum(c.megapixels, 2.0),
+            maxReachM: safeNum(c.maxReachM, 25.0),
+            colorHex: safeStr(c.colorHex, 10, "#0ea5e9"),
           })),
         });
       }
@@ -115,20 +228,20 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       await tx.projectWall.deleteMany({ where: { projectId } });
       if (project.walls && project.walls.length > 0) {
         await tx.projectWall.createMany({
-          data: project.walls.map((w) => ({
-            id: w.id,
+          data: project.walls.map((w, idx) => ({
+            id: toScopedChildId(projectId, w.id, idx),
             projectId,
-            x1Meters: w.x1Meters,
-            y1Meters: w.y1Meters,
-            x2Meters: w.x2Meters,
-            y2Meters: w.y2Meters,
-            heightM: w.heightM,
-            thicknessM: w.thicknessM,
-            wallType: w.wallType,
-            shapeType: w.shape_type ?? "line",
+            x1Meters: safeNum(w.x1Meters, 0),
+            y1Meters: safeNum(w.y1Meters, 0),
+            x2Meters: safeNum(w.x2Meters, 0),
+            y2Meters: safeNum(w.y2Meters, 0),
+            heightM: safeNum(w.heightM, 3.0),
+            thicknessM: safeNum(w.thicknessM, 0.2),
+            wallType: safeStr(w.wallType, 20, "muro"),
+            shapeType: safeStr(w.shape_type, 20, "line"),
             geometry: w.geometry
               ? (w.geometry as Prisma.InputJsonValue)
-              : undefined,
+              : Prisma.DbNull,
           })),
         });
       }
@@ -137,19 +250,22 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       await tx.projectSceneObject.deleteMany({ where: { projectId } });
       if (project.objects && project.objects.length > 0) {
         await tx.projectSceneObject.createMany({
-          data: project.objects.map((o) => ({
-            id: o.id,
+          data: project.objects.map((o, idx) => ({
+            id: toScopedChildId(projectId, o.id, idx),
             projectId,
-            type: o.type,
-            label: o.label,
-            glbUrl: o.glbUrl,
-            xMeters: o.xMeters,
-            yMeters: o.yMeters,
-            widthM: o.widthM,
-            depthM: o.depthM,
-            heightM: o.heightM,
-            rotationDeg: o.rotationDeg,
-            blocksVision: o.blocksVision,
+            type: safeStr(o.type, 50, "custom_glb"),
+            label: safeStr(o.label, 100, `Objeto-${idx + 1}`),
+            glbUrl:
+              typeof o.glbUrl === "string" && o.glbUrl.length > 255
+                ? o.glbUrl.slice(0, 255)
+                : safeStr(o.glbUrl, 255, "/models/person.glb"),
+            xMeters: safeNum(o.xMeters, 0),
+            yMeters: safeNum(o.yMeters, 0),
+            widthM: safeNum(o.widthM, 1.0),
+            depthM: safeNum(o.depthM, 1.0),
+            heightM: safeNum(o.heightM, 1.8),
+            rotationDeg: safeNum(o.rotationDeg, 0),
+            blocksVision: Boolean(o.blocksVision),
           })),
         });
       }
@@ -181,8 +297,9 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private mapToDomain(record: any): CctvProject {
+    const projectId = String(record.id);
     const cameras: PlacedCamera[] = (record.cameras ?? []).map((c: any) => ({
-      id: c.id,
+      id: fromScopedChildId(projectId, String(c.id)),
       catalogId: c.catalogId ?? null,
       name: c.name,
       brand: c.brand,
@@ -202,7 +319,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     }));
 
     const walls: PlacedWall[] = (record.walls ?? []).map((w: any) => ({
-      id: w.id,
+      id: fromScopedChildId(projectId, String(w.id)),
       x1Meters: Number(w.x1Meters),
       y1Meters: Number(w.y1Meters),
       x2Meters: Number(w.x2Meters),
@@ -215,7 +332,7 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
     }));
 
     const objects: PlacedSceneObject[] = (record.objects ?? []).map((o: any) => ({
-      id: o.id,
+      id: fromScopedChildId(projectId, String(o.id)),
       type: o.type as PlacedSceneObject["type"],
       label: o.label,
       glbUrl: o.glbUrl,
@@ -237,6 +354,10 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
 
     return {
       id: record.id,
+      userId:
+        record.userId !== null && record.userId !== undefined
+          ? String(record.userId)
+          : null,
       name: record.name,
       author: record.author ?? "",
       organization: record.organization ?? "",

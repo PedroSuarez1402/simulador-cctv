@@ -85,8 +85,23 @@ export interface GlobalOffset3D {
   z: number;
 }
 
+export interface ProjectSummary {
+  id: string;
+  userId: string | null;
+  name: string;
+  author: string;
+  organization: string;
+  floorPlanName: string;
+  cameraCount: number;
+  wallCount: number;
+  objectCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CctvProject {
   id: string;
+  userId?: string | null;
   name: string;
   author: string;
   organization: string;

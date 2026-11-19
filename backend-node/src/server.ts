@@ -1,13 +1,59 @@
 import cors from "cors";
-import express from "express";
+import express, { NextFunction, Request, Response } from "express";
 import { createApiRouter } from "./presentation/routes/apiRouter";
+
+function attachCommonMiddlewares(app: express.Express): void {
+  app.use(cors());
+  // Límite de 60MB para planos arquitectónicos en alta resolución (Base64) y capturas 3D POV
+  app.use(express.json({ limit: "60mb" }));
+  app.use(express.urlencoded({ limit: "60mb", extended: true }));
+
+  // Trazabilidad en terminal para operaciones de mutación (POST / PUT / DELETE)
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== "GET" && !req.path.endsWith("/simulation/analyze")) {
+      const startedAt = Date.now();
+      res.on("finish", () => {
+        const elapsedMs = Date.now() - startedAt;
+        const level = res.statusCode >= 400 ? console.error : console.log;
+        level(
+          `[Simulador CCTV — HTTP] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${elapsedMs}ms)`
+        );
+      });
+    }
+    next();
+  });
+
+  app.use("/api", createApiRouter());
+
+  // Middleware Global de Captura de Errores de Express (413 Payload Too Large, JSON malformado, excepciones no controladas)
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  app.use((err: Error & { status?: number; statusCode?: number; type?: string }, req: Request, res: Response, _next: NextFunction) => {
+    const statusCode = err.statusCode ?? err.status ?? (err.type === "entity.too.large" ? 413 : 500);
+    console.error(
+      `[Simulador CCTV — Error Global Express] ${req.method} ${req.originalUrl} (HTTP ${statusCode}):`,
+      err.stack || err
+    );
+
+    if (res.headersSent) {
+      return;
+    }
+
+    const friendlyMessage =
+      statusCode === 413
+        ? "La carga útil del proyecto supera el límite permitido (60 MB). Reduce el tamaño del plano arquitectónico."
+        : err.message || "Error interno en el servidor Node.js";
+
+    res.status(statusCode).json({
+      error: friendlyMessage,
+      detail: err.message,
+      statusCode,
+    });
+  });
+}
 
 export function buildServerApp() {
   const app = express();
-  app.use(cors());
-  // Allow up to 60MB JSON payloads for calibrated high-res 2D floorplan & 3D POV captures
-  app.use(express.json({ limit: "60mb" }));
-  app.use("/api", createApiRouter());
+  attachCommonMiddlewares(app);
   return app;
 }
 
@@ -26,9 +72,7 @@ if (require.main === module) {
   if (enablePort8000 && port !== 8000) {
     try {
       const bridgeApp = express();
-      bridgeApp.use(cors());
-      bridgeApp.use(express.json());
-      bridgeApp.use("/api", createApiRouter());
+      attachCommonMiddlewares(bridgeApp);
       bridgeApp.listen(8000, "127.0.0.1", () => {
         console.log(
           `[Simulador CCTV — Puente OAuth] Escuchando en http://127.0.0.1:8000/api para recibir callbacks de Google OAuth autorizados en ANSLINKS`

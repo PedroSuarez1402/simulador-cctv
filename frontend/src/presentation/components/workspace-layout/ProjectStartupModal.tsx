@@ -13,6 +13,7 @@ import Image from "next/image";
 import {
   FilePlus2,
   Building2,
+  FolderOpen,
   RotateCcw,
   X,
   ShieldCheck,
@@ -26,6 +27,7 @@ export interface ProjectStartupModalProps {
   isOpen: boolean;
   onSelectClean: () => void;
   onSelectDemo: () => void;
+  onOpenSavedProjects?: () => void;
   savedProject?: ProjectSceneState | null;
   onSelectResume?: () => void;
   onImportFloorplanFile?: (file: File) => void;
@@ -37,6 +39,7 @@ export const ProjectStartupModal: React.FC<ProjectStartupModalProps> = ({
   isOpen,
   onSelectClean,
   onSelectDemo,
+  onOpenSavedProjects,
   savedProject,
   onSelectResume,
   onImportFloorplanFile,
@@ -47,7 +50,7 @@ export const ProjectStartupModal: React.FC<ProjectStartupModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-fadeIn">
-      <div className="relative flex w-full max-w-2xl max-h-[90vh] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-200 text-slate-800">
+      <div className="relative flex w-full max-w-3xl max-h-[90vh] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-200 text-slate-800">
         {/* Cabecera fija */}
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-6 py-5">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -124,8 +127,12 @@ export const ProjectStartupModal: React.FC<ProjectStartupModalProps> = ({
             </div>
           )}
 
-          {/* Dos Opciones Principales de Arranque */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Opciones Principales de Arranque */}
+          <div
+            className={`grid grid-cols-1 gap-4 ${
+              onOpenSavedProjects ? "md:grid-cols-3" : "sm:grid-cols-2"
+            }`}
+          >
             {/* Opción 1: Iniciar Proyecto Limpio */}
             <div
               onClick={onSelectClean}
@@ -154,7 +161,37 @@ export const ProjectStartupModal: React.FC<ProjectStartupModalProps> = ({
               </div>
             </div>
 
-            {/* Opción 2: Cargar Proyecto de Ejemplo */}
+            {/* Opción 2: Abrir Proyecto Guardado en MySQL */}
+            {onOpenSavedProjects && (
+              <div
+                onClick={onOpenSavedProjects}
+                className="flex flex-col justify-between p-5 rounded-xl border border-slate-200 bg-white hover:border-emerald-600 hover:bg-emerald-50/30 cursor-pointer shadow-xs transition group"
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="h-10 w-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:scale-105 transition">
+                      <FolderOpen className="h-5 w-5" />
+                    </div>
+                    <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+                      Nube / MySQL
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-900 group-hover:text-emerald-700 transition">
+                    Abrir Proyecto Guardado
+                  </h3>
+                  <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
+                    Accede a tus diseños corporativos guardados en el servidor con planos, muros volumétricos, cámaras y calibración intactos.
+                  </p>
+                </div>
+
+                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                  <span>Ver mis proyectos</span>
+                  <ChevronRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition" />
+                </div>
+              </div>
+            )}
+
+            {/* Opción 3: Cargar Proyecto de Ejemplo */}
             <div
               onClick={onSelectDemo}
               className="flex flex-col justify-between p-5 rounded-xl border border-slate-200 bg-white hover:border-[#005BAA] hover:bg-slate-50/70 cursor-pointer shadow-xs transition group"

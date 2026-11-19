@@ -120,6 +120,35 @@ export interface ProjectSceneState {
   objects: PlacedSceneObject[];
 }
 
+export interface SavedProjectSummary {
+  id: string;
+  userId: string | null;
+  name: string;
+  author: string;
+  organization: string;
+  floorPlanName: string;
+  cameraCount: number;
+  wallCount: number;
+  objectCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RemoteCctvProject {
+  id: string;
+  userId?: string | null;
+  name: string;
+  author: string;
+  organization: string;
+  notes: string;
+  floorPlan: FloorPlanMetadata;
+  globalOffset3D?: GlobalOffset3D;
+  cameras: PlacedCamera[];
+  walls: PlacedWall[];
+  objects: PlacedSceneObject[];
+  updatedAt: string;
+}
+
 export interface DoriBand {
   level: "identification" | "recognition" | "observation" | "detection";
   labelEs: string;

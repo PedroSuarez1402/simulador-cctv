@@ -14,15 +14,28 @@ import { createEmptyProject, createInitialDemoProject } from "@/domain/demo/Demo
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
 import { FloorplanLoader } from "@/infrastructure/floorplan/FloorplanLoader";
 import {
-  loadSavedProjectFromStorage, saveProjectToStorage, useProjectStorage,
+  loadSavedProjectFromStorage,
+  saveProjectToStorage,
+  saveRemoteProjectIdToStorage,
+  saveUnsavedChangesFlag,
+  useProjectStorage,
 } from "@/presentation/hooks/useProjectStorage";
 import { Canvas2DViewportHandle } from "@/presentation/components/Canvas2DViewport";
 import { Viewport3DPovHandle } from "@/presentation/components/Viewport3DPov";
 
+export type PendingGuardedAction =
+  | { kind: "new_project" }
+  | { kind: "load_demo" }
+  | { kind: "open_saved_projects" }
+  | { kind: "import_json"; file: File };
+
 export interface UseWorkspacePersistenceOptions {
+  userId: string | number | null | undefined;
   scene: ProjectSceneState;
   setScene: React.Dispatch<React.SetStateAction<ProjectSceneState>>;
   activePovCameraId: string | null;
+  hasUnsavedChanges: boolean;
+  setHasUnsavedChanges: React.Dispatch<React.SetStateAction<boolean>>;
   clientAnalyses: Record<string, CameraAnalysisResult>;
   canvas2dRef: React.RefObject<Canvas2DViewportHandle | null>;
   viewport3dRef: React.RefObject<Viewport3DPovHandle | null>;
@@ -45,11 +58,15 @@ export interface UseWorkspacePersistenceResult {
   setIsCatalogOpen: (isOpen: boolean) => void;
   isStartupModalOpen: boolean;
   setIsStartupModalOpen: (isOpen: boolean) => void;
+  isSavedProjectsModalOpen: boolean;
+  setIsSavedProjectsModalOpen: (isOpen: boolean) => void;
   isProjectStarted: boolean;
   setIsProjectStarted: (isStarted: boolean) => void;
   savedProjectAvailable: ProjectSceneState | null;
   savedProjectId: string | null;
   isSavingProject: boolean;
+  hasUnsavedChanges: boolean;
+  pendingGuardedAction: PendingGuardedAction | null;
   backendHealth: { nodeOnline: boolean; pythonOnline: boolean };
   backendAnalyses: Record<string, CameraAnalysisResult> | null;
   setBackendAnalyses: React.Dispatch<
@@ -59,10 +76,19 @@ export interface UseWorkspacePersistenceResult {
   exportingFormat: "pdf" | "docx" | null;
   toast: string | null;
   notifyToast: (msg: string) => void;
+  requestNewProject: () => void;
+  requestSelectDemoProject: () => void;
+  requestOpenSavedProjects: () => void;
+  handleOpenSavedProjectsFromStartup: () => void;
+  handleOpenSavedProjectFromServer: (projectId: string) => Promise<boolean>;
+  handleSavedProjectDeleted: (deletedProjectId: string) => void;
+  handleSaveAndContinue: () => Promise<void>;
+  handleDiscardAndContinue: () => void;
+  handleCancelGuardedAction: () => void;
   handleSelectCleanProject: () => void;
   handleSelectDemoProject: () => void;
   handleResumeSavedProject: () => void;
-  handleSaveProject: () => Promise<void>;
+  handleSaveProject: () => Promise<boolean>;
   handleExportReport: (format: "pdf" | "docx") => Promise<void>;
   handleExportJson: () => void;
   handleImportJson: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -76,20 +102,36 @@ export interface UseWorkspacePersistenceResult {
   handleImportCatalogCsv: (csvText: string) => Promise<void>;
 }
 
-export function useWorkspacePersistence({ scene, setScene, activePovCameraId, clientAnalyses, canvas2dRef, viewport3dRef, onLoadScene, applyMutation, notifyToast: externalNotifyToast,
+export function useWorkspacePersistence({
+  userId,
+  scene,
+  setScene,
+  activePovCameraId,
+  hasUnsavedChanges,
+  setHasUnsavedChanges,
+  clientAnalyses,
+  canvas2dRef,
+  viewport3dRef,
+  onLoadScene,
+  applyMutation,
+  notifyToast: externalNotifyToast,
 }: UseWorkspacePersistenceOptions): UseWorkspacePersistenceResult {
   const [mounted, setMounted] = useState(false);
   const [catalog, setCatalog] = useState<CameraCatalogItem[]>(DEFAULT_LOCAL_CATALOG);
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
 
-  // Modal de arranque y estado de proyecto
+  // Modal de arranque, gestor de proyectos guardados y estado de proyecto
   const [isStartupModalOpen, setIsStartupModalOpen] = useState(true);
+  const [isSavedProjectsModalOpen, setIsSavedProjectsModalOpen] = useState(false);
   const [isProjectStarted, setIsProjectStarted] = useState(false);
   const [savedProjectAvailable, setSavedProjectAvailable] = useState<ProjectSceneState | null>(null);
 
-  // Estado de persistencia remota (MySQL / Node.js)
+  // Estado de persistencia remota (MySQL / Node.js) y guardia de cambios sin guardar
   const [savedProjectId, setSavedProjectId] = useState<string | null>(null);
   const [isSavingProject, setIsSavingProject] = useState(false);
+  const [pendingGuardedAction, setPendingGuardedAction] = useState<PendingGuardedAction | null>(
+    null
+  );
 
   // Estado de salud de los microservicios backend y análisis autoritativo
   const [backendHealth, setBackendHealth] = useState<{
@@ -120,23 +162,33 @@ export function useWorkspacePersistence({ scene, setScene, activePovCameraId, cl
     [externalNotifyToast]
   );
 
-  // Hook de auto-guardado en localStorage con debounce
-  useProjectStorage(scene, activePovCameraId, isProjectStarted);
+  // Hook de auto-guardado en localStorage aislado por usuario (incluye bandera de cambios pendientes)
+  useProjectStorage(userId, scene, activePovCameraId, isProjectStarted, hasUnsavedChanges);
 
-  // Inicialización de sesión y conexión con microservicios
+  // Sincronizar inmediatamente la bandera hasUnsavedChanges en localStorage ante recargas (F5)
+  useEffect(() => {
+    if (!isProjectStarted || !userId) return;
+    saveUnsavedChangesFlag(userId, hasUnsavedChanges);
+  }, [userId, hasUnsavedChanges, isProjectStarted]);
+
+  // Inicialización de sesión aislada por usuario y conexión con microservicios
   useEffect(() => {
     setMounted(true);
-    const stored = loadSavedProjectFromStorage();
+    const stored = loadSavedProjectFromStorage(userId);
 
     if (stored.hasStarted && stored.scene) {
       const camId = stored.activePovCameraId ?? stored.scene.cameras[0]?.id ?? null;
       onLoadScene(stored.scene, camId, false);
+      setSavedProjectId(stored.savedProjectId);
+      setHasUnsavedChanges(stored.hasUnsavedChanges);
       setIsProjectStarted(true);
       setIsStartupModalOpen(false);
     } else {
       setSavedProjectAvailable(stored.scene);
+      setSavedProjectId(null);
       setIsStartupModalOpen(true);
       onLoadScene(createEmptyProject(), null, true);
+      setHasUnsavedChanges(false);
     }
 
     (async () => {
@@ -147,7 +199,7 @@ export function useWorkspacePersistence({ scene, setScene, activePovCameraId, cl
       setBackendHealth(health);
       setCatalog(remoteCatalog);
     })();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Verificación autoritativa periódica con backend-python
   useEffect(() => {
@@ -174,48 +226,61 @@ export function useWorkspacePersistence({ scene, setScene, activePovCameraId, cl
   const handleSelectCleanProject = useCallback(() => {
     const clean = createEmptyProject();
     onLoadScene(clean, null, true);
+    setSavedProjectId(null);
+    saveRemoteProjectIdToStorage(userId, null);
+    setHasUnsavedChanges(false);
     setIsProjectStarted(true);
     setIsStartupModalOpen(false);
-    saveProjectToStorage(clean, null);
+    saveProjectToStorage(userId, clean, null, false);
     notifyToast("Proyecto limpio iniciado.");
     setTimeout(() => canvas2dRef.current?.fitToScreen(), 80);
-  }, [onLoadScene, notifyToast, canvas2dRef]);
+  }, [userId, onLoadScene, setHasUnsavedChanges, notifyToast, canvas2dRef]);
 
   const handleSelectDemoProject = useCallback(() => {
     const demo = createInitialDemoProject();
     onLoadScene(demo, "cam-01", true);
+    setSavedProjectId(null);
+    saveRemoteProjectIdToStorage(userId, null);
+    setHasUnsavedChanges(false);
     setIsProjectStarted(true);
     setIsStartupModalOpen(false);
-    saveProjectToStorage(demo, "cam-01");
+    saveProjectToStorage(userId, demo, "cam-01", false);
     notifyToast("Proyecto de ejemplo cargado.");
     setTimeout(() => canvas2dRef.current?.fitToScreen(), 80);
-  }, [onLoadScene, notifyToast, canvas2dRef]);
+  }, [userId, onLoadScene, setHasUnsavedChanges, notifyToast, canvas2dRef]);
 
   const handleResumeSavedProject = useCallback(() => {
-    const stored = loadSavedProjectFromStorage();
+    const stored = loadSavedProjectFromStorage(userId);
     if (stored.scene) {
       const camId = stored.activePovCameraId ?? stored.scene.cameras[0]?.id ?? null;
       onLoadScene(stored.scene, camId, false);
+      setSavedProjectId(stored.savedProjectId);
+      setHasUnsavedChanges(stored.hasUnsavedChanges);
       setIsProjectStarted(true);
       setIsStartupModalOpen(false);
       notifyToast("Sesión previa restaurada exitosamente.");
       setTimeout(() => canvas2dRef.current?.fitToScreen(), 80);
     }
-  }, [onLoadScene, notifyToast, canvas2dRef]);
+  }, [userId, onLoadScene, setHasUnsavedChanges, notifyToast, canvas2dRef]);
 
   // Guardado de proyecto en Base de Datos (Node.js API)
-  const handleSaveProject = useCallback(async () => {
+  const handleSaveProject = useCallback(async (): Promise<boolean> => {
     try {
       setIsSavingProject(true);
       const projectId = await CctvApiFacade.saveProjectToServer(scene, savedProjectId ?? undefined);
       setSavedProjectId(projectId);
+      saveRemoteProjectIdToStorage(userId, projectId);
+      setHasUnsavedChanges(false);
+      saveUnsavedChangesFlag(userId, false);
       notifyToast(`Proyecto '${scene.projectName}' guardado correctamente en MySQL.`);
+      return true;
     } catch (err) {
       notifyToast(`Error al guardar: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
     } finally {
       setIsSavingProject(false);
     }
-  }, [scene, savedProjectId, notifyToast]);
+  }, [userId, scene, savedProjectId, setHasUnsavedChanges, notifyToast]);
 
   // Exportación de informes técnicos (PDF / Word)
   const handleExportReport = useCallback(
@@ -263,33 +328,174 @@ export function useWorkspacePersistence({ scene, setScene, activePovCameraId, cl
     notifyToast("Proyecto descargado en formato JSON.");
   }, [scene, notifyToast]);
 
-  const handleImportJson = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-
+  const loadProjectFromJsonFile = useCallback(
+    (file: File) => {
       const reader = new FileReader();
       reader.onload = (ev) => {
         try {
           const parsed = JSON.parse(ev.target?.result as string) as ProjectSceneState;
           if (parsed && Array.isArray(parsed.cameras) && Array.isArray(parsed.walls)) {
             parsed.globalOffset3D = normalizeGlobalOffset3D(parsed.globalOffset3D);
-            applyMutation(
-              `Importar proyecto '${parsed.projectName ?? file.name}'`,
-              () => parsed
-            );
+            const camId = parsed.cameras[0]?.id ?? null;
+            onLoadScene(parsed, camId, true);
+            setSavedProjectId(null);
+            saveRemoteProjectIdToStorage(userId, null);
+            setHasUnsavedChanges(false);
+            setIsProjectStarted(true);
+            setIsStartupModalOpen(false);
+            saveProjectToStorage(userId, parsed, camId, false);
             notifyToast("Proyecto cargado exitosamente.");
             setTimeout(() => canvas2dRef.current?.fitToScreen(), 80);
+          } else {
+            notifyToast("El archivo JSON no tiene una estructura de proyecto válida.");
           }
         } catch {
           notifyToast("El archivo JSON no es válido.");
         }
       };
       reader.readAsText(file);
-      e.target.value = "";
     },
-    [applyMutation, notifyToast, canvas2dRef]
+    [userId, onLoadScene, setHasUnsavedChanges, notifyToast, canvas2dRef]
   );
+
+  const handleImportJson = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+
+      if (hasUnsavedChanges) {
+        setPendingGuardedAction({ kind: "import_json", file });
+        return;
+      }
+      loadProjectFromJsonFile(file);
+    },
+    [hasUnsavedChanges, loadProjectFromJsonFile]
+  );
+
+  // Guardia de cambios sin guardar (Unsaved Changes Guard)
+  const executeGuardedAction = useCallback(
+    (action: PendingGuardedAction) => {
+      if (action.kind === "new_project") {
+        setIsStartupModalOpen(true);
+      } else if (action.kind === "load_demo") {
+        handleSelectDemoProject();
+      } else if (action.kind === "open_saved_projects") {
+        setIsSavedProjectsModalOpen(true);
+      } else if (action.kind === "import_json") {
+        loadProjectFromJsonFile(action.file);
+      }
+    },
+    [handleSelectDemoProject, loadProjectFromJsonFile]
+  );
+
+  const requestNewProject = useCallback(() => {
+    if (hasUnsavedChanges) {
+      setPendingGuardedAction({ kind: "new_project" });
+      return;
+    }
+    setIsStartupModalOpen(true);
+  }, [hasUnsavedChanges]);
+
+  const requestSelectDemoProject = useCallback(() => {
+    if (hasUnsavedChanges) {
+      setPendingGuardedAction({ kind: "load_demo" });
+      return;
+    }
+    handleSelectDemoProject();
+  }, [hasUnsavedChanges, handleSelectDemoProject]);
+
+  const requestOpenSavedProjects = useCallback(() => {
+    if (hasUnsavedChanges) {
+      setPendingGuardedAction({ kind: "open_saved_projects" });
+      return;
+    }
+    setIsSavedProjectsModalOpen(true);
+  }, [hasUnsavedChanges]);
+
+  const handleOpenSavedProjectsFromStartup = useCallback(() => {
+    setIsStartupModalOpen(false);
+    setIsSavedProjectsModalOpen(true);
+  }, []);
+
+  const handleOpenSavedProjectFromServer = useCallback(
+    async (projectId: string): Promise<boolean> => {
+      try {
+        const remote = await CctvApiFacade.fetchProjectById(projectId);
+        const loadedScene: ProjectSceneState = {
+          projectName: remote.name || "Proyecto CCTV",
+          author: remote.author || "",
+          organization: remote.organization || "",
+          notes: remote.notes || "",
+          floorPlan: {
+            name: remote.floorPlan?.name ?? "Plano Base",
+            dataUrl: remote.floorPlan?.dataUrl ?? null,
+            widthPx: remote.floorPlan?.widthPx || 1200,
+            heightPx: remote.floorPlan?.heightPx || 750,
+            scalePxPerMeter: remote.floorPlan?.scalePxPerMeter || 25,
+          },
+          globalOffset3D: normalizeGlobalOffset3D(remote.globalOffset3D),
+          cameras: Array.isArray(remote.cameras) ? remote.cameras : [],
+          walls: Array.isArray(remote.walls) ? remote.walls : [],
+          objects: Array.isArray(remote.objects) ? remote.objects : [],
+        };
+
+        const firstCamId = loadedScene.cameras[0]?.id ?? null;
+        onLoadScene(loadedScene, firstCamId, true);
+        setSavedProjectId(remote.id);
+        saveRemoteProjectIdToStorage(userId, remote.id);
+        setHasUnsavedChanges(false);
+        saveUnsavedChangesFlag(userId, false);
+        setIsProjectStarted(true);
+        setIsStartupModalOpen(false);
+        setIsSavedProjectsModalOpen(false);
+        saveProjectToStorage(userId, loadedScene, firstCamId, false);
+        notifyToast(`Proyecto '${loadedScene.projectName}' cargado desde MySQL.`);
+        setTimeout(() => canvas2dRef.current?.fitToScreen(), 80);
+        return true;
+      } catch (err) {
+        notifyToast(
+          `Error al abrir proyecto: ${err instanceof Error ? err.message : String(err)}`
+        );
+        return false;
+      }
+    },
+    [userId, onLoadScene, setHasUnsavedChanges, notifyToast, canvas2dRef]
+  );
+
+  const handleSavedProjectDeleted = useCallback(
+    (deletedProjectId: string) => {
+      if (savedProjectId === deletedProjectId) {
+        setSavedProjectId(null);
+        saveRemoteProjectIdToStorage(userId, null);
+      }
+      notifyToast("Proyecto eliminado correctamente del servidor.");
+    },
+    [userId, savedProjectId, notifyToast]
+  );
+
+  const handleSaveAndContinue = useCallback(async () => {
+    if (!pendingGuardedAction) return;
+    const savedOk = await handleSaveProject();
+    if (!savedOk) return;
+
+    const actionToRun = pendingGuardedAction;
+    setPendingGuardedAction(null);
+    executeGuardedAction(actionToRun);
+  }, [pendingGuardedAction, handleSaveProject, executeGuardedAction]);
+
+  const handleDiscardAndContinue = useCallback(() => {
+    if (!pendingGuardedAction) return;
+    const actionToRun = pendingGuardedAction;
+    setPendingGuardedAction(null);
+    setHasUnsavedChanges(false);
+    saveUnsavedChangesFlag(userId, false);
+    executeGuardedAction(actionToRun);
+  }, [userId, pendingGuardedAction, setHasUnsavedChanges, executeGuardedAction]);
+
+  const handleCancelGuardedAction = useCallback(() => {
+    setPendingGuardedAction(null);
+  }, []);
 
   // Carga e Importación de plano arquitectónico multi-formato (PDF, PNG, JPG, JPEG, WEBP, BMP)
   const handleImportFloorplanFile = useCallback(
@@ -349,12 +555,14 @@ export function useWorkspacePersistence({ scene, setScene, activePovCameraId, cl
     async (file: File) => {
       const clean = createEmptyProject();
       onLoadScene(clean, null, true);
+      setSavedProjectId(null);
+      saveRemoteProjectIdToStorage(userId, null);
       setIsProjectStarted(true);
       setIsStartupModalOpen(false);
-      saveProjectToStorage(clean, null);
+      saveProjectToStorage(userId, clean, null, false);
       await handleImportFloorplanFile(file);
     },
-    [onLoadScene, handleImportFloorplanFile]
+    [userId, onLoadScene, handleImportFloorplanFile]
   );
 
   const handleRemoveFloorplan = useCallback(() => {
@@ -434,6 +642,51 @@ export function useWorkspacePersistence({ scene, setScene, activePovCameraId, cl
   );
 
   return {
-    catalog, setCatalog, isCatalogOpen, setIsCatalogOpen, isStartupModalOpen, setIsStartupModalOpen, isProjectStarted, setIsProjectStarted, savedProjectAvailable, savedProjectId, isSavingProject, backendHealth, backendAnalyses, setBackendAnalyses, activeAnalyses, exportingFormat, toast: internalToast, notifyToast, handleSelectCleanProject, handleSelectDemoProject, handleResumeSavedProject, handleSaveProject, handleExportReport, handleExportJson, handleImportJson, handleImportFloorplan, handleImportFloorplanFile, handleStartupFloorplanFile, handleRemoveFloorplan, handleImportPdfFloorplan: handleImportFloorplan, handleSaveCatalogItem, handleDeleteCatalogItem, handleImportCatalogCsv,
+    catalog,
+    setCatalog,
+    isCatalogOpen,
+    setIsCatalogOpen,
+    isStartupModalOpen,
+    setIsStartupModalOpen,
+    isSavedProjectsModalOpen,
+    setIsSavedProjectsModalOpen,
+    isProjectStarted,
+    setIsProjectStarted,
+    savedProjectAvailable,
+    savedProjectId,
+    isSavingProject,
+    hasUnsavedChanges,
+    pendingGuardedAction,
+    backendHealth,
+    backendAnalyses,
+    setBackendAnalyses,
+    activeAnalyses,
+    exportingFormat,
+    toast: internalToast,
+    notifyToast,
+    requestNewProject,
+    requestSelectDemoProject,
+    requestOpenSavedProjects,
+    handleOpenSavedProjectsFromStartup,
+    handleOpenSavedProjectFromServer,
+    handleSavedProjectDeleted,
+    handleSaveAndContinue,
+    handleDiscardAndContinue,
+    handleCancelGuardedAction,
+    handleSelectCleanProject,
+    handleSelectDemoProject,
+    handleResumeSavedProject,
+    handleSaveProject,
+    handleExportReport,
+    handleExportJson,
+    handleImportJson,
+    handleImportFloorplan,
+    handleImportFloorplanFile,
+    handleStartupFloorplanFile,
+    handleRemoveFloorplan,
+    handleImportPdfFloorplan: handleImportFloorplan,
+    handleSaveCatalogItem,
+    handleDeleteCatalogItem,
+    handleImportCatalogCsv,
   };
 }

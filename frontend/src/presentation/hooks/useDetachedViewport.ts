@@ -107,7 +107,9 @@ export interface UseDetachedViewportResult {
   reattachComponent: () => void;
 }
 
-export function useDetachedViewport(): UseDetachedViewportResult {
+export function useDetachedViewport(
+  userId?: string | number | null
+): UseDetachedViewportResult {
   const isComponentDetached = useSyncExternalStore(
     subscribe,
     getSnapshot,
@@ -139,9 +141,11 @@ export function useDetachedViewport(): UseDetachedViewportResult {
       return true;
     }
 
+    const uidParam =
+      userId !== null && userId !== undefined ? `?uid=${encodeURIComponent(String(userId))}` : "";
     const popup = openDetachedAppWindow({
-      url: "/detached-3d",
-      windowName: "cctv_sim_detached_3d",
+      url: `/detached-3d${uidParam}`,
+      windowName: `cctv_sim_detached_3d_${userId ?? "default"}`,
     });
 
     if (!popup) {
@@ -153,7 +157,7 @@ export function useDetachedViewport(): UseDetachedViewportResult {
     attachPopupLifecycleListeners(popup);
     emitStoreChange();
     return true;
-  }, []);
+  }, [userId]);
 
   const focusDetachedWindow = useCallback(() => {
     const popup = storeState.popupRef;

@@ -41,8 +41,14 @@ export const DetachedViewportShell: React.FC = () => {
     [activeCamera, analyses]
   );
 
-  // Hidratación inicial por REQUEST_SYNC con timeout de fallback
+  // Hidratación inicial por REQUEST_SYNC con timeout de fallback aislado por usuario (?uid=...)
   useEffect(() => {
+    const scopeUid =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("uid")
+        : null;
+    crossWindowSyncBus.setScopeUserId(scopeUid);
+
     const unsubscribe = crossWindowSyncBus.subscribe((msg) => {
       if (msg.type === "SYNC_STATE") {
         hasHydratedRef.current = true;
@@ -67,7 +73,7 @@ export const DetachedViewportShell: React.FC = () => {
 
     const fallbackTimer = window.setTimeout(() => {
       if (hasHydratedRef.current) return;
-      const saved = loadSavedProjectFromStorage();
+      const saved = loadSavedProjectFromStorage(scopeUid);
       crossWindowSyncBus.runWithRemoteSyncGuard(() => {
         if (saved.scene) {
           setScene(saved.scene);

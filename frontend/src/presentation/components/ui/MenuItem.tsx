@@ -12,6 +12,7 @@ export type MenuItemTone = "default" | "danger";
 interface MenuItemBaseProps {
   icon?: React.ReactNode;
   children: React.ReactNode;
+  rightElement?: React.ReactNode;
   tone?: MenuItemTone;
   disabled?: boolean;
   isLoading?: boolean;
@@ -38,7 +39,15 @@ const toneStyles: Record<MenuItemTone, string> = {
 };
 
 export const MenuItem: React.FC<MenuItemProps> = (props) => {
-  const { icon, children, tone = "default", disabled = false, isLoading = false, title } = props;
+  const {
+    icon,
+    children,
+    rightElement,
+    tone = "default",
+    disabled = false,
+    isLoading = false,
+    title,
+  } = props;
   const isDisabled = disabled || isLoading;
 
   const className = `flex w-full items-center justify-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors select-none ${
@@ -55,6 +64,7 @@ export const MenuItem: React.FC<MenuItemProps> = (props) => {
         )}
       </span>
       <span className="flex-1 truncate">{children}</span>
+      {rightElement && <span className="shrink-0">{rightElement}</span>}
     </>
   );
 

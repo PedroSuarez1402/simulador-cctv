@@ -31,9 +31,11 @@ export interface ExportActionsProps {
   onOpenCatalog: () => void;
   onSaveProject: () => void;
   isSavingProject?: boolean;
+  hasUnsavedChanges?: boolean;
   onExportReport: (format: "pdf" | "docx") => void;
   exportingFormat: "pdf" | "docx" | null;
   onNewProject?: () => void;
+  onOpenSavedProjects?: () => void;
   onExportJson?: () => void;
   onImportJson?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onImportFloorplan?: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -49,9 +51,11 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
   onOpenCatalog,
   onSaveProject,
   isSavingProject = false,
+  hasUnsavedChanges = false,
   onExportReport,
   exportingFormat,
   onNewProject,
+  onOpenSavedProjects,
   onExportJson,
   onImportJson,
   onImportFloorplan,
@@ -114,7 +118,12 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
             size="sm"
             onClick={() => setIsMoreMenuOpen((prev) => !prev)}
             isLoading={isSavingProject || exportingFormat !== null}
-            title="Opciones de archivo, guardado e informes"
+            className="relative"
+            title={
+              hasUnsavedChanges
+                ? "Tienes cambios sin guardar — abre Archivos para respaldar el proyecto"
+                : "Opciones de archivo, guardado e informes"
+            }
           >
             <span>
               {isSavingProject
@@ -128,6 +137,12 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
             {!isSavingProject && !exportingFormat && (
               <ChevronDown className="h-3 w-3 text-white/80 ml-0.5" />
             )}
+            {hasUnsavedChanges && !isSavingProject && !exportingFormat && (
+              <span
+                className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-[#005BAA]"
+                aria-label="Cambios sin guardar"
+              />
+            )}
           </Button>
 
           {isMoreMenuOpen && (
@@ -140,6 +155,17 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
                 <MenuItem
                   icon={<Save className="h-3.5 w-3.5 text-[#005BAA]" />}
                   isLoading={isSavingProject}
+                  rightElement={
+                    hasUnsavedChanges && !isSavingProject ? (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700"
+                        title="Cambios pendientes por guardar en MySQL"
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                        Sin guardar
+                      </span>
+                    ) : undefined
+                  }
                   onClick={() => {
                     setIsMoreMenuOpen(false);
                     onSaveProject();
@@ -147,6 +173,18 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
                 >
                   {isSavingProject ? "Guardando en servidor..." : "Guardar Proyecto"}
                 </MenuItem>
+
+                {onOpenSavedProjects && (
+                  <MenuItem
+                    icon={<Database className="h-3.5 w-3.5 text-[#005BAA]" />}
+                    onClick={() => {
+                      setIsMoreMenuOpen(false);
+                      onOpenSavedProjects();
+                    }}
+                  >
+                    Mis Proyectos Guardados
+                  </MenuItem>
+                )}
 
                 {onExportJson && (
                   <MenuItem

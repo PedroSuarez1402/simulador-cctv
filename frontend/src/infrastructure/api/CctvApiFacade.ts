@@ -11,8 +11,11 @@ import {
   PlacedSceneObject,
   PlacedWall,
   ProjectSceneState,
+  RemoteCctvProject,
+  SavedProjectSummary,
 } from "@/domain/types";
 import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
+import { getStoredAuthToken } from "@/infrastructure/auth/authClient";
 
 const NODE_API_BASE =
   process.env.NEXT_PUBLIC_NODE_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:4000/api";
@@ -24,6 +27,46 @@ export interface ReportCameraSnapshotPayload {
 }
 
 export class CctvApiFacade {
+  private static getAuthHeaders(includeJsonContentType = false): Record<string, string> {
+    const headers: Record<string, string> = {};
+    if (includeJsonContentType) {
+      headers["Content-Type"] = "application/json";
+    }
+    const token = getStoredAuthToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    return headers;
+  }
+
+  private static async extractBackendError(
+    res: Response,
+    fallbackMessage: string
+  ): Promise<string> {
+    try {
+      const rawText = await res.text();
+      if (!rawText) {
+        return `${fallbackMessage} (HTTP ${res.status})`;
+      }
+      try {
+        const parsed = JSON.parse(rawText) as {
+          error?: string;
+          detail?: string;
+          message?: string;
+        };
+        const detail = parsed.error || parsed.detail || parsed.message;
+        if (detail) {
+          return `${detail} (HTTP ${res.status})`;
+        }
+      } catch {
+        // Respuesta en texto plano o HTML
+      }
+      return `${fallbackMessage} (HTTP ${res.status}): ${rawText.slice(0, 240)}`;
+    } catch {
+      return `${fallbackMessage} (HTTP ${res.status})`;
+    }
+  }
+
   public static async checkBackendStatus(): Promise<{
     nodeOnline: boolean;
     pythonOnline: boolean;
@@ -161,33 +204,129 @@ export class CctvApiFacade {
     return res.json();
   }
 
+  public static async listSavedProjects(): Promise<SavedProjectSummary[]> {
+    let res: Response;
+    try {
+      res = await fetch(`${NODE_API_BASE}/projects`, {
+        method: "GET",
+        headers: CctvApiFacade.getAuthHeaders(false),
+        cache: "no-store",
+      });
+    } catch (networkErr) {
+      const detail =
+        networkErr instanceof Error ? networkErr.message : String(networkErr);
+      throw new Error(
+        `No se pudo conectar con el servidor Node.js (${NODE_API_BASE}): ${detail}`
+      );
+    }
+
+    if (!res.ok) {
+      const backendError = await CctvApiFacade.extractBackendError(
+        res,
+        "No se pudo obtener la lista de proyectos guardados"
+      );
+      throw new Error(backendError);
+    }
+
+    const data = (await res.json()) as { projects?: SavedProjectSummary[] };
+    return Array.isArray(data.projects) ? data.projects : [];
+  }
+
+  public static async fetchProjectById(projectId: string): Promise<RemoteCctvProject> {
+    let res: Response;
+    try {
+      res = await fetch(`${NODE_API_BASE}/projects/${encodeURIComponent(projectId)}`, {
+        method: "GET",
+        headers: CctvApiFacade.getAuthHeaders(false),
+        cache: "no-store",
+      });
+    } catch (networkErr) {
+      const detail =
+        networkErr instanceof Error ? networkErr.message : String(networkErr);
+      throw new Error(
+        `No se pudo conectar con el servidor Node.js (${NODE_API_BASE}): ${detail}`
+      );
+    }
+
+    if (!res.ok) {
+      const backendError = await CctvApiFacade.extractBackendError(
+        res,
+        "No se pudo cargar el proyecto solicitado"
+      );
+      throw new Error(backendError);
+    }
+
+    const data = (await res.json()) as { project: RemoteCctvProject };
+    return data.project;
+  }
+
+  public static async deleteProjectFromServer(projectId: string): Promise<void> {
+    let res: Response;
+    try {
+      res = await fetch(`${NODE_API_BASE}/projects/${encodeURIComponent(projectId)}`, {
+        method: "DELETE",
+        headers: CctvApiFacade.getAuthHeaders(false),
+      });
+    } catch (networkErr) {
+      const detail =
+        networkErr instanceof Error ? networkErr.message : String(networkErr);
+      throw new Error(
+        `No se pudo conectar con el servidor Node.js (${NODE_API_BASE}): ${detail}`
+      );
+    }
+
+    if (!res.ok) {
+      const backendError = await CctvApiFacade.extractBackendError(
+        res,
+        "No se pudo eliminar el proyecto en el servidor"
+      );
+      throw new Error(backendError);
+    }
+  }
+
   public static async saveProjectToServer(
     scene: ProjectSceneState,
     existingId?: string | null
   ): Promise<string> {
     const url = existingId
-      ? `${NODE_API_BASE}/projects/${existingId}`
+      ? `${NODE_API_BASE}/projects/${encodeURIComponent(existingId)}`
       : `${NODE_API_BASE}/projects`;
     const method = existingId ? "PUT" : "POST";
-    const res = await fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: existingId ?? undefined,
-        name: scene.projectName,
-        author: scene.author,
-        organization: scene.organization,
-        notes: scene.notes,
-        floorPlan: scene.floorPlan,
-        globalOffset3D: normalizeGlobalOffset3D(scene.globalOffset3D),
-        cameras: scene.cameras,
-        walls: scene.walls,
-        objects: scene.objects,
-      }),
-    });
-    if (!res.ok) {
-      throw new Error("No se pudo guardar el proyecto en el backend Node.js");
+
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method,
+        headers: CctvApiFacade.getAuthHeaders(true),
+        body: JSON.stringify({
+          id: existingId ?? undefined,
+          name: scene.projectName,
+          author: scene.author,
+          organization: scene.organization,
+          notes: scene.notes,
+          floorPlan: scene.floorPlan,
+          globalOffset3D: normalizeGlobalOffset3D(scene.globalOffset3D),
+          cameras: scene.cameras,
+          walls: scene.walls,
+          objects: scene.objects,
+        }),
+      });
+    } catch (networkErr) {
+      const detail =
+        networkErr instanceof Error ? networkErr.message : String(networkErr);
+      throw new Error(
+        `No se pudo conectar con el servidor Node.js (${NODE_API_BASE}): ${detail}`
+      );
     }
+
+    if (!res.ok) {
+      const backendError = await CctvApiFacade.extractBackendError(
+        res,
+        "No se pudo guardar el proyecto en el backend Node.js"
+      );
+      throw new Error(backendError);
+    }
+
     const data = await res.json();
     return data.project.id as string;
   }

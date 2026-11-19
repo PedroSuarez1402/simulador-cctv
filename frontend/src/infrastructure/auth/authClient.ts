@@ -9,6 +9,47 @@ const NODE_API_BASE =
 
 export const AUTH_TOKEN_STORAGE_KEY = "ans_simulador_cctv_auth_token";
 
+/**
+ * Obtiene el JWT activo priorizando sessionStorage (aislado por pestaña para soportar
+ * múltiples perfiles simultáneos en el mismo navegador) con respaldo en localStorage.
+ */
+export function getStoredAuthToken(): string | null {
+  if (typeof window === "undefined") return null;
+  const tabToken = window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+  if (tabToken) return tabToken;
+
+  const sharedToken = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+  if (sharedToken) {
+    window.sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, sharedToken);
+    return sharedToken;
+  }
+  return null;
+}
+
+/**
+ * Persiste el JWT en sessionStorage (aislado para esta pestaña) y en localStorage
+ * como referencia de inicio para pestañas nuevas.
+ */
+export function setStoredAuthToken(token: string): void {
+  if (typeof window === "undefined") return;
+  window.sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+  window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+}
+
+/**
+ * Limpia el JWT de la pestaña actual sin cerrar sesiones de otros perfiles
+ * abiertos en pestañas distintas del mismo navegador.
+ */
+export function clearStoredAuthToken(currentToken?: string | null): void {
+  if (typeof window === "undefined") return;
+  const tokenToClear = currentToken ?? window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+  window.sessionStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+  const sharedToken = window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+  if (!tokenToClear || sharedToken === tokenToClear) {
+    window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+  }
+}
+
 export class AuthClient {
   public static async fetchConfig(): Promise<AuthConfig> {
     try {
