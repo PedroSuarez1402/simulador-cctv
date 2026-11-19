@@ -25,6 +25,7 @@ import {
   useCanvasDraw,
 } from "@/presentation/hooks/useCanvasDraw";
 import { useDragAndDropHandler } from "./2d-workspace/DragAndDropHandler";
+import { Button } from "@/presentation/components/ui";
 
 export type { ActiveToolMode, SelectedEntityRef };
 
@@ -306,17 +307,19 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
             Zoom: <strong className="text-slate-900 font-semibold">{Math.round(zoom * 100)}%</strong>
           </span>
           <span className="text-slate-300">|</span>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="xs"
             onClick={onOpenScaleModal}
-            className="flex items-center gap-1.5 hover:bg-slate-100 rounded px-1.5 py-0.5 text-slate-700 transition-colors cursor-pointer"
+            className="gap-1.5 hover:bg-slate-100 rounded px-1.5 py-0.5 text-slate-700 font-mono"
             title="Haz clic para calibrar o ajustar la escala del plano"
           >
             <span>Escala:</span>
             <strong className="text-emerald-700 font-semibold underline decoration-dotted">
               {scene.floorPlan.scalePxPerMeter} px/m
             </strong>
-          </button>
+          </Button>
         </div>
       </div>
     );

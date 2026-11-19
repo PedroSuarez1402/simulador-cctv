@@ -2,12 +2,18 @@
 
 /**
  * Capa de Presentación: Modal de Gestión del Catálogo de Cámaras.
- * Permite listar, agregar, editar, eliminar modelos de cámara e importar especificaciones desde CSV.
+ * Responsabilidad Única (SRP): Administrar el listado maestro del catálogo e importación CSV,
+ * delegando el formulario de creación/edición al subcomponente CatalogEditorForm.
  */
 import React, { useState } from "react";
-import { X, Plus, Trash2, Upload, Save } from "lucide-react";
+import { X, Plus, Trash2, Upload } from "lucide-react";
 import { CameraCatalogItem } from "@/domain/types";
-import { Button, Input, Select } from "@/presentation/components/ui";
+import { Button } from "@/presentation/components/ui";
+import {
+  CatalogEditorForm,
+  CatalogFormValues,
+  SENSOR_PRESETS,
+} from "./workspace-layout/CatalogEditorForm";
 
 interface Props {
   isOpen: boolean;
@@ -20,13 +26,17 @@ interface Props {
   onImportCsv: (csvText: string) => Promise<void>;
 }
 
-const SENSOR_PRESETS: Record<string, { w: number; h: number }> = {
-  '1/3"': { w: 4.8, h: 3.6 },
-  '1/2.8"': { w: 5.37, h: 3.04 },
-  '1/2.7"': { w: 5.37, h: 3.02 },
-  '1/1.8"': { w: 7.18, h: 4.04 },
-  '1/1.2"': { w: 10.67, h: 6.0 },
-  Personalizado: { w: 5.37, h: 3.04 },
+const DEFAULT_FORM_VALUES: CatalogFormValues = {
+  brand: "OptiSec",
+  model: "ProCam-400",
+  category: "dome",
+  megapixels: 4,
+  lensSpec: "2.8-12",
+  defaultFocalMm: 2.8,
+  sensorFormatLabel: '1/2.8"',
+  sensorWidthMm: 5.37,
+  sensorHeightMm: 3.04,
+  defaultReachM: 30,
 };
 
 export function CatalogManagerModal({
@@ -38,16 +48,7 @@ export function CatalogManagerModal({
   onImportCsv,
 }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [brand, setBrand] = useState("OptiSec");
-  const [model, setModel] = useState("ProCam-400");
-  const [category, setCategory] = useState<CameraCatalogItem["category"]>("dome");
-  const [megapixels, setMegapixels] = useState(4);
-  const [lensSpec, setLensSpec] = useState("2.8-12");
-  const [defaultFocalMm, setDefaultFocalMm] = useState(2.8);
-  const [sensorFormatLabel, setSensorFormatLabel] = useState('1/2.8"');
-  const [sensorWidthMm, setSensorWidthMm] = useState(5.37);
-  const [sensorHeightMm, setSensorHeightMm] = useState(3.04);
-  const [defaultReachM, setDefaultReachM] = useState(30);
+  const [formValues, setFormValues] = useState<CatalogFormValues>(DEFAULT_FORM_VALUES);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -55,41 +56,42 @@ export function CatalogManagerModal({
 
   const startNew = () => {
     setEditingId(null);
-    setBrand("OptiSec");
-    setModel("NuevoModelo-IP");
-    setCategory("turret");
-    setMegapixels(4);
-    setLensSpec("2.8");
-    setDefaultFocalMm(2.8);
-    setSensorFormatLabel('1/2.8"');
-    setSensorWidthMm(5.37);
-    setSensorHeightMm(3.04);
-    setDefaultReachM(28);
+    setFormValues({
+      ...DEFAULT_FORM_VALUES,
+      model: "NuevoModelo-IP",
+      category: "turret",
+      lensSpec: "2.8",
+      defaultReachM: 28,
+    });
     setStatusMsg(null);
   };
 
   const selectForEdit = (item: CameraCatalogItem) => {
     setEditingId(item.id);
-    setBrand(item.brand);
-    setModel(item.model);
-    setCategory(item.category);
-    setMegapixels(item.megapixels);
-    setLensSpec(item.lensSpec);
-    setDefaultFocalMm(item.defaultFocalMm);
-    setSensorFormatLabel(item.sensorFormatLabel);
-    setSensorWidthMm(item.sensorWidthMm);
-    setSensorHeightMm(item.sensorHeightMm);
-    setDefaultReachM(item.defaultReachM);
+    setFormValues({
+      brand: item.brand,
+      model: item.model,
+      category: item.category,
+      megapixels: item.megapixels,
+      lensSpec: item.lensSpec,
+      defaultFocalMm: item.defaultFocalMm,
+      sensorFormatLabel: item.sensorFormatLabel,
+      sensorWidthMm: item.sensorWidthMm,
+      sensorHeightMm: item.sensorHeightMm,
+      defaultReachM: item.defaultReachM,
+    });
     setStatusMsg(null);
   };
 
   const handleSensorPresetChange = (label: string) => {
-    setSensorFormatLabel(label);
     const preset = SENSOR_PRESETS[label];
-    if (preset && label !== "Personalizado") {
-      setSensorWidthMm(preset.w);
-      setSensorHeightMm(preset.h);
-    }
+    setFormValues((prev) => ({
+      ...prev,
+      sensorFormatLabel: label,
+      ...(preset && label !== "Personalizado"
+        ? { sensorWidthMm: preset.w, sensorHeightMm: preset.h }
+        : {}),
+    }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -97,19 +99,7 @@ export function CatalogManagerModal({
     setBusy(true);
     setStatusMsg(null);
     try {
-      await onSaveItem({
-        id: editingId ?? undefined,
-        brand,
-        model,
-        category,
-        megapixels,
-        lensSpec,
-        defaultFocalMm,
-        sensorFormatLabel,
-        sensorWidthMm,
-        sensorHeightMm,
-        defaultReachM,
-      });
+      await onSaveItem({ id: editingId ?? undefined, ...formValues });
       setStatusMsg(
         editingId
           ? "Modelo actualizado y sincronizado con las cámaras desplegadas en el plano."
@@ -142,8 +132,8 @@ export function CatalogManagerModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs animate-fadeIn">
       <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-800 shadow-2xl">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50/80">
+        {/* Cabecera fija */}
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50/80">
           <div>
             <h2 className="text-base font-bold text-slate-900">
               Catálogo Técnico de Cámaras (Sincronizado en Tiempo Real)
@@ -160,9 +150,9 @@ export function CatalogManagerModal({
           />
         </div>
 
-        {/* Body */}
+        {/* Cuerpo desplazable */}
         <div className="grid flex-1 grid-cols-1 gap-5 overflow-y-auto p-6 md:grid-cols-12">
-          {/* Left: Catalog Table */}
+          {/* Izquierda: Tabla del Catálogo */}
           <div className="flex flex-col gap-3 md:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Button
@@ -235,135 +225,16 @@ export function CatalogManagerModal({
             </div>
           </div>
 
-          {/* Right: Specification Editor Form */}
-          <form
+          {/* Derecha: Formulario de Edición Técnica */}
+          <CatalogEditorForm
+            editingId={editingId}
+            values={formValues}
+            busy={busy}
+            statusMsg={statusMsg}
+            onChange={(patch) => setFormValues((prev) => ({ ...prev, ...patch }))}
+            onSensorPresetChange={handleSensorPresetChange}
             onSubmit={handleSubmit}
-            className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-5 shadow-2xs md:col-span-5"
-          >
-            <h3 className="text-sm font-bold text-slate-900">
-              {editingId ? "Editar Especificación Técnica" : "Crear Nuevo Modelo en Catálogo"}
-            </h3>
-
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <Input
-                label="Fabricante / Línea"
-                required
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
-              />
-
-              <Input
-                label="Modelo"
-                required
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-              />
-
-              <Select
-                label="Formato Carcasa"
-                value={category}
-                onChange={(e) =>
-                  setCategory(e.target.value as CameraCatalogItem["category"])
-                }
-                options={[
-                  { value: "dome", label: "Domo" },
-                  { value: "turret", label: "Turret" },
-                  { value: "bullet", label: "Bullet" },
-                  { value: "ptz", label: "PTZ" },
-                  { value: "box", label: "Box" },
-                ]}
-              />
-
-              <Input
-                label="Resolución (Megapíxeles)"
-                type="number"
-                step="0.5"
-                min={0.5}
-                max={64}
-                required
-                value={megapixels}
-                onChange={(e) => setMegapixels(parseFloat(e.target.value) || 2)}
-              />
-
-              <Input
-                label="Lente mm (ej. 2.8 o 2.8-12)"
-                required
-                value={lensSpec}
-                onChange={(e) => setLensSpec(e.target.value)}
-              />
-
-              <Input
-                label="Focal Inicial (mm)"
-                type="number"
-                step="0.1"
-                min={0.8}
-                max={250}
-                required
-                value={defaultFocalMm}
-                onChange={(e) => setDefaultFocalMm(parseFloat(e.target.value) || 2.8)}
-              />
-
-              <Select
-                label="Formato Sensor"
-                value={sensorFormatLabel}
-                onChange={(e) => handleSensorPresetChange(e.target.value)}
-                options={Object.keys(SENSOR_PRESETS).map((k) => ({
-                  value: k,
-                  label: k,
-                }))}
-              />
-
-              <Input
-                label="Alcance Base (m)"
-                type="number"
-                step="1"
-                min={4}
-                max={250}
-                required
-                value={defaultReachM}
-                onChange={(e) => setDefaultReachM(parseFloat(e.target.value) || 25)}
-              />
-
-              <Input
-                label="Ancho Sensor (mm)"
-                type="number"
-                step="0.01"
-                min={1.2}
-                max={36}
-                required
-                value={sensorWidthMm}
-                onChange={(e) => setSensorWidthMm(parseFloat(e.target.value) || 5.37)}
-              />
-
-              <Input
-                label="Alto Sensor (mm)"
-                type="number"
-                step="0.01"
-                min={0.9}
-                max={24}
-                required
-                value={sensorHeightMm}
-                onChange={(e) => setSensorHeightMm(parseFloat(e.target.value) || 3.04)}
-              />
-            </div>
-
-            {statusMsg && (
-              <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800 font-medium">
-                {statusMsg}
-              </div>
-            )}
-
-            <Button
-              type="submit"
-              variant="success"
-              size="md"
-              isLoading={busy}
-              icon={<Save className="h-4 w-4" />}
-              className="mt-auto"
-            >
-              {editingId ? "Guardar y Sincronizar" : "Agregar al Catálogo"}
-            </Button>
-          </form>
+          />
         </div>
       </div>
     </div>
