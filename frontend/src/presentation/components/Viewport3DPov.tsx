@@ -61,6 +61,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
   ref
 ) {
   const [viewMode, setViewMode] = useState<"pov" | "orbit">("pov");
+  const [showPovHud, setShowPovHud] = useState(true);
   const [simulateResolution, setSimulateResolution] = useState(true);
   const [nightIrMode, setNightIrMode] = useState(false);
   const [digitalZoom, setDigitalZoom] = useState(1.0);
@@ -256,6 +257,8 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
         cameras={scene.cameras}
         activeCameraId={activeCamera?.id ?? null}
         onSelectCamera={onSelectCamera}
+        showPovHud={showPovHud}
+        onTogglePovHud={() => setShowPovHud((prev) => !prev)}
       />
 
       {/* Montura WebGL Three.js */}
@@ -266,7 +269,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
           className={`h-full w-full ${nightIrMode ? " saturate-50 contrast-125" : ""}`}
         />
 
-        {viewMode === "pov" && (
+        {viewMode === "pov" && showPovHud && (
           <Viewport3DPovOverlay
             activeCamera={activeCamera}
             sensorBadge={sensorBadge}

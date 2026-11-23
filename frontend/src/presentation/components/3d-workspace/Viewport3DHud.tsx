@@ -5,6 +5,7 @@
  * visibles y controles de degradación de sensor / modo nocturno IR / zoom digital).
  */
 import React from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { PlacedCamera } from "@/domain/types";
 import { Button, Select } from "@/presentation/components/ui";
 
@@ -23,6 +24,8 @@ export interface Viewport3DToolbarProps {
   cameras: PlacedCamera[];
   activeCameraId: string | null;
   onSelectCamera: (cameraId: string) => void;
+  showPovHud: boolean;
+  onTogglePovHud: () => void;
 }
 
 export const Viewport3DToolbar: React.FC<Viewport3DToolbarProps> = ({
@@ -31,24 +34,55 @@ export const Viewport3DToolbar: React.FC<Viewport3DToolbarProps> = ({
   cameras,
   activeCameraId,
   onSelectCamera,
+  showPovHud,
+  onTogglePovHud,
 }) => {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 shadow-2xs">
-      <div className="flex items-center gap-1.5">
-        <Button
-          variant={viewMode === "pov" ? "primary" : "secondary"}
-          size="sm"
-          onClick={() => onChangeViewMode("pov")}
-        >
-          POV Exacto Cámara
-        </Button>
-        <Button
-          variant={viewMode === "orbit" ? "primary" : "secondary"}
-          size="sm"
-          onClick={() => onChangeViewMode("orbit")}
-        >
-          Entorno 3D Global
-        </Button>
+    <div className="flex flex-col gap-1.5 border-b border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 shadow-2xs">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant={viewMode === "pov" ? "primary" : "secondary"}
+            size="sm"
+            onClick={() => onChangeViewMode("pov")}
+          >
+            POV Exacto Cámara
+          </Button>
+          <Button
+            variant={viewMode === "orbit" ? "primary" : "secondary"}
+            size="sm"
+            onClick={() => onChangeViewMode("orbit")}
+          >
+            Entorno 3D Global
+          </Button>
+        </div>
+
+        {viewMode === "pov" && (
+          <Button
+            type="button"
+            variant={showPovHud ? "outline" : "primary"}
+            size="icon-sm"
+            onClick={onTogglePovHud}
+            aria-pressed={!showPovHud}
+            aria-label={
+              showPovHud
+                ? "Ocultar información de reconocimiento y controles sobre el 3D"
+                : "Mostrar información de reconocimiento y controles sobre el 3D"
+            }
+            title={
+              showPovHud
+                ? "Ocultar información de reconocimiento (vista limpia 3D)"
+                : "Mostrar información de reconocimiento y controles"
+            }
+            icon={
+              showPovHud ? (
+                <Eye className="h-3.5 w-3.5" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5" />
+              )
+            }
+          />
+        )}
       </div>
 
       <div className="flex items-center gap-1.5">
