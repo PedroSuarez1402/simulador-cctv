@@ -3,9 +3,14 @@ Capa de Presentación: Controlador de Simulación Óptica y Visibilidad DORI.
 Transforma las solicitudes HTTP en entidades de dominio y coordina el cálculo óptico y de oclusión.
 """
 from typing import Optional
+from app.application.datasheet_parser_service import DatasheetParserService
 from app.application.simulation_service import OpticalSimulationService
 from app.domain.entities.camera import CameraOpticalInput
 from app.domain.entities.geometry import ObstacleBox, WallSegment
+from app.presentation.schemas.datasheet_schemas import (
+    ParseDatasheetRequest,
+    ParseDatasheetResponse,
+)
 from app.presentation.schemas.simulation_schemas import (
     CameraAnalysisSchema,
     DoriBandSchema,
@@ -15,10 +20,23 @@ from app.presentation.schemas.simulation_schemas import (
 
 
 class SimulationController:
-    """Controlador que expone endpoints para cálculo óptico IEC 62676-4 y trazado de visibilidad 2D."""
+    """Controlador que expone endpoints para cálculo óptico IEC 62676-4, visibilidad 2D y extracción de Datasheets PDF."""
 
-    def __init__(self, sim_service: Optional[OpticalSimulationService] = None) -> None:
+    def __init__(
+        self,
+        sim_service: Optional[OpticalSimulationService] = None,
+        datasheet_parser: Optional[DatasheetParserService] = None,
+    ) -> None:
         self._sim_service = sim_service or OpticalSimulationService()
+        self._datasheet_parser = datasheet_parser or DatasheetParserService()
+
+    def parse_datasheet(self, req: ParseDatasheetRequest) -> ParseDatasheetResponse:
+        """Extrae parámetros ópticos y candidatos de cámaras desde un Datasheet PDF en Base64 o texto."""
+        return self._datasheet_parser.parse_pdf_or_text(
+            pdf_base64=req.pdf_base64,
+            raw_text=req.raw_text,
+            filename=req.filename,
+        )
 
     def analyze_optics(self, req: SceneAnalyzeRequest) -> SceneAnalyzeResponse:
         """Convierte los esquemas de entrada en entidades de dominio y calcula cobertura DORI y polígonos de oclusión."""
@@ -39,6 +57,10 @@ class SimulationController:
                 vertical_pixels=c.vertical_pixels,
                 max_reach_m=c.max_reach_m,
                 target_height_m=c.target_height_m,
+                default_focal_mm=c.default_focal_mm,
+                official_hfov_deg=c.official_hfov_deg,
+                official_vfov_deg=c.official_vfov_deg,
+                ir_range_m=c.ir_range_m,
             )
             for c in req.cameras
         ]

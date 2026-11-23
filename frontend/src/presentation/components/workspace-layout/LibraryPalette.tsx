@@ -16,9 +16,8 @@ import {
 } from "lucide-react";
 import {
   CameraCatalogItem,
-  GLB_OBJECT_PRESETS,
-  GlbObjectType,
-  GlbPresetDefinition,
+  DEFAULT_LOCAL_SCENE_OBJECT_CATALOG,
+  SceneObjectCatalogItem,
 } from "@/domain/types";
 import { ActiveToolMode } from "@/presentation/hooks/useCanvasDraw";
 import { Button } from "@/presentation/components/ui";
@@ -27,11 +26,12 @@ import { SearchablePaletteDropdown } from "./SearchablePaletteDropdown";
 
 export interface LibraryPaletteProps {
   catalog: CameraCatalogItem[];
+  objectsCatalog?: SceneObjectCatalogItem[];
   setToolMode: (mode: ActiveToolMode) => void;
   onCustomGlbUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onSelectDemoProject: () => void;
   onQuickAddCamera?: (catalogId: string) => void;
-  onQuickAddObject?: (presetType: GlbObjectType) => void;
+  onQuickAddObject?: (presetOrCatalogId: string) => void;
   onImportFloorplan?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   hasFloorplan?: boolean;
   onRemoveFloorplan?: () => void;
@@ -40,6 +40,7 @@ export interface LibraryPaletteProps {
 
 export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
   catalog,
+  objectsCatalog = DEFAULT_LOCAL_SCENE_OBJECT_CATALOG,
   onCustomGlbUpload,
   onSelectDemoProject,
   onQuickAddCamera,
@@ -55,8 +56,8 @@ export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
   const [cameraSearchQuery, setCameraSearchQuery] = useState("");
 
   // Estado para el selector de Objetos 3D
-  const [selectedObjectType, setSelectedObjectType] = useState<GlbObjectType>(
-    GLB_OBJECT_PRESETS[0]?.type || "person"
+  const [selectedObjectId, setSelectedObjectId] = useState<string>(
+    objectsCatalog[0]?.id || DEFAULT_LOCAL_SCENE_OBJECT_CATALOG[0]?.id || ""
   );
   const [isObjectDropdownOpen, setIsObjectDropdownOpen] = useState(false);
   const [objectSearchQuery, setObjectSearchQuery] = useState("");
@@ -79,24 +80,25 @@ export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
     );
   }, [catalog, cameraSearchQuery]);
 
-  const activeObject = useMemo<GlbPresetDefinition | null>(
+  const activeObject = useMemo<SceneObjectCatalogItem | null>(
     () =>
-      GLB_OBJECT_PRESETS.find((p) => p.type === selectedObjectType) ||
-      GLB_OBJECT_PRESETS[0] ||
+      objectsCatalog.find((p) => p.id === selectedObjectId) ||
+      objectsCatalog[0] ||
       null,
-    [selectedObjectType]
+    [objectsCatalog, selectedObjectId]
   );
 
   const filteredObjects = useMemo(() => {
-    if (!objectSearchQuery.trim()) return GLB_OBJECT_PRESETS;
+    if (!objectSearchQuery.trim()) return objectsCatalog;
     const q = objectSearchQuery.toLowerCase();
-    return GLB_OBJECT_PRESETS.filter(
+    return objectsCatalog.filter(
       (p) =>
-        p.label.toLowerCase().includes(q) ||
-        p.type.toLowerCase().includes(q) ||
+        p.name.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        p.typeKey.toLowerCase().includes(q) ||
         (p.blocksVision ? "ocluye bloquea" : "objetivo persona").includes(q)
     );
-  }, [objectSearchQuery]);
+  }, [objectsCatalog, objectSearchQuery]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -228,15 +230,15 @@ export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
         <div className="mb-1.5 flex items-center justify-between">
           <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
             <Box className="h-3 w-3 text-emerald-600" />
-            <span>Objetos 3D ({GLB_OBJECT_PRESETS.length})</span>
+            <span>Objetos 3D ({objectsCatalog.length})</span>
           </span>
           <span className="text-[10px] text-slate-400">Arrastrar o añadir</span>
         </div>
 
-        <SearchablePaletteDropdown<GlbPresetDefinition>
+        <SearchablePaletteDropdown<SceneObjectCatalogItem>
           items={filteredObjects}
           selectedItem={activeObject}
-          getItemId={(obj) => obj.type}
+          getItemId={(obj) => obj.id}
           isOpen={isObjectDropdownOpen}
           onToggleOpen={() => {
             setIsObjectDropdownOpen((prev) => !prev);
@@ -249,14 +251,14 @@ export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
           emptySearchLabel="No se encontraron objetos con"
           placeholder="Seleccionar objeto..."
           accentTone="emerald"
-          onSelect={(obj) => setSelectedObjectType(obj.type)}
+          onSelect={(obj) => setSelectedObjectId(obj.id)}
           onDragStartItem={(e, obj) => {
-            e.dataTransfer.setData("application/x-cctv-preset-type", obj.type);
+            e.dataTransfer.setData("application/x-cctv-preset-type", obj.id);
           }}
           renderTriggerContent={(obj) => (
             <div className="flex items-center gap-2 min-w-0">
               <Box className="h-4 w-4 shrink-0" style={{ color: obj.accentHex }} />
-              <span className="font-semibold text-slate-900 truncate">{obj.label}</span>
+              <span className="font-semibold text-slate-900 truncate">{obj.name}</span>
               <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-medium text-slate-500 ml-auto shrink-0">
                 {obj.blocksVision ? "Ocluye" : "Objetivo"}
               </span>
@@ -266,7 +268,7 @@ export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
             <>
               <div className="flex items-center gap-2 min-w-0">
                 <Box className="h-3.5 w-3.5 shrink-0" style={{ color: obj.accentHex }} />
-                <span className="truncate">{obj.label}</span>
+                <span className="truncate">{obj.name}</span>
                 {isSelected && <Check className="h-3 w-3 text-emerald-600 shrink-0" />}
               </div>
               <span className="text-[10px] font-medium text-slate-400 shrink-0">
@@ -280,7 +282,7 @@ export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
           <div
             draggable
             onDragStart={(e) => {
-              e.dataTransfer.setData("application/x-cctv-preset-type", activeObject.type);
+              e.dataTransfer.setData("application/x-cctv-preset-type", activeObject.id);
             }}
             className="mt-2 flex flex-col gap-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-2.5 shadow-2xs transition hover:border-emerald-500 hover:bg-emerald-50/70 cursor-grab active:cursor-grabbing group"
             title="Arrastra este modelo al plano"
@@ -290,7 +292,7 @@ export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
                 <GripVertical className="h-4 w-4 text-emerald-500 shrink-0 group-hover:text-emerald-700" />
                 <Box className="h-3.5 w-3.5 shrink-0" style={{ color: activeObject.accentHex }} />
                 <span className="font-bold text-slate-900 truncate text-xs">
-                  {activeObject.label}
+                  {activeObject.name}
                 </span>
               </div>
               <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 shrink-0">
@@ -312,7 +314,7 @@ export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
                   type="button"
                   variant="outline"
                   size="xs"
-                  onClick={() => onQuickAddObject(activeObject.type)}
+                  onClick={() => onQuickAddObject(activeObject.id)}
                   icon={<Plus className="h-3 w-3" />}
                   className="border-emerald-200 text-emerald-700 hover:bg-emerald-600 hover:text-white hover:border-emerald-600 font-semibold"
                   title="Añadir este objeto al centro del plano"

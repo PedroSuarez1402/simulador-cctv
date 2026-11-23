@@ -7,12 +7,14 @@ import {
   CameraAnalysisResult,
   CameraCatalogItem,
   DEFAULT_LOCAL_CATALOG,
+  DEFAULT_LOCAL_SCENE_OBJECT_CATALOG,
   PlacedCamera,
   PlacedSceneObject,
   PlacedWall,
   ProjectSceneState,
   RemoteCctvProject,
   SavedProjectSummary,
+  SceneObjectCatalogItem,
 } from "@/domain/types";
 import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
 import { getStoredAuthToken } from "@/infrastructure/auth/authClient";
@@ -24,6 +26,58 @@ export interface ReportCameraSnapshotPayload {
   camera: PlacedCamera;
   analysis: CameraAnalysisResult;
   povSnapshotDataUrl: string | null;
+}
+
+export interface ExcelRowErrorDto {
+  rowNumber: number;
+  modelLabel: string;
+  reason: string;
+}
+
+export interface ExcelCatalogImportSummary {
+  createdCount: number;
+  updatedCount: number;
+  errorCount: number;
+  errors: ExcelRowErrorDto[];
+  items: CameraCatalogItem[];
+}
+
+export interface DatasheetCandidateDto {
+  brand: string;
+  model: string;
+  partNumber: string | null;
+  category: CameraCatalogItem["category"];
+  megapixels: number;
+  resolutionWidthPx: number;
+  resolutionHeightPx: number;
+  sensorFormatLabel: string;
+  sensorWidthMm: number;
+  sensorHeightMm: number;
+  lensType: NonNullable<CameraCatalogItem["lensType"]>;
+  lensSpec: string;
+  minFocalMm: number;
+  maxFocalMm: number;
+  defaultFocalMm: number;
+  officialHfovDeg: number | null;
+  officialVfovDeg: number | null;
+  irRangeM: number;
+  defaultReachM: number;
+  wdrDb: number | null;
+  ipRating: string | null;
+  ikRating: string | null;
+  powerSpec: string | null;
+  detectedFields: string[];
+  attentionFields: string[];
+  notes: string[];
+}
+
+export interface DatasheetParseSummary {
+  vendorDetected: string;
+  baseModelDetected: string;
+  pageCount: number;
+  variantMode: "fixed_variants" | "varifocal_single" | "single_fixed";
+  candidates: DatasheetCandidateDto[];
+  warnings: string[];
 }
 
 export class CctvApiFacade {
@@ -59,9 +113,17 @@ export class CctvApiFacade {
           return `${detail} (HTTP ${res.status})`;
         }
       } catch {
-        // Respuesta en texto plano o HTML
+        // Respuesta en texto plano o HTML (ej. página 404 por defecto de Express)
       }
-      return `${fallbackMessage} (HTTP ${res.status}): ${rawText.slice(0, 240)}`;
+      const preMatch = rawText.match(/<pre>([\s\S]*?)<\/pre>/i);
+      const cleanedText = (preMatch ? preMatch[1] : rawText.replace(/<[^>]+>/g, " "))
+        .replace(/\s+/g, " ")
+        .trim();
+
+      if (res.status === 404 && /Cannot\s+(GET|POST|PUT|DELETE)\s+\/api\//i.test(cleanedText)) {
+        return `${fallbackMessage} (HTTP 404: ${cleanedText}). Reinicia backend-node y backend-python para cargar las nuevas rutas.`;
+      }
+      return `${fallbackMessage} (HTTP ${res.status}): ${cleanedText.slice(0, 240)}`;
     } catch {
       return `${fallbackMessage} (HTTP ${res.status})`;
     }
@@ -106,35 +168,163 @@ export class CctvApiFacade {
 
     const res = await fetch(url, {
       method,
-      headers: { "Content-Type": "application/json" },
+      headers: CctvApiFacade.getAuthHeaders(true),
       body: JSON.stringify(item),
     });
     if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Error guardando modelo en catálogo: ${text}`);
+      const msg = await CctvApiFacade.extractBackendError(
+        res,
+        "Error guardando modelo en catálogo"
+      );
+      throw new Error(msg);
     }
     return res.json();
   }
 
   public static async deleteCatalogItem(id: string): Promise<void> {
-    const res = await fetch(`${NODE_API_BASE}/catalog/${id}`, { method: "DELETE" });
+    const res = await fetch(`${NODE_API_BASE}/catalog/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: CctvApiFacade.getAuthHeaders(false),
+    });
     if (!res.ok) {
-      throw new Error("No se pudo eliminar el modelo del catálogo");
+      const msg = await CctvApiFacade.extractBackendError(
+        res,
+        "No se pudo eliminar el modelo del catálogo"
+      );
+      throw new Error(msg);
     }
   }
 
   public static async importCatalogCsv(csvText: string): Promise<CameraCatalogItem[]> {
     const res = await fetch(`${NODE_API_BASE}/catalog/import-csv`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: CctvApiFacade.getAuthHeaders(true),
       body: JSON.stringify({ csvText }),
     });
     if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Error importando CSV: ${text}`);
+      const msg = await CctvApiFacade.extractBackendError(res, "Error importando CSV");
+      throw new Error(msg);
     }
     const data = await res.json();
     return data.items ?? [];
+  }
+
+  public static async downloadCatalogExcelTemplate(): Promise<void> {
+    const res = await fetch(`${NODE_API_BASE}/catalog/excel-template`, {
+      method: "GET",
+      headers: CctvApiFacade.getAuthHeaders(false),
+    });
+    if (!res.ok) {
+      const msg = await CctvApiFacade.extractBackendError(
+        res,
+        "No se pudo descargar la plantilla Excel (.xlsx)"
+      );
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "Plantilla_Catalogo_Camaras_CCTV.xlsx";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+  }
+
+  public static async importCatalogExcel(
+    xlsxBase64: string
+  ): Promise<ExcelCatalogImportSummary> {
+    const res = await fetch(`${NODE_API_BASE}/catalog/import-excel`, {
+      method: "POST",
+      headers: CctvApiFacade.getAuthHeaders(true),
+      body: JSON.stringify({ xlsxBase64 }),
+    });
+    if (!res.ok) {
+      const msg = await CctvApiFacade.extractBackendError(
+        res,
+        "Error importando plantilla Excel (.xlsx)"
+      );
+      throw new Error(msg);
+    }
+    return res.json();
+  }
+
+  public static async parseCatalogDatasheetPdf(
+    pdfBase64: string,
+    filename: string
+  ): Promise<DatasheetParseSummary> {
+    const res = await fetch(`${NODE_API_BASE}/catalog/parse-datasheet`, {
+      method: "POST",
+      headers: CctvApiFacade.getAuthHeaders(true),
+      body: JSON.stringify({ pdfBase64, filename }),
+    });
+    if (!res.ok) {
+      const msg = await CctvApiFacade.extractBackendError(
+        res,
+        "No se pudo analizar el Datasheet PDF"
+      );
+      throw new Error(msg);
+    }
+    return res.json();
+  }
+
+  public static async fetchSceneObjectCatalog(): Promise<SceneObjectCatalogItem[]> {
+    try {
+      const res = await fetch(`${NODE_API_BASE}/catalog/objects`, { cache: "no-store" });
+      if (!res.ok) return DEFAULT_LOCAL_SCENE_OBJECT_CATALOG;
+      const data = await res.json();
+      return Array.isArray(data.items) && data.items.length > 0
+        ? data.items
+        : DEFAULT_LOCAL_SCENE_OBJECT_CATALOG;
+    } catch {
+      return DEFAULT_LOCAL_SCENE_OBJECT_CATALOG;
+    }
+  }
+
+  public static async saveSceneObjectCatalogItem(
+    item: Omit<SceneObjectCatalogItem, "id" | "isBuiltIn"> & {
+      id?: string;
+      isBuiltIn?: boolean;
+    }
+  ): Promise<SceneObjectCatalogItem> {
+    const isUpdate = Boolean(item.id);
+    const url = isUpdate
+      ? `${NODE_API_BASE}/catalog/objects/${encodeURIComponent(String(item.id))}`
+      : `${NODE_API_BASE}/catalog/objects`;
+    const method = isUpdate ? "PUT" : "POST";
+
+    const res = await fetch(url, {
+      method,
+      headers: CctvApiFacade.getAuthHeaders(true),
+      body: JSON.stringify(item),
+    });
+    if (!res.ok) {
+      const msg = await CctvApiFacade.extractBackendError(
+        res,
+        "Error guardando objeto 3D en catálogo"
+      );
+      throw new Error(msg);
+    }
+    const data = (await res.json()) as { item: SceneObjectCatalogItem };
+    return data.item;
+  }
+
+  public static async deleteSceneObjectCatalogItem(id: string): Promise<void> {
+    const res = await fetch(
+      `${NODE_API_BASE}/catalog/objects/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+        headers: CctvApiFacade.getAuthHeaders(false),
+      }
+    );
+    if (!res.ok) {
+      const msg = await CctvApiFacade.extractBackendError(
+        res,
+        "No se pudo eliminar el objeto 3D del catálogo"
+      );
+      throw new Error(msg);
+    }
   }
 
   public static async analyzeSceneOnBackend(

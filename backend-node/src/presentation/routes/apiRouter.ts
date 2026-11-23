@@ -27,12 +27,21 @@ export function createApiRouter(facade = new CctvSimulationFacade()): Router {
   // --- Diagnóstico de Sistema ---
   router.get("/health", systemController.getHealth);
 
-  // --- Catálogo de Cámaras ---
+  // --- Catálogo Global de Cámaras y Objetos 3D (Lectura Global, Escritura Auditada) ---
   router.get("/catalog", catalogController.list);
-  router.post("/catalog", catalogController.create);
-  router.put("/catalog/:id", catalogController.update);
-  router.delete("/catalog/:id", catalogController.delete);
-  router.post("/catalog/import-csv", catalogController.importCsv);
+  router.get("/catalog/excel-template", catalogController.downloadExcelTemplate);
+  router.post("/catalog", requireAuth, catalogController.create);
+  router.put("/catalog/:id", requireAuth, catalogController.update);
+  router.delete("/catalog/:id", requireAuth, catalogController.delete);
+  router.post("/catalog/import-csv", requireAuth, catalogController.importCsv);
+  router.post("/catalog/import-excel", requireAuth, catalogController.importExcel);
+  router.post("/catalog/parse-datasheet", requireAuth, catalogController.parseDatasheet);
+  router.post("/optics/parse-datasheet", requireAuth, catalogController.parseDatasheet);
+
+  router.get("/catalog/objects", catalogController.listObjects);
+  router.post("/catalog/objects", requireAuth, catalogController.createObject);
+  router.put("/catalog/objects/:id", requireAuth, catalogController.updateObject);
+  router.delete("/catalog/objects/:id", requireAuth, catalogController.deleteObject);
 
   // --- Proyectos CCTV (Protegidos por JWT y aislados por user_id) ---
   router.get("/projects", requireAuth, projectController.list);

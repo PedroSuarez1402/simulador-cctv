@@ -14,6 +14,7 @@ import {
   PlacedSceneObject,
   PlacedWall,
   ProjectSceneState,
+  SceneObjectCatalogItem,
   WallShapeType,
   WallType,
 } from "@/domain/types";
@@ -276,6 +277,11 @@ export function useWorkspaceState({
           sensorWidthMm: item.sensorWidthMm,
           sensorHeightMm: item.sensorHeightMm,
           megapixels: item.megapixels,
+          resolutionWidthPx: item.resolutionWidthPx,
+          resolutionHeightPx: item.resolutionHeightPx,
+          officialHfovDeg: item.officialHfovDeg ?? null,
+          officialVfovDeg: item.officialVfovDeg ?? null,
+          irRangeM: item.irRangeM,
           lensSpec: item.lensSpec,
           maxReachM: item.defaultReachM || 25.0,
           colorHex: "#0ea5e9",
@@ -300,26 +306,59 @@ export function useWorkspaceState({
     [handleDropCameraItem]
   );
 
-  // Manejador Drag & Drop para objetos 3D predefinidos
+  // Manejador Drag & Drop para objetos 3D (del catálogo global o presets base)
   const handleDropGlbPreset = useCallback(
-    (presetType: string, xMeters: number, yMeters: number) => {
-      const preset = GLB_OBJECT_PRESETS.find((p) => p.type === presetType);
-      if (!preset) return;
+    (
+      presetOrCatalogId: string,
+      xMeters: number,
+      yMeters: number,
+      objectsCatalogList?: SceneObjectCatalogItem[]
+    ) => {
+      const fromCatalog = objectsCatalogList?.find(
+        (item) => item.id === presetOrCatalogId || item.typeKey === presetOrCatalogId
+      );
+      const fromPresets = GLB_OBJECT_PRESETS.find((p) => p.type === presetOrCatalogId);
+
+      const resolved = fromCatalog
+        ? {
+            type: (GLB_OBJECT_PRESETS.some((p) => p.type === fromCatalog.typeKey)
+              ? fromCatalog.typeKey
+              : "custom_glb") as GlbObjectType,
+            label: fromCatalog.name,
+            glbUrl: fromCatalog.glbUrl,
+            widthM: fromCatalog.widthM,
+            depthM: fromCatalog.depthM,
+            heightM: fromCatalog.heightM,
+            blocksVision: fromCatalog.blocksVision,
+          }
+        : fromPresets
+          ? {
+              type: fromPresets.type,
+              label: fromPresets.label,
+              glbUrl: fromPresets.glbUrl,
+              widthM: fromPresets.widthM,
+              depthM: fromPresets.depthM,
+              heightM: fromPresets.heightM,
+              blocksVision: fromPresets.blocksVision,
+            }
+          : null;
+
+      if (!resolved) return;
 
       const newId = `obj-${Date.now().toString(36).slice(-5)}`;
-      applyMutation(`Agregar ${preset.label}`, (draft) => {
+      applyMutation(`Agregar ${resolved.label}`, (draft) => {
         draft.objects.push({
           id: newId,
-          type: preset.type,
-          label: preset.label,
-          glbUrl: preset.glbUrl,
+          type: resolved.type,
+          label: resolved.label,
+          glbUrl: resolved.glbUrl,
           xMeters,
           yMeters,
-          widthM: preset.widthM,
-          depthM: preset.depthM,
-          heightM: preset.heightM,
+          widthM: resolved.widthM,
+          depthM: resolved.depthM,
+          heightM: resolved.heightM,
           rotationDeg: 0,
-          blocksVision: preset.blocksVision,
+          blocksVision: resolved.blocksVision,
         });
         return draft;
       });

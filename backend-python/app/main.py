@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core import register_exception_handlers, settings
 from app.presentation.routes import router
+from app.presentation.routes.simulation_routes import router as simulation_router
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -26,6 +27,7 @@ app.add_middleware(
 register_exception_handlers(app)
 
 app.include_router(router)
+app.include_router(simulation_router, prefix="/api", tags=["cctv-optics-compat"])
 
 
 if __name__ == "__main__":

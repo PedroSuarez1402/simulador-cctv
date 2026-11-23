@@ -40,6 +40,10 @@ class CameraInputSchema(BaseModel):
     resolution_mp: float = Field(default=4.0, gt=0.1, le=128.0)
     horizontal_pixels: int = Field(default=2560, ge=320, le=16384)
     vertical_pixels: int = Field(default=1440, ge=240, le=16384)
+    default_focal_mm: Optional[float] = None
+    official_hfov_deg: Optional[float] = None
+    official_vfov_deg: Optional[float] = None
+    ir_range_m: Optional[float] = None
     max_reach_m: float = Field(default=25.0, ge=1.0, le=500.0)
     target_height_m: float = Field(default=1.6, ge=0.0, le=5.0)
 

@@ -175,10 +175,27 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = (
             Resultados Ópticos &amp; DORI (IEC 62676-4)
           </div>
           <div className="grid grid-cols-2 gap-y-1.5 text-slate-600">
+            {cameraAnalysis.horizontalPixels && cameraAnalysis.verticalPixels && (
+              <>
+                <span>Resolución Nativa:</span>
+                <span className="text-right font-mono font-semibold text-slate-900">
+                  {cameraAnalysis.horizontalPixels}×{cameraAnalysis.verticalPixels} px
+                </span>
+              </>
+            )}
             <span>HFOV / VFOV:</span>
             <span className="text-right font-mono font-semibold text-slate-900">
               {cameraAnalysis.hfovDeg}° / {cameraAnalysis.vfovDeg}°
             </span>
+            {cameraAnalysis.theoreticalHfovDeg &&
+              Math.abs(cameraAnalysis.theoreticalHfovDeg - cameraAnalysis.hfovDeg) >= 0.5 && (
+                <>
+                  <span>FOV Teórico Sensor:</span>
+                  <span className="text-right font-mono text-slate-500">
+                    {cameraAnalysis.theoreticalHfovDeg}° / {cameraAnalysis.theoreticalVfovDeg}°
+                  </span>
+                </>
+              )}
             <span>Punto Ciego Basal:</span>
             <span className="text-right font-mono font-bold text-rose-600">
               {cameraAnalysis.deadZoneM} m
@@ -187,6 +204,18 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = (
             <span className="text-right font-mono font-bold text-amber-600">
               {(cameraAnalysis.occludedAreaRatio * 100).toFixed(1)}%
             </span>
+            {camera.irRangeM && (
+              <>
+                <span>Alcance IR Nocturno:</span>
+                <span
+                  className={`text-right font-mono font-bold ${
+                    cameraAnalysis.irExceeded ? "text-amber-600" : "text-emerald-600"
+                  }`}
+                >
+                  {camera.irRangeM} m {cameraAnalysis.irExceeded ? "(Cono > IR)" : "(OK)"}
+                </span>
+              </>
+            )}
           </div>
           <div className="mt-2.5 space-y-1.5 border-t border-slate-100 pt-2">
             {cameraAnalysis.doriBands.map((b) => (

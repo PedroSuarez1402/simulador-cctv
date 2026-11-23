@@ -3,7 +3,7 @@ Capa de Dominio - Entidades de Cámara y Métricas Ópticas:
 Define las estructuras inmutables para parámetros de cámara, bandas DORI y resultados de análisis.
 """
 from dataclasses import dataclass, field
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,10 @@ class CameraOpticalInput:
     vertical_pixels: int
     max_reach_m: float
     target_height_m: float = 1.6
+    default_focal_mm: Optional[float] = None
+    official_hfov_deg: Optional[float] = None
+    official_vfov_deg: Optional[float] = None
+    ir_range_m: Optional[float] = None
 
 
 @dataclass

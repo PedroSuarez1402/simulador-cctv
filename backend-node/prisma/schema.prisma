@@ -20,27 +20,68 @@ model Usuario {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  projects Project[]
+  projects            Project[]
+  createdCameras      CameraCatalog[]      @relation("CameraCatalogCreatedBy")
+  createdSceneObjects SceneObjectCatalog[] @relation("SceneObjectCatalogCreatedBy")
 
   @@map("usuarios")
 }
 
 model CameraCatalog {
-  id                String   @id @db.VarChar(64)
-  brand             String   @db.VarChar(80)
-  model             String   @db.VarChar(120)
-  category          String   @db.VarChar(30)
-  megapixels        Decimal  @db.Decimal(5, 2)
-  lensSpec          String   @map("lens_spec") @db.VarChar(60)
-  defaultFocalMm    Decimal  @map("default_focal_mm") @db.Decimal(5, 2)
-  sensorFormatLabel String   @map("sensor_format_label") @db.VarChar(30)
-  sensorWidthMm     Decimal  @map("sensor_width_mm") @db.Decimal(5, 2)
-  sensorHeightMm    Decimal  @map("sensor_height_mm") @db.Decimal(5, 2)
-  defaultReachM     Decimal  @map("default_reach_m") @db.Decimal(6, 2)
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
+  id                 String   @id @db.VarChar(64)
+  brand              String   @db.VarChar(80)
+  model              String   @db.VarChar(120)
+  partNumber         String?  @map("part_number") @db.VarChar(80)
+  category           String   @db.VarChar(30)
+  megapixels         Decimal  @db.Decimal(5, 2)
+  resolutionWidthPx  Int      @default(2560) @map("resolution_width_px")
+  resolutionHeightPx Int      @default(1440) @map("resolution_height_px")
+  lensType           String   @default("fixed") @map("lens_type") @db.VarChar(30)
+  lensSpec           String   @map("lens_spec") @db.VarChar(60)
+  minFocalMm         Decimal  @default(2.80) @map("min_focal_mm") @db.Decimal(6, 2)
+  maxFocalMm         Decimal  @default(2.80) @map("max_focal_mm") @db.Decimal(6, 2)
+  defaultFocalMm     Decimal  @map("default_focal_mm") @db.Decimal(6, 2)
+  officialHfovDeg    Decimal? @map("official_hfov_deg") @db.Decimal(6, 2)
+  officialVfovDeg    Decimal? @map("official_vfov_deg") @db.Decimal(6, 2)
+  sensorFormatLabel  String   @map("sensor_format_label") @db.VarChar(30)
+  sensorWidthMm      Decimal  @map("sensor_width_mm") @db.Decimal(5, 2)
+  sensorHeightMm     Decimal  @map("sensor_height_mm") @db.Decimal(5, 2)
+  irRangeM           Decimal  @default(30.00) @map("ir_range_m") @db.Decimal(6, 2)
+  defaultReachM      Decimal  @map("default_reach_m") @db.Decimal(6, 2)
+  wdrDb              Int?     @map("wdr_db")
+  ipRating           String?  @map("ip_rating") @db.VarChar(20)
+  ikRating           String?  @map("ik_rating") @db.VarChar(20)
+  powerSpec          String?  @map("power_spec") @db.VarChar(120)
+  createdByUserId    BigInt?  @map("created_by_user_id")
+  createdByName      String?  @map("created_by_name") @db.VarChar(150)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  createdByUser Usuario? @relation("CameraCatalogCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   @@map("camera_catalog")
+}
+
+model SceneObjectCatalog {
+  id              String   @id @db.VarChar(64)
+  name            String   @db.VarChar(120)
+  category        String   @default("mobiliario") @db.VarChar(40)
+  typeKey         String   @default("custom_glb") @map("type_key") @db.VarChar(50)
+  glbUrl          String   @map("glb_url") @db.LongText
+  widthM          Decimal  @default(1.00) @map("width_m") @db.Decimal(6, 2)
+  depthM          Decimal  @default(1.00) @map("depth_m") @db.Decimal(6, 2)
+  heightM         Decimal  @default(1.80) @map("height_m") @db.Decimal(6, 2)
+  blocksVision    Boolean  @default(true) @map("blocks_vision")
+  accentHex       String   @default("#10b981") @map("accent_hex") @db.VarChar(16)
+  isBuiltIn       Boolean  @default(false) @map("is_built_in")
+  createdByUserId BigInt?  @map("created_by_user_id")
+  createdByName   String?  @map("created_by_name") @db.VarChar(150)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  createdByUser Usuario? @relation("SceneObjectCatalogCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@map("scene_object_catalog")
 }
 
 model Project {
@@ -83,10 +124,15 @@ model ProjectCamera {
   focalLengthMm  Decimal @map("focal_length_mm") @db.Decimal(6, 2)
   lensSpec       String  @map("lens_spec") @db.VarChar(60)
   sensorWidthMm  Decimal @map("sensor_width_mm") @db.Decimal(6, 2)
-  sensorHeightMm Decimal @map("sensor_height_mm") @db.Decimal(6, 2)
-  megapixels     Decimal @db.Decimal(5, 2)
-  maxReachM      Decimal @map("max_reach_m") @db.Decimal(6, 2)
-  colorHex       String  @map("color_hex") @db.VarChar(10)
+  sensorHeightMm     Decimal  @map("sensor_height_mm") @db.Decimal(6, 2)
+  megapixels         Decimal  @db.Decimal(5, 2)
+  resolutionWidthPx  Int?     @map("resolution_width_px")
+  resolutionHeightPx Int?     @map("resolution_height_px")
+  officialHfovDeg    Decimal? @map("official_hfov_deg") @db.Decimal(6, 2)
+  officialVfovDeg    Decimal? @map("official_vfov_deg") @db.Decimal(6, 2)
+  irRangeM           Decimal? @map("ir_range_m") @db.Decimal(6, 2)
+  maxReachM          Decimal  @map("max_reach_m") @db.Decimal(6, 2)
+  colorHex           String   @map("color_hex") @db.VarChar(10)
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
@@ -116,7 +162,7 @@ model ProjectSceneObject {
   projectId    String  @map("project_id") @db.VarChar(64)
   type         String  @db.VarChar(50)
   label        String  @db.VarChar(100)
-  glbUrl       String  @map("glb_url") @db.VarChar(255)
+  glbUrl       String  @map("glb_url") @db.LongText
   xMeters      Decimal @map("x_meters") @db.Decimal(10, 4)
   yMeters      Decimal @map("y_meters") @db.Decimal(10, 4)
   widthM       Decimal @map("width_m") @db.Decimal(6, 2)

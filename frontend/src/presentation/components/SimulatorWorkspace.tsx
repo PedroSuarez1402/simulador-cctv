@@ -8,6 +8,7 @@
  * de los subcomponentes visuales.
  */
 import React, { useCallback, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/presentation/context/AuthContext";
 import { useToast } from "@/presentation/hooks/useToast";
 import { useWorkspaceState } from "@/presentation/hooks/useWorkspaceState";
@@ -34,6 +35,7 @@ import { UnsavedChangesModal } from "./workspace-layout/UnsavedChangesModal";
 import { CatalogManagerModal } from "./CatalogManagerModal";
 
 export function SimulatorWorkspace() {
+  const router = useRouter();
   const { user, logout, openChangePasswordModal } = useAuth();
   const { toast, notifyToast } = useToast();
 
@@ -120,13 +122,19 @@ export function SimulatorWorkspace() {
     [applyWorkspaceSelected, applyWorkspaceToolMode]
   );
 
+  // Navegación segura hacia la página dedicada /catalogo preservando el borrador local
+  const handleNavigateToCatalog = useCallback(() => {
+    persistence.flushDraftBeforeNavigation();
+    router.push("/catalogo");
+  }, [persistence, router]);
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-100 font-sans text-slate-800 antialiased">
       {/* 1. Cabecera y Acciones de Exportación */}
       <ExportActions
         backendHealth={persistence.backendHealth}
         catalogCount={persistence.catalog.length}
-        onOpenCatalog={() => persistence.setIsCatalogOpen(true)}
+        onOpenCatalog={handleNavigateToCatalog}
         onSaveProject={persistence.handleSaveProject}
         isSavingProject={persistence.isSavingProject}
         hasUnsavedChanges={workspaceState.hasUnsavedChanges}
@@ -154,7 +162,7 @@ export function SimulatorWorkspace() {
         onRedo={workspaceState.handleRedo}
         canUndo={workspaceState.canUndo}
         canRedo={workspaceState.canRedo}
-        onOpenCatalog={() => persistence.setIsCatalogOpen(true)}
+        onOpenCatalog={handleNavigateToCatalog}
       />
 
       {/* 2B. Barra de estado cuando el Visor 3D está desacoplado */}
@@ -172,6 +180,7 @@ export function SimulatorWorkspace() {
           leftTab={leftTab}
           setLeftTab={setLeftTab}
           catalog={persistence.catalog}
+          objectsCatalog={persistence.sceneObjectsCatalog}
           setToolMode={handleSelectToolMode}
           toolMode={workspaceState.toolMode}
           wallDrawShape={workspaceState.wallDrawShape}
@@ -199,14 +208,19 @@ export function SimulatorWorkspace() {
             const item = persistence.catalog.find((c) => c.id === catId);
             if (item) workspaceState.handleDropCameraItem(item, cx, cy);
           }}
-          onQuickAddObject={(presetType) => {
+          onQuickAddObject={(presetOrCatalogId) => {
             const planWidthM =
               workspaceState.scene.floorPlan.widthPx / workspaceState.scene.floorPlan.scalePxPerMeter;
             const planHeightM =
               workspaceState.scene.floorPlan.heightPx / workspaceState.scene.floorPlan.scalePxPerMeter;
             const cx = Number((planWidthM * 0.5).toFixed(2));
             const cy = Number((planHeightM * 0.5).toFixed(2));
-            workspaceState.handleDropGlbPreset(presetType, cx, cy);
+            workspaceState.handleDropGlbPreset(
+              presetOrCatalogId,
+              cx,
+              cy,
+              persistence.sceneObjectsCatalog
+            );
           }}
           selected={workspaceState.selected}
           selectedCamera={workspaceState.selectedCamera}
@@ -257,7 +271,14 @@ export function SimulatorWorkspace() {
               const item = persistence.catalog.find((c) => c.id === catId);
               if (item) workspaceState.handleDropCameraItem(item, x, y);
             }}
-            onDropGlbPreset={workspaceState.handleDropGlbPreset}
+            onDropGlbPreset={(presetOrCatalogId, x, y) =>
+              workspaceState.handleDropGlbPreset(
+                presetOrCatalogId,
+                x,
+                y,
+                persistence.sceneObjectsCatalog
+              )
+            }
             onDropWallPreset={workspaceState.handleDropWallPreset}
             onCreateWall={workspaceState.handleCreateWall}
             onLiveScenePreview={workspaceState.handleLiveScenePreview}

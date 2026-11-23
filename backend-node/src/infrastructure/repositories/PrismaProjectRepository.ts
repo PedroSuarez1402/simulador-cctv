@@ -218,6 +218,24 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
             sensorWidthMm: safeNum(c.sensorWidthMm, 5.12),
             sensorHeightMm: safeNum(c.sensorHeightMm, 2.88),
             megapixels: safeNum(c.megapixels, 2.0),
+            resolutionWidthPx:
+              typeof c.resolutionWidthPx === "number" && c.resolutionWidthPx >= 320
+                ? Math.round(c.resolutionWidthPx)
+                : null,
+            resolutionHeightPx:
+              typeof c.resolutionHeightPx === "number" && c.resolutionHeightPx >= 240
+                ? Math.round(c.resolutionHeightPx)
+                : null,
+            officialHfovDeg:
+              typeof c.officialHfovDeg === "number" && c.officialHfovDeg > 0
+                ? c.officialHfovDeg
+                : null,
+            officialVfovDeg:
+              typeof c.officialVfovDeg === "number" && c.officialVfovDeg > 0
+                ? c.officialVfovDeg
+                : null,
+            irRangeM:
+              typeof c.irRangeM === "number" && c.irRangeM > 0 ? c.irRangeM : null,
             maxReachM: safeNum(c.maxReachM, 25.0),
             colorHex: safeStr(c.colorHex, 10, "#0ea5e9"),
           })),
@@ -256,9 +274,9 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
             type: safeStr(o.type, 50, "custom_glb"),
             label: safeStr(o.label, 100, `Objeto-${idx + 1}`),
             glbUrl:
-              typeof o.glbUrl === "string" && o.glbUrl.length > 255
-                ? o.glbUrl.slice(0, 255)
-                : safeStr(o.glbUrl, 255, "/models/person.glb"),
+              typeof o.glbUrl === "string" && o.glbUrl.trim().length > 0
+                ? o.glbUrl.trim()
+                : "/models/person.glb",
             xMeters: safeNum(o.xMeters, 0),
             yMeters: safeNum(o.yMeters, 0),
             widthM: safeNum(o.widthM, 1.0),
@@ -314,6 +332,24 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       sensorWidthMm: Number(c.sensorWidthMm),
       sensorHeightMm: Number(c.sensorHeightMm),
       megapixels: Number(c.megapixels),
+      resolutionWidthPx:
+        c.resolutionWidthPx !== null && c.resolutionWidthPx !== undefined
+          ? Number(c.resolutionWidthPx)
+          : null,
+      resolutionHeightPx:
+        c.resolutionHeightPx !== null && c.resolutionHeightPx !== undefined
+          ? Number(c.resolutionHeightPx)
+          : null,
+      officialHfovDeg:
+        c.officialHfovDeg !== null && c.officialHfovDeg !== undefined
+          ? Number(c.officialHfovDeg)
+          : null,
+      officialVfovDeg:
+        c.officialVfovDeg !== null && c.officialVfovDeg !== undefined
+          ? Number(c.officialVfovDeg)
+          : null,
+      irRangeM:
+        c.irRangeM !== null && c.irRangeM !== undefined ? Number(c.irRangeM) : null,
       maxReachM: Number(c.maxReachM),
       colorHex: c.colorHex,
     }));

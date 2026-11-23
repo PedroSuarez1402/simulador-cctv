@@ -14,6 +14,11 @@ export interface PlacedCamera {
   sensorWidthMm: number;
   sensorHeightMm: number;
   megapixels: number;
+  resolutionWidthPx?: number | null;
+  resolutionHeightPx?: number | null;
+  officialHfovDeg?: number | null;
+  officialVfovDeg?: number | null;
+  irRangeM?: number | null;
   maxReachM: number;
   colorHex: string;
 }

@@ -7,9 +7,12 @@
 import crypto from "crypto";
 import {
   CameraCatalogItem,
+  getResolutionPixelsFromMp,
+  inferLensTypeFromSpec,
   parseLensSpecification,
   sensorDimensionsFromLabel,
 } from "../../domain/entities/CameraCatalogItem";
+import { SceneObjectCatalogItem } from "../../domain/entities/SceneObjectCatalogItem";
 import {
   CctvProject,
   PlacedCamera,
@@ -27,7 +30,19 @@ import {
   PythonEngineAdapter,
 } from "../../infrastructure/adapters/PythonEngineAdapter";
 import { PrismaCatalogRepository } from "../../infrastructure/repositories/PrismaCatalogRepository";
+import { PrismaSceneObjectCatalogRepository } from "../../infrastructure/repositories/PrismaSceneObjectCatalogRepository";
 import { PrismaProjectRepository } from "../../infrastructure/repositories/PrismaProjectRepository";
+import { PrismaUserRepository } from "../../infrastructure/repositories/PrismaUserRepository";
+import {
+  CatalogBulkService,
+  DatasheetParseResult,
+  ExcelCatalogImportResult,
+} from "../services/CatalogBulkService";
+
+export interface CatalogAuditActor {
+  userId?: bigint;
+  email?: string;
+}
 
 export class ProjectAccessError extends Error {
   constructor(
@@ -45,9 +60,31 @@ export class CctvSimulationFacade {
   constructor(
     private readonly catalogRepo = new PrismaCatalogRepository(),
     private readonly projectRepo = new PrismaProjectRepository(),
-    private readonly pythonAdapter = new PythonEngineAdapter()
+    private readonly pythonAdapter = new PythonEngineAdapter(),
+    private readonly sceneObjectCatalogRepo = new PrismaSceneObjectCatalogRepository(),
+    private readonly userRepo = new PrismaUserRepository(),
+    private readonly catalogBulkService = new CatalogBulkService()
   ) {
     this.catalogSubject.attach(new ProjectCameraSyncObserver(this.projectRepo));
+  }
+
+  private async resolveAuditActor(actor?: CatalogAuditActor): Promise<{
+    userId?: bigint;
+    userName?: string | null;
+  }> {
+    if (!actor?.userId) return {};
+    try {
+      const user = await this.userRepo.findById(actor.userId);
+      return {
+        userId: actor.userId,
+        userName: user?.nombre || actor.email || null,
+      };
+    } catch {
+      return {
+        userId: actor.userId,
+        userName: actor.email || null,
+      };
+    }
   }
 
   public async getSystemHealth(): Promise<{
@@ -75,16 +112,63 @@ export class CctvSimulationFacade {
   }
 
   public async saveCatalogItem(
-    payload: Omit<CameraCatalogItem, "id" | "updatedAt"> & { id?: string }
+    payload: Partial<Omit<CameraCatalogItem, "id" | "updatedAt">> & {
+      id?: string;
+      brand: string;
+      model: string;
+      megapixels: number;
+      lensSpec: string;
+    },
+    actor?: CatalogAuditActor
   ): Promise<{ item: CameraCatalogItem; syncedCameras: number }> {
     const parsedLens = parseLensSpecification(payload.lensSpec);
+    const estRes = getResolutionPixelsFromMp(
+      payload.megapixels,
+      payload.resolutionWidthPx,
+      payload.resolutionHeightPx
+    );
+    const dims = sensorDimensionsFromLabel(payload.sensorFormatLabel || '1/2.8"');
     const id = payload.id?.trim() || `cat-${crypto.randomUUID().slice(0, 8)}`;
-    const saved = await this.catalogRepo.upsert({
-      ...payload,
-      id,
-      defaultFocalMm: payload.defaultFocalMm || parsedLens.defaultFocalMm,
-      updatedAt: new Date().toISOString(),
-    });
+    const resolvedActor = await this.resolveAuditActor(actor);
+
+    const saved = await this.catalogRepo.upsert(
+      {
+        id,
+        brand: payload.brand.trim(),
+        model: payload.model.trim(),
+        partNumber: payload.partNumber?.trim() || null,
+        category: payload.category || "dome",
+        megapixels: payload.megapixels,
+        resolutionWidthPx: estRes.horizontalPixels,
+        resolutionHeightPx: estRes.verticalPixels,
+        sensorFormatLabel: payload.sensorFormatLabel || '1/2.8"',
+        sensorWidthMm: payload.sensorWidthMm || dims.widthMm,
+        sensorHeightMm: payload.sensorHeightMm || dims.heightMm,
+        lensType: inferLensTypeFromSpec(
+          payload.lensSpec,
+          payload.category,
+          payload.lensType
+        ),
+        lensSpec: payload.lensSpec.trim(),
+        minFocalMm: payload.minFocalMm || parsedLens.minFocalMm,
+        maxFocalMm: payload.maxFocalMm || parsedLens.maxFocalMm,
+        defaultFocalMm: payload.defaultFocalMm || parsedLens.defaultFocalMm,
+        officialHfovDeg:
+          typeof payload.officialHfovDeg === "number" ? payload.officialHfovDeg : null,
+        officialVfovDeg:
+          typeof payload.officialVfovDeg === "number" ? payload.officialVfovDeg : null,
+        irRangeM: payload.irRangeM ?? payload.defaultReachM ?? 30,
+        defaultReachM: payload.defaultReachM ?? 25,
+        wdrDb: typeof payload.wdrDb === "number" ? payload.wdrDb : null,
+        ipRating: payload.ipRating?.trim() || null,
+        ikRating: payload.ikRating?.trim() || null,
+        powerSpec: payload.powerSpec?.trim() || null,
+        createdByUserId: resolvedActor.userId ? String(resolvedActor.userId) : null,
+        createdByName: resolvedActor.userName ?? null,
+        updatedAt: new Date().toISOString(),
+      },
+      resolvedActor
+    );
     const syncedCameras = await this.catalogSubject.notifyUpdated(saved);
     return { item: saved, syncedCameras };
   }
@@ -101,7 +185,10 @@ export class CctvSimulationFacade {
    * Supports 6-column CSV catalog import guided by reference model:
    * Marca, Modelo, Megapixeles, Lente_mm, Sensor, Alcance_m
    */
-  public async importCatalogCsv(csvText: string): Promise<CameraCatalogItem[]> {
+  public async importCatalogCsv(
+    csvText: string,
+    actor?: CatalogAuditActor
+  ): Promise<CameraCatalogItem[]> {
     const lines = csvText
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -118,22 +205,102 @@ export class CctvSimulationFacade {
       const reach = Math.max(5, parseFloat(reachStr) || 28);
       const dims = sensorDimensionsFromLabel(sensorStr);
       const parsedLens = parseLensSpecification(lensSpec || "2.8");
+      const estRes = getResolutionPixelsFromMp(mp);
 
-      const { item } = await this.saveCatalogItem({
-        brand: brand || "Genérica",
-        model: model || `Cam-${i + 1}`,
-        category: "bullet",
-        megapixels: mp,
-        lensSpec: lensSpec || "2.8",
-        defaultFocalMm: parsedLens.defaultFocalMm,
-        sensorFormatLabel: sensorStr,
-        sensorWidthMm: dims.widthMm,
-        sensorHeightMm: dims.heightMm,
-        defaultReachM: reach,
-      });
+      const { item } = await this.saveCatalogItem(
+        {
+          brand: brand || "Genérica",
+          model: model || `Cam-${i + 1}`,
+          category: "bullet",
+          megapixels: mp,
+          resolutionWidthPx: estRes.horizontalPixels,
+          resolutionHeightPx: estRes.verticalPixels,
+          lensType: inferLensTypeFromSpec(lensSpec || "2.8", "bullet"),
+          lensSpec: lensSpec || "2.8",
+          minFocalMm: parsedLens.minFocalMm,
+          maxFocalMm: parsedLens.maxFocalMm,
+          defaultFocalMm: parsedLens.defaultFocalMm,
+          sensorFormatLabel: sensorStr,
+          sensorWidthMm: dims.widthMm,
+          sensorHeightMm: dims.heightMm,
+          irRangeM: reach,
+          defaultReachM: reach,
+        },
+        actor
+      );
       imported.push(item);
     }
     return imported;
+  }
+
+  public generateCatalogExcelTemplate(): Buffer {
+    return this.catalogBulkService.generateExcelTemplate();
+  }
+
+  public async importCatalogExcel(
+    xlsxBase64: string,
+    actor?: CatalogAuditActor
+  ): Promise<ExcelCatalogImportResult> {
+    const existingCatalog = await this.catalogRepo.findAll();
+    return this.catalogBulkService.importExcelCatalog({
+      xlsxBase64,
+      existingCatalog,
+      saveCatalogItem: (payload, auditActor) =>
+        this.saveCatalogItem(payload, auditActor),
+      actor,
+    });
+  }
+
+  public async parseCatalogDatasheetPdf(params: {
+    pdfBase64?: string;
+    rawText?: string;
+    filename?: string;
+  }): Promise<DatasheetParseResult> {
+    return this.catalogBulkService.parseDatasheetViaPython(
+      params,
+      this.pythonAdapter
+    );
+  }
+
+  // --- Global 3D Scene Objects Catalog Management ---
+
+  public async listSceneObjectCatalog(): Promise<SceneObjectCatalogItem[]> {
+    return this.sceneObjectCatalogRepo.findAll();
+  }
+
+  public async saveSceneObjectCatalogItem(
+    payload: Omit<
+      SceneObjectCatalogItem,
+      "id" | "updatedAt" | "isBuiltIn" | "createdByUserId" | "createdByName"
+    > & { id?: string; isBuiltIn?: boolean },
+    actor?: CatalogAuditActor
+  ): Promise<SceneObjectCatalogItem> {
+    const id = payload.id?.trim() || `obj-cat-${crypto.randomUUID().slice(0, 8)}`;
+    const resolvedActor = await this.resolveAuditActor(actor);
+
+    return this.sceneObjectCatalogRepo.upsert(
+      {
+        id,
+        name: payload.name.trim(),
+        category: payload.category || "mobiliario",
+        typeKey: payload.typeKey || "custom_glb",
+        glbUrl: payload.glbUrl,
+        widthM: payload.widthM,
+        depthM: payload.depthM,
+        heightM: payload.heightM,
+        blocksVision: Boolean(payload.blocksVision),
+        accentHex: payload.accentHex || "#005BAA",
+        isBuiltIn: Boolean(payload.isBuiltIn),
+        createdByUserId: resolvedActor.userId ? String(resolvedActor.userId) : null,
+        createdByName: resolvedActor.userName ?? null,
+        updatedAt: new Date().toISOString(),
+      },
+      resolvedActor
+    );
+  }
+
+  public async deleteSceneObjectCatalogItem(id: string): Promise<boolean> {
+    return this.sceneObjectCatalogRepo.deleteById(id);
   }
 
   // --- Project Management (Aislado por Propiedad Multiusuario) ---

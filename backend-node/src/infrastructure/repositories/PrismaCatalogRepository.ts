@@ -1,35 +1,78 @@
 /**
- * Capa de Infraestructura: Repositorio Prisma ORM para el Catálogo de Cámaras.
- * Reemplaza el archivo JSON local con persistencia en MySQL.
+ * Capa de Infraestructura: Repositorio Prisma ORM para el Catálogo Global de Cámaras.
+ * Soporta parámetros técnicos IEC 62676-4 completos, datos oficiales de datasheet y auditoría.
  */
 import { PrismaClient } from "@prisma/client";
 import {
   CameraCatalogItem,
+  CameraCategoryType,
+  CameraLensType,
+  getResolutionPixelsFromMp,
+  inferLensTypeFromSpec,
   parseLensSpecification,
 } from "../../domain/entities/CameraCatalogItem";
 
 const prisma = new PrismaClient();
 
-export class PrismaCatalogRepository {
-  public async findAll(): Promise<CameraCatalogItem[]> {
-    const rows = await prisma.cameraCatalog.findMany({
-      orderBy: { updatedAt: "desc" },
-    });
+export interface CatalogAuditActor {
+  userId?: bigint | null;
+  userName?: string | null;
+}
 
-    return rows.map((r) => ({
+export class PrismaCatalogRepository {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private mapRowToDomain(r: any): CameraCatalogItem {
+    const parsedLens = parseLensSpecification(r.lensSpec);
+    const mp = Number(r.megapixels);
+    const px = getResolutionPixelsFromMp(mp, r.resolutionWidthPx, r.resolutionHeightPx);
+    const category = (r.category || "dome") as CameraCategoryType;
+
+    return {
       id: r.id,
       brand: r.brand,
       model: r.model,
-      category: r.category as CameraCatalogItem["category"],
-      megapixels: Number(r.megapixels),
+      partNumber: r.partNumber ?? null,
+      category,
+      megapixels: mp,
+      resolutionWidthPx: px.horizontalPixels,
+      resolutionHeightPx: px.verticalPixels,
+      lensType: inferLensTypeFromSpec(r.lensSpec, category, r.lensType as CameraLensType),
       lensSpec: r.lensSpec,
-      defaultFocalMm: Number(r.defaultFocalMm),
+      minFocalMm: r.minFocalMm ? Number(r.minFocalMm) : parsedLens.minFocalMm,
+      maxFocalMm: r.maxFocalMm ? Number(r.maxFocalMm) : parsedLens.maxFocalMm,
+      defaultFocalMm: Number(r.defaultFocalMm) || parsedLens.defaultFocalMm,
+      officialHfovDeg:
+        r.officialHfovDeg !== null && r.officialHfovDeg !== undefined
+          ? Number(r.officialHfovDeg)
+          : null,
+      officialVfovDeg:
+        r.officialVfovDeg !== null && r.officialVfovDeg !== undefined
+          ? Number(r.officialVfovDeg)
+          : null,
       sensorFormatLabel: r.sensorFormatLabel,
       sensorWidthMm: Number(r.sensorWidthMm),
       sensorHeightMm: Number(r.sensorHeightMm),
+      irRangeM: r.irRangeM !== null && r.irRangeM !== undefined ? Number(r.irRangeM) : 30.0,
       defaultReachM: Number(r.defaultReachM),
+      wdrDb: r.wdrDb !== null && r.wdrDb !== undefined ? Number(r.wdrDb) : null,
+      ipRating: r.ipRating ?? null,
+      ikRating: r.ikRating ?? null,
+      powerSpec: r.powerSpec ?? null,
+      createdByUserId:
+        r.createdByUserId !== null && r.createdByUserId !== undefined
+          ? String(r.createdByUserId)
+          : null,
+      createdByName: r.createdByName ?? null,
       updatedAt: r.updatedAt.toISOString(),
-    }));
+    };
+  }
+
+  public async findAll(): Promise<CameraCatalogItem[]> {
+    const rows = await prisma.cameraCatalog.findMany({
+      orderBy: [{ brand: "asc" }, { model: "asc" }],
+    });
+
+    return rows.map((r) => this.mapRowToDomain(r));
   }
 
   public async findById(id: string): Promise<CameraCatalogItem | undefined> {
@@ -37,70 +80,70 @@ export class PrismaCatalogRepository {
       where: { id },
     });
     if (!r) return undefined;
-
-    return {
-      id: r.id,
-      brand: r.brand,
-      model: r.model,
-      category: r.category as CameraCatalogItem["category"],
-      megapixels: Number(r.megapixels),
-      lensSpec: r.lensSpec,
-      defaultFocalMm: Number(r.defaultFocalMm),
-      sensorFormatLabel: r.sensorFormatLabel,
-      sensorWidthMm: Number(r.sensorWidthMm),
-      sensorHeightMm: Number(r.sensorHeightMm),
-      defaultReachM: Number(r.defaultReachM),
-      updatedAt: r.updatedAt.toISOString(),
-    };
+    return this.mapRowToDomain(r);
   }
 
-  public async upsert(item: CameraCatalogItem): Promise<CameraCatalogItem> {
+  public async upsert(
+    item: CameraCatalogItem,
+    actor?: CatalogAuditActor
+  ): Promise<CameraCatalogItem> {
     const parsedLens = parseLensSpecification(item.lensSpec);
     const defaultFocal = item.defaultFocalMm || parsedLens.defaultFocalMm;
+    const minFocal = item.minFocalMm || parsedLens.minFocalMm;
+    const maxFocal = item.maxFocalMm || parsedLens.maxFocalMm;
+    const px = getResolutionPixelsFromMp(
+      item.megapixels,
+      item.resolutionWidthPx,
+      item.resolutionHeightPx
+    );
+    const lensType = inferLensTypeFromSpec(item.lensSpec, item.category, item.lensType);
+
+    const commonData = {
+      brand: item.brand.trim().slice(0, 80),
+      model: item.model.trim().slice(0, 120),
+      partNumber: item.partNumber ? item.partNumber.trim().slice(0, 80) : null,
+      category: item.category,
+      megapixels: item.megapixels,
+      resolutionWidthPx: px.horizontalPixels,
+      resolutionHeightPx: px.verticalPixels,
+      lensType,
+      lensSpec: item.lensSpec.trim().slice(0, 60),
+      minFocalMm: minFocal,
+      maxFocalMm: maxFocal,
+      defaultFocalMm: defaultFocal,
+      officialHfovDeg:
+        typeof item.officialHfovDeg === "number" && item.officialHfovDeg > 0
+          ? item.officialHfovDeg
+          : null,
+      officialVfovDeg:
+        typeof item.officialVfovDeg === "number" && item.officialVfovDeg > 0
+          ? item.officialVfovDeg
+          : null,
+      sensorFormatLabel: item.sensorFormatLabel.trim().slice(0, 30),
+      sensorWidthMm: item.sensorWidthMm,
+      sensorHeightMm: item.sensorHeightMm,
+      irRangeM: item.irRangeM > 0 ? item.irRangeM : 30.0,
+      defaultReachM: item.defaultReachM,
+      wdrDb: typeof item.wdrDb === "number" && item.wdrDb > 0 ? Math.round(item.wdrDb) : null,
+      ipRating: item.ipRating ? item.ipRating.trim().slice(0, 20) : null,
+      ikRating: item.ikRating ? item.ikRating.trim().slice(0, 20) : null,
+      powerSpec: item.powerSpec ? item.powerSpec.trim().slice(0, 120) : null,
+      ...(actor?.userId !== undefined ? { createdByUserId: actor.userId } : {}),
+      ...(actor?.userName !== undefined
+        ? { createdByName: actor.userName ? actor.userName.slice(0, 150) : null }
+        : {}),
+    };
 
     const row = await prisma.cameraCatalog.upsert({
       where: { id: item.id },
-      update: {
-        brand: item.brand,
-        model: item.model,
-        category: item.category,
-        megapixels: item.megapixels,
-        lensSpec: item.lensSpec,
-        defaultFocalMm: defaultFocal,
-        sensorFormatLabel: item.sensorFormatLabel,
-        sensorWidthMm: item.sensorWidthMm,
-        sensorHeightMm: item.sensorHeightMm,
-        defaultReachM: item.defaultReachM,
-      },
+      update: commonData,
       create: {
         id: item.id,
-        brand: item.brand,
-        model: item.model,
-        category: item.category,
-        megapixels: item.megapixels,
-        lensSpec: item.lensSpec,
-        defaultFocalMm: defaultFocal,
-        sensorFormatLabel: item.sensorFormatLabel,
-        sensorWidthMm: item.sensorWidthMm,
-        sensorHeightMm: item.sensorHeightMm,
-        defaultReachM: item.defaultReachM,
+        ...commonData,
       },
     });
 
-    return {
-      id: row.id,
-      brand: row.brand,
-      model: row.model,
-      category: row.category as CameraCatalogItem["category"],
-      megapixels: Number(row.megapixels),
-      lensSpec: row.lensSpec,
-      defaultFocalMm: Number(row.defaultFocalMm),
-      sensorFormatLabel: row.sensorFormatLabel,
-      sensorWidthMm: Number(row.sensorWidthMm),
-      sensorHeightMm: Number(row.sensorHeightMm),
-      defaultReachM: Number(row.defaultReachM),
-      updatedAt: row.updatedAt.toISOString(),
-    };
+    return this.mapRowToDomain(row);
   }
 
   public async deleteById(id: string): Promise<boolean> {

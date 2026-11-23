@@ -51,13 +51,29 @@ export function parseLensSpec(rawSpec: string): ParsedLensInfo {
   return { kind: "fixed", minMm: f, maxMm: f, optionsMm: [f] };
 }
 
-export function getHorizontalPixelsFromMp(mp: number): { hPx: number; vPx: number } {
+export function getHorizontalPixelsFromMp(
+  mp: number,
+  explicitWidthPx?: number | null,
+  explicitHeightPx?: number | null
+): { hPx: number; vPx: number } {
+  if (
+    typeof explicitWidthPx === "number" &&
+    explicitWidthPx >= 320 &&
+    typeof explicitHeightPx === "number" &&
+    explicitHeightPx >= 240
+  ) {
+    return {
+      hPx: Math.round(explicitWidthPx),
+      vPx: Math.round(explicitHeightPx),
+    };
+  }
+
   const table: Array<[number, number, number]> = [
     [1, 1280, 720],
     [2, 1920, 1080],
-    [4, 2560, 1440],
+    [4, 2688, 1520],
     [5, 2592, 1944],
-    [6, 3072, 2048],
+    [6, 3288, 1850],
     [8, 3840, 2160],
     [12, 4000, 3000],
     [16, 5320, 3000],
@@ -68,6 +84,31 @@ export function getHorizontalPixelsFromMp(mp: number): { hPx: number; vPx: numbe
   }
   const w = Math.round(Math.sqrt(Math.max(0.3, mp) * 1_000_000 * (16 / 9)));
   return { hPx: w, vPx: Math.round(w * (9 / 16)) };
+}
+
+export const SENSOR_FORMAT_PRESETS: Array<{
+  label: string;
+  widthMm: number;
+  heightMm: number;
+}> = [
+  { label: '1/3"', widthMm: 4.8, heightMm: 3.6 },
+  { label: '1/2.9"', widthMm: 5.14, heightMm: 2.89 },
+  { label: '1/2.8"', widthMm: 5.37, heightMm: 3.04 },
+  { label: '1/2.7"', widthMm: 5.37, heightMm: 3.02 },
+  { label: '1/2.5"', widthMm: 5.76, heightMm: 3.24 },
+  { label: '1/1.8"', widthMm: 7.18, heightMm: 4.04 },
+  { label: '1/1.2"', widthMm: 10.67, heightMm: 6.0 },
+  { label: '2/3"', widthMm: 8.8, heightMm: 6.6 },
+];
+
+export function sensorDimensionsFromLabel(label: string): {
+  widthMm: number;
+  heightMm: number;
+} {
+  const found = SENSOR_FORMAT_PRESETS.find((p) => p.label === label.trim());
+  return found
+    ? { widthMm: found.widthMm, heightMm: found.heightMm }
+    : { widthMm: 5.37, heightMm: 3.04 };
 }
 
 interface Seg2D {
@@ -192,8 +233,31 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
     const sw = Math.max(1.0, cam.sensorWidthMm);
     const sh = Math.max(0.75, cam.sensorHeightMm);
 
-    const hfovRad = 2 * Math.atan(sw / (2 * focal));
-    const vfovRad = 2 * Math.atan(sh / (2 * focal));
+    const theoreticalHfovRad = 2 * Math.atan(sw / (2 * focal));
+    const theoreticalVfovRad = 2 * Math.atan(sh / (2 * focal));
+    const theoreticalHfovDeg = Number(((theoreticalHfovRad * 180) / Math.PI).toFixed(1));
+    const theoreticalVfovDeg = Number(((theoreticalVfovRad * 180) / Math.PI).toFixed(1));
+
+    const parsedLens = parseLensSpec(cam.lensSpec);
+    const isAtNominalFocal =
+      parsedLens.kind === "fixed" || Math.abs(focal - parsedLens.minMm) < 0.15;
+
+    const hfovRad =
+      isAtNominalFocal &&
+      typeof cam.officialHfovDeg === "number" &&
+      cam.officialHfovDeg >= 5 &&
+      cam.officialHfovDeg <= 180
+        ? (cam.officialHfovDeg * Math.PI) / 180
+        : theoreticalHfovRad;
+
+    const vfovRad =
+      isAtNominalFocal &&
+      typeof cam.officialVfovDeg === "number" &&
+      cam.officialVfovDeg >= 5 &&
+      cam.officialVfovDeg <= 180
+        ? (cam.officialVfovDeg * Math.PI) / 180
+        : theoreticalVfovRad;
+
     const hfovDeg = (hfovRad * 180) / Math.PI;
     const vfovDeg = (vfovRad * 180) / Math.PI;
 
@@ -216,7 +280,11 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
       Math.max(0, cam.mountHeightM - 1.6) * Math.sin(tiltRad);
     const fovWidthAtReachM = Number((2 * zReach * tanH2).toFixed(2));
 
-    const { hPx } = getHorizontalPixelsFromMp(cam.megapixels);
+    const { hPx, vPx } = getHorizontalPixelsFromMp(
+      cam.megapixels,
+      cam.resolutionWidthPx,
+      cam.resolutionHeightPx
+    );
     const cosT = Math.max(0.1, Math.cos(tiltRad));
     const dySin = Math.max(0, cam.mountHeightM - 0.8) * Math.sin(tiltRad);
 
@@ -360,14 +428,23 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
     const occludedAreaRatio =
       coneArea > 1e-4 ? Number(Math.max(0, Math.min(1, 1 - visArea / coneArea)).toFixed(4)) : 0;
 
+    const irRangeM = typeof cam.irRangeM === "number" && cam.irRangeM > 0 ? cam.irRangeM : undefined;
+    const irExceeded = irRangeM !== undefined ? effectiveReachM > irRangeM : false;
+
     return {
       cameraId: cam.id,
       hfovDeg: Number(hfovDeg.toFixed(1)),
       vfovDeg: Number(vfovDeg.toFixed(1)),
+      theoreticalHfovDeg,
+      theoreticalVfovDeg,
+      horizontalPixels: hPx,
+      verticalPixels: vPx,
       deadZoneM,
       deadZoneWidthM,
       effectiveReachM: Number(effectiveReachM.toFixed(2)),
       fovWidthAtReachM,
+      irRangeM,
+      irExceeded,
       doriBands,
       visibilityPolygonM,
       unoccludedConeM,
@@ -386,7 +463,18 @@ export function evaluateTargetTelemetry(
   const dy = targetY - cam.yMeters;
   const dist2d = Math.hypot(dx, dy);
   const focal = Math.max(0.5, cam.focalLengthMm);
-  const hfovRad = 2 * Math.atan(Math.max(1, cam.sensorWidthMm) / (2 * focal));
+  const theoreticalHfovRad = 2 * Math.atan(Math.max(1, cam.sensorWidthMm) / (2 * focal));
+  const parsedLens = parseLensSpec(cam.lensSpec);
+  const isAtNominalFocal =
+    parsedLens.kind === "fixed" || Math.abs(focal - parsedLens.minMm) < 0.15;
+  const hfovRad =
+    isAtNominalFocal &&
+    typeof cam.officialHfovDeg === "number" &&
+    cam.officialHfovDeg >= 5 &&
+    cam.officialHfovDeg <= 180
+      ? (cam.officialHfovDeg * Math.PI) / 180
+      : theoreticalHfovRad;
+
   const panRad = (cam.panDeg * Math.PI) / 180;
   const angleToTarget = Math.atan2(dy, dx);
   const deltaAng = Math.abs(Math.atan2(Math.sin(angleToTarget - panRad), Math.cos(angleToTarget - panRad)));
@@ -398,7 +486,11 @@ export function evaluateTargetTelemetry(
     dist2d * Math.cos(tiltRad) + Math.max(0, cam.mountHeightM - targetH * 0.5) * Math.sin(tiltRad)
   );
   const sceneWidth = 2 * opticalDepth * Math.tan(hfovRad / 2);
-  const { hPx } = getHorizontalPixelsFromMp(cam.megapixels);
+  const { hPx } = getHorizontalPixelsFromMp(
+    cam.megapixels,
+    cam.resolutionWidthPx,
+    cam.resolutionHeightPx
+  );
   const ppm = Math.round(hPx / Math.max(0.1, sceneWidth));
 
   let doriLabel = "Sub-estándar (<25 PPM)";

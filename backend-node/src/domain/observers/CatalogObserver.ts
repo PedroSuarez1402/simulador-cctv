@@ -62,6 +62,11 @@ export class ProjectCameraSyncObserver implements CatalogObserver {
           cam.sensorWidthMm = spec.sensorWidthMm;
           cam.sensorHeightMm = spec.sensorHeightMm;
           cam.megapixels = spec.megapixels;
+          cam.resolutionWidthPx = spec.resolutionWidthPx;
+          cam.resolutionHeightPx = spec.resolutionHeightPx;
+          cam.officialHfovDeg = spec.officialHfovDeg ?? null;
+          cam.officialVfovDeg = spec.officialVfovDeg ?? null;
+          cam.irRangeM = spec.irRangeM ?? 30;
           cam.lensSpec = spec.lensSpec;
           // Clamp existing focal length within new lens spec bounds
           if (cam.focalLengthMm < parsedLens.minFocalMm || cam.focalLengthMm > parsedLens.maxFocalMm) {

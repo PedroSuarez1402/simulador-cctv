@@ -55,6 +55,44 @@ export interface ExportReportAdapterInput {
   cameras: ExportCameraSnapshotInput[];
 }
 
+export interface PythonDatasheetCandidateDto {
+  brand: string;
+  model: string;
+  part_number?: string | null;
+  category: "bullet" | "dome" | "turret" | "ptz" | "fisheye" | "multisensor" | "box";
+  megapixels: number;
+  resolution_width_px: number;
+  resolution_height_px: number;
+  sensor_format_label: string;
+  sensor_width_mm: number;
+  sensor_height_mm: number;
+  lens_type: "fixed" | "varifocal_manual" | "motorized_zoom" | "fisheye";
+  lens_spec: string;
+  min_focal_mm: number;
+  max_focal_mm: number;
+  default_focal_mm: number;
+  official_hfov_deg?: number | null;
+  official_vfov_deg?: number | null;
+  ir_range_m: number;
+  default_reach_m: number;
+  wdr_db?: number | null;
+  ip_rating?: string | null;
+  ik_rating?: string | null;
+  power_spec?: string | null;
+  detected_fields: string[];
+  attention_fields: string[];
+  notes: string[];
+}
+
+export interface PythonParseDatasheetResponseDto {
+  vendor_detected: string;
+  base_model_detected: string;
+  page_count: number;
+  variant_mode: "fixed_variants" | "varifocal_single" | "single_fixed";
+  candidates: PythonDatasheetCandidateDto[];
+  warnings: string[];
+}
+
 export class PythonEngineAdapter {
   private readonly baseUrl: string;
 
@@ -80,7 +118,11 @@ export class PythonEngineAdapter {
   ): Promise<PythonCameraAnalysisDto[]> {
     const body = {
       cameras: cameras.map((c) => {
-        const px = getResolutionPixelsFromMp(c.megapixels);
+        const px = getResolutionPixelsFromMp(
+          c.megapixels,
+          c.resolutionWidthPx,
+          c.resolutionHeightPx
+        );
         return {
           id: c.id,
           name: c.name,
@@ -95,6 +137,9 @@ export class PythonEngineAdapter {
           resolution_mp: c.megapixels,
           horizontal_pixels: px.horizontalPixels,
           vertical_pixels: px.verticalPixels,
+          official_hfov_deg: c.officialHfovDeg ?? null,
+          official_vfov_deg: c.officialVfovDeg ?? null,
+          ir_range_m: c.irRangeM ?? null,
           max_reach_m: c.maxReachM,
           target_height_m: 1.6,
         };
@@ -224,5 +269,27 @@ export class PythonEngineAdapter {
       contentDisposition:
         res.headers.get("content-disposition") ?? `attachment; filename="reporte.${input.format}"`,
     };
+  }
+
+  public async parseDatasheetPdf(params: {
+    pdfBase64?: string;
+    rawText?: string;
+    filename?: string;
+  }): Promise<PythonParseDatasheetResponseDto> {
+    const res = await fetch(`${this.baseUrl}/optics/parse-datasheet`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pdf_base64: params.pdfBase64 ?? null,
+        raw_text: params.rawText ?? null,
+        filename: params.filename ?? "datasheet.pdf",
+      }),
+    });
+
+    if (!res.ok) {
+      const detail = await res.text();
+      throw new Error(`Error procesando Datasheet PDF en motor Python (${res.status}): ${detail}`);
+    }
+    return (await res.json()) as PythonParseDatasheetResponseDto;
   }
 }

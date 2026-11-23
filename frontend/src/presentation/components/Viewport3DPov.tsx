@@ -171,6 +171,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
       ambientLight: ctx.ambientLight,
       dirLight: ctx.dirLight,
       nightIrMode,
+      irRangeM: activeCamera?.irRangeM,
     });
 
     if (viewMode === "pov" && activeCamera) {

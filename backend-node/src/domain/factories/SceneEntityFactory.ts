@@ -103,6 +103,11 @@ export class SceneEntityFactory {
       sensorWidthMm: spec.sensorWidthMm,
       sensorHeightMm: spec.sensorHeightMm,
       megapixels: spec.megapixels,
+      resolutionWidthPx: spec.resolutionWidthPx,
+      resolutionHeightPx: spec.resolutionHeightPx,
+      officialHfovDeg: spec.officialHfovDeg ?? null,
+      officialVfovDeg: spec.officialVfovDeg ?? null,
+      irRangeM: spec.irRangeM,
       maxReachM: spec.defaultReachM,
       colorHex: "#0ea5e9",
     };

@@ -1,0 +1,315 @@
+"use client";
+
+/**
+ * Capa de Presentación - Catálogo: Object3DCatalogForm
+ * Responsabilidad Única (SRP): Formulario para registrar o editar modelos 3D (.glb)
+ * en el catálogo global, con extracción automática de dimensiones Bounding Box
+ * mediante glbFlyweightCache.inspectGlb y visor 3D integrado.
+ */
+import React, { useRef, useState } from "react";
+import { Box, Plus, RotateCcw, Save, Upload } from "lucide-react";
+import { SceneObjectCatalogItem, SceneObjectCategory } from "@/domain/types";
+import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
+import { Button, Input, Select } from "@/presentation/components/ui";
+import { Object3DPreviewCanvas } from "./Object3DPreviewCanvas";
+
+export interface Object3DFormState {
+  id?: string;
+  name: string;
+  category: SceneObjectCategory;
+  typeKey: string;
+  glbUrl: string;
+  fileNameLabel: string;
+  widthM: number;
+  depthM: number;
+  heightM: number;
+  blocksVision: boolean;
+  accentHex: string;
+}
+
+export const INITIAL_OBJECT_3D_FORM: Object3DFormState = {
+  name: "",
+  category: "mobiliario",
+  typeKey: "custom_glb",
+  glbUrl: "/models/desk_workstation.glb",
+  fileNameLabel: "/models/desk_workstation.glb",
+  widthM: 1.4,
+  depthM: 0.75,
+  heightM: 1.15,
+  blocksVision: true,
+  accentHex: "#005BAA",
+};
+
+export function objectItemToFormState(
+  item: SceneObjectCatalogItem
+): Object3DFormState {
+  return {
+    id: item.id,
+    name: item.name,
+    category: item.category,
+    typeKey: item.typeKey || "custom_glb",
+    glbUrl: item.glbUrl,
+    fileNameLabel: item.glbUrl.startsWith("data:")
+      ? `${item.name}.glb (Embebido en MySQL)`
+      : item.glbUrl,
+    widthM: item.widthM,
+    depthM: item.depthM,
+    heightM: item.heightM,
+    blocksVision: item.blocksVision,
+    accentHex: item.accentHex || "#005BAA",
+  };
+}
+
+interface Props {
+  form: Object3DFormState;
+  isSaving: boolean;
+  onChange: (patch: Partial<Object3DFormState>) => void;
+  onSubmit: () => void;
+  onReset: () => void;
+  onNotify: (msg: string) => void;
+}
+
+export const Object3DCatalogForm: React.FC<Props> = ({
+  form,
+  isSaving,
+  onChange,
+  onSubmit,
+  onReset,
+  onNotify,
+}) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [inspectingGlb, setInspectingGlb] = useState(false);
+
+  const handleGlbFileUpload = (file: File) => {
+    if (!file.name.toLowerCase().endsWith(".glb")) {
+      onNotify("Por favor selecciona un archivo binario 3D con extensión .glb");
+      return;
+    }
+    setInspectingGlb(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) {
+        setInspectingGlb(false);
+        return;
+      }
+      try {
+        const bbox = await glbFlyweightCache.inspectGlb(dataUrl);
+        const cleanName = file.name.replace(/\.glb$/i, "").replace(/[-_]+/g, " ");
+        onChange({
+          name: form.name.trim() || cleanName,
+          glbUrl: dataUrl,
+          fileNameLabel: `${file.name} (${(file.size / 1024).toFixed(0)} KB)`,
+          widthM: bbox.naturalWidth,
+          depthM: bbox.naturalDepth,
+          heightM: bbox.naturalHeight,
+        });
+        onNotify(
+          `Modelo .glb analizado: Bounding Box detectada (${bbox.naturalWidth}m × ${bbox.naturalDepth}m × ${bbox.naturalHeight}m).`
+        );
+      } catch {
+        onChange({
+          glbUrl: dataUrl,
+          fileNameLabel: file.name,
+        });
+      } finally {
+        setInspectingGlb(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
+        <div>
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#005BAA]">
+            {form.id ? "Modo Edición 3D" : "Nuevo Activo 3D Global (.glb)"}
+          </span>
+          <h3 className="text-base font-bold text-slate-900">
+            {form.id
+              ? `Editando Objeto 3D: ${form.name}`
+              : "Registrar Modelo 3D Compartido en Librería"}
+          </h3>
+        </div>
+        {form.id && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onReset}
+            icon={<RotateCcw className="h-3.5 w-3.5" />}
+          >
+            Nuevo Objeto 3D
+          </Button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="space-y-3.5 lg:col-span-7">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input
+              label="Nombre del Objeto 3D *"
+              placeholder="Ej: Montacargas Industrial, Cajero ATM"
+              value={form.name}
+              onChange={(e) => onChange({ name: e.target.value })}
+            />
+            <Select
+              label="Categoría en Librería"
+              value={form.category}
+              onChange={(e) =>
+                onChange({ category: e.target.value as SceneObjectCategory })
+              }
+              options={[
+                { value: "personas", label: "Personas / Objetivos DORI" },
+                { value: "vehiculos", label: "Vehículos y Transporte" },
+                { value: "mobiliario", label: "Mobiliario y Oficinas" },
+                { value: "infraestructura", label: "Infraestructura / Racks CPD" },
+                { value: "accesos", label: "Control de Accesos" },
+                { value: "arquitectura", label: "Arquitectura / Puertas" },
+                { value: "vegetacion", label: "Vegetación y Exterior" },
+                { value: "personalizado", label: "Equipamiento Personalizado" },
+              ]}
+            />
+          </div>
+
+          {/* Carga de archivo .glb con detección automática de Bounding Box */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs">
+                <span className="font-bold text-slate-800 block">
+                  Archivo de Malla 3D (.glb)
+                </span>
+                <span className="font-mono text-[11px] text-slate-500">
+                  {form.fileNameLabel}
+                </span>
+              </div>
+              <div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".glb"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleGlbFileUpload(file);
+                    e.target.value = "";
+                  }}
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  isLoading={inspectingGlb}
+                  onClick={() => fileInputRef.current?.click()}
+                  icon={<Upload className="h-3.5 w-3.5 text-[#005BAA]" />}
+                >
+                  Subir Archivo .GLB
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <Input
+              label="Ancho X (m)"
+              type="number"
+              step="0.05"
+              min={0.1}
+              max={50}
+              value={form.widthM}
+              onChange={(e) =>
+                onChange({ widthM: parseFloat(e.target.value) || 1.0 })
+              }
+            />
+            <Input
+              label="Largo Z (m)"
+              type="number"
+              step="0.05"
+              min={0.1}
+              max={50}
+              value={form.depthM}
+              onChange={(e) =>
+                onChange({ depthM: parseFloat(e.target.value) || 1.0 })
+              }
+            />
+            <Input
+              label="Altura Y (m)"
+              type="number"
+              step="0.05"
+              min={0.1}
+              max={30}
+              value={form.heightM}
+              onChange={(e) =>
+                onChange({ heightM: parseFloat(e.target.value) || 1.75 })
+              }
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+            <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-800">
+              <input
+                type="checkbox"
+                checked={form.blocksVision}
+                onChange={(e) => onChange({ blocksVision: e.target.checked })}
+                className="accent-[#005BAA] h-4 w-4 rounded"
+              />
+              <span>
+                Bloquea visión de cámara (Genera sombra de oclusión 2D en cono DORI)
+              </span>
+            </label>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-slate-600">
+                Color 2D:
+              </span>
+              <input
+                type="color"
+                value={form.accentHex}
+                onChange={(e) => onChange({ accentHex: e.target.value })}
+                className="h-7 w-9 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <Button
+              variant="primary"
+              size="md"
+              isLoading={isSaving}
+              disabled={!form.name.trim() || !form.glbUrl}
+              onClick={onSubmit}
+              icon={
+                form.id ? (
+                  <Save className="h-4 w-4" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )
+              }
+            >
+              {form.id
+                ? "Guardar Cambios del Modelo 3D"
+                : "Publicar Objeto 3D en Catálogo Global"}
+            </Button>
+          </div>
+        </div>
+
+        {/* Visor 3D en vivo del modelo .glb */}
+        <div className="flex flex-col justify-between lg:col-span-5">
+          <div className="mb-1.5 flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-bold text-slate-800">
+              <Box className="h-3.5 w-3.5 text-[#005BAA]" />
+              Previsualización 3D &amp; Bounding Box
+            </span>
+            <span className="text-[11px] text-slate-500">Escala real (m)</span>
+          </div>
+          <Object3DPreviewCanvas
+            glbUrl={form.glbUrl}
+            widthM={form.widthM}
+            depthM={form.depthM}
+            heightM={form.heightM}
+            accentHex={form.accentHex}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};

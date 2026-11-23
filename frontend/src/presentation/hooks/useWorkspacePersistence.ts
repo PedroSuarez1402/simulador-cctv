@@ -6,7 +6,12 @@
  */
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  CameraAnalysisResult, CameraCatalogItem, DEFAULT_LOCAL_CATALOG, ProjectSceneState,
+  CameraAnalysisResult,
+  CameraCatalogItem,
+  DEFAULT_LOCAL_CATALOG,
+  DEFAULT_LOCAL_SCENE_OBJECT_CATALOG,
+  ProjectSceneState,
+  SceneObjectCatalogItem,
 } from "@/domain/types";
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
 import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
@@ -54,6 +59,9 @@ export interface UseWorkspacePersistenceOptions {
 export interface UseWorkspacePersistenceResult {
   catalog: CameraCatalogItem[];
   setCatalog: React.Dispatch<React.SetStateAction<CameraCatalogItem[]>>;
+  sceneObjectsCatalog: SceneObjectCatalogItem[];
+  setSceneObjectsCatalog: React.Dispatch<React.SetStateAction<SceneObjectCatalogItem[]>>;
+  flushDraftBeforeNavigation: () => void;
   isCatalogOpen: boolean;
   setIsCatalogOpen: (isOpen: boolean) => void;
   isStartupModalOpen: boolean;
@@ -118,6 +126,9 @@ export function useWorkspacePersistence({
 }: UseWorkspacePersistenceOptions): UseWorkspacePersistenceResult {
   const [mounted, setMounted] = useState(false);
   const [catalog, setCatalog] = useState<CameraCatalogItem[]>(DEFAULT_LOCAL_CATALOG);
+  const [sceneObjectsCatalog, setSceneObjectsCatalog] = useState<SceneObjectCatalogItem[]>(
+    DEFAULT_LOCAL_SCENE_OBJECT_CATALOG
+  );
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
 
   // Modal de arranque, gestor de proyectos guardados y estado de proyecto
@@ -192,14 +203,21 @@ export function useWorkspacePersistence({
     }
 
     (async () => {
-      const [health, remoteCatalog] = await Promise.all([
+      const [health, remoteCatalog, remoteObjectsCatalog] = await Promise.all([
         CctvApiFacade.checkBackendStatus(),
         CctvApiFacade.fetchCatalog(),
+        CctvApiFacade.fetchSceneObjectCatalog(),
       ]);
       setBackendHealth(health);
       setCatalog(remoteCatalog);
+      setSceneObjectsCatalog(remoteObjectsCatalog);
     })();
   }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const flushDraftBeforeNavigation = useCallback(() => {
+    if (!userId || !isProjectStarted) return;
+    saveProjectToStorage(userId, scene, activePovCameraId, hasUnsavedChanges);
+  }, [userId, isProjectStarted, scene, activePovCameraId, hasUnsavedChanges]);
 
   // Verificación autoritativa periódica con backend-python
   useEffect(() => {
@@ -644,6 +662,9 @@ export function useWorkspacePersistence({
   return {
     catalog,
     setCatalog,
+    sceneObjectsCatalog,
+    setSceneObjectsCatalog,
+    flushDraftBeforeNavigation,
     isCatalogOpen,
     setIsCatalogOpen,
     isStartupModalOpen,

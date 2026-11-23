@@ -9,11 +9,11 @@ import {
   CameraAnalysisResult,
   CameraCatalogItem,
   FloorPlanMetadata,
-  GlbObjectType,
   GlobalOffset3D,
   PlacedCamera,
   PlacedSceneObject,
   PlacedWall,
+  SceneObjectCatalogItem,
   WallShapeType,
 } from "@/domain/types";
 import { ActiveToolMode, SelectedEntityRef } from "@/presentation/components/Canvas2DViewport";
@@ -26,11 +26,12 @@ export interface WorkspaceLeftSidebarProps {
   setLeftTab: (tab: "palette" | "inspector") => void;
   // Propiedades para LibraryPalette
   catalog: CameraCatalogItem[];
+  objectsCatalog?: SceneObjectCatalogItem[];
   setToolMode: (mode: ActiveToolMode) => void;
   onCustomGlbUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onSelectDemoProject: () => void;
   onQuickAddCamera?: (catalogId: string) => void;
-  onQuickAddObject?: (presetType: GlbObjectType) => void;
+  onQuickAddObject?: (presetOrCatalogId: string) => void;
   onImportFloorplan?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   hasFloorplan?: boolean;
   onRemoveFloorplan?: () => void;
@@ -63,6 +64,7 @@ export const WorkspaceLeftSidebar: React.FC<WorkspaceLeftSidebarProps> = ({
   leftTab,
   setLeftTab,
   catalog,
+  objectsCatalog,
   setToolMode,
   onCustomGlbUpload,
   onSelectDemoProject,
@@ -130,6 +132,7 @@ export const WorkspaceLeftSidebar: React.FC<WorkspaceLeftSidebarProps> = ({
         {leftTab === "palette" ? (
           <LibraryPalette
             catalog={catalog}
+            objectsCatalog={objectsCatalog}
             setToolMode={setToolMode}
             onCustomGlbUpload={onCustomGlbUpload}
             onSelectDemoProject={onSelectDemoProject}

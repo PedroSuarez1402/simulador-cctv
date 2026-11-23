@@ -99,10 +99,14 @@ export const Viewport3DPovOverlay: React.FC<Viewport3DPovOverlayProps> = ({
           <div className="pointer-events-none absolute left-3 top-3 rounded-xl border border-slate-200/90 bg-white/90 backdrop-blur-xs px-3 py-1.5 text-[11px] text-slate-700 shadow-md">
             <div className="font-bold text-[#005BAA]">
               {activeCamera.name} · {sensorBadge}
+              {activeCamera.resolutionWidthPx && activeCamera.resolutionHeightPx
+                ? ` (${activeCamera.resolutionWidthPx}×${activeCamera.resolutionHeightPx})`
+                : ""}
             </div>
             <div className="text-slate-500 mt-0.5 text-[10.5px] font-mono">
               H: {activeCamera.mountHeightM.toFixed(1)}m · Tilt: {activeCamera.tiltDeg}° · Pan:{" "}
               {activeCamera.panDeg}° · Lente: {activeCamera.focalLengthMm}mm
+              {activeCamera.irRangeM ? ` · IR: ${activeCamera.irRangeM}m` : ""}
             </div>
           </div>
 

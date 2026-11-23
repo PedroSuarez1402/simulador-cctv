@@ -1,5 +1,20 @@
 export type LensKind = "fixed" | "varifocal" | "multifocal";
 
+export type CameraLensType =
+  | "fixed"
+  | "varifocal_manual"
+  | "motorized_zoom"
+  | "fisheye";
+
+export type CameraCategoryType =
+  | "bullet"
+  | "dome"
+  | "turret"
+  | "ptz"
+  | "fisheye"
+  | "multisensor"
+  | "box";
+
 export interface ParsedLensSpec {
   kind: LensKind;
   defaultFocalMm: number;
@@ -12,14 +27,29 @@ export interface CameraCatalogItem {
   id: string;
   brand: string;
   model: string;
-  category: "bullet" | "dome" | "turret" | "ptz" | "box";
+  partNumber?: string | null;
+  category: CameraCategoryType;
   megapixels: number;
+  resolutionWidthPx: number;
+  resolutionHeightPx: number;
+  lensType: CameraLensType;
   lensSpec: string; // e.g. "2.8", "2.8-12", "2.8 3.6 6.0"
+  minFocalMm: number;
+  maxFocalMm: number;
   defaultFocalMm: number;
+  officialHfovDeg?: number | null;
+  officialVfovDeg?: number | null;
   sensorFormatLabel: string; // e.g. '1/2.8"', '1/1.8"'
   sensorWidthMm: number;
   sensorHeightMm: number;
+  irRangeM: number;
   defaultReachM: number;
+  wdrDb?: number | null;
+  ipRating?: string | null;
+  ikRating?: string | null;
+  powerSpec?: string | null;
+  createdByUserId?: string | null;
+  createdByName?: string | null;
   updatedAt: string;
 }
 
@@ -66,10 +96,23 @@ export function parseLensSpecification(rawSpec: string): ParsedLensSpec {
   };
 }
 
+export function inferLensTypeFromSpec(
+  rawSpec: string,
+  category?: CameraCategoryType,
+  explicitType?: CameraLensType
+): CameraLensType {
+  if (explicitType) return explicitType;
+  if (category === "fisheye") return "fisheye";
+  if (category === "ptz") return "motorized_zoom";
+  const parsed = parseLensSpecification(rawSpec);
+  return parsed.kind === "varifocal" ? "motorized_zoom" : "fixed";
+}
+
 export function sensorDimensionsFromLabel(label: string): { widthMm: number; heightMm: number } {
   const norm = label.trim();
   const table: Record<string, { widthMm: number; heightMm: number }> = {
     '1/3"': { widthMm: 4.8, heightMm: 3.6 },
+    '1/2.9"': { widthMm: 5.14, heightMm: 2.89 },
     '1/2.8"': { widthMm: 5.37, heightMm: 3.04 },
     '1/2.7"': { widthMm: 5.37, heightMm: 3.02 },
     '1/2.5"': { widthMm: 5.76, heightMm: 3.24 },
@@ -80,13 +123,29 @@ export function sensorDimensionsFromLabel(label: string): { widthMm: number; hei
   return table[norm] ?? { widthMm: 5.37, heightMm: 3.04 };
 }
 
-export function getResolutionPixelsFromMp(mp: number): { horizontalPixels: number; verticalPixels: number } {
+export function getResolutionPixelsFromMp(
+  mp: number,
+  explicitWidthPx?: number | null,
+  explicitHeightPx?: number | null
+): { horizontalPixels: number; verticalPixels: number } {
+  if (
+    typeof explicitWidthPx === "number" &&
+    explicitWidthPx >= 320 &&
+    typeof explicitHeightPx === "number" &&
+    explicitHeightPx >= 240
+  ) {
+    return {
+      horizontalPixels: Math.round(explicitWidthPx),
+      verticalPixels: Math.round(explicitHeightPx),
+    };
+  }
+
   const table: Array<[number, number, number]> = [
     [1, 1280, 720],
     [2, 1920, 1080],
-    [4, 2560, 1440],
+    [4, 2688, 1520],
     [5, 2592, 1944],
-    [6, 3072, 2048],
+    [6, 3288, 1850],
     [8, 3840, 2160],
     [12, 4000, 3000],
     [16, 5320, 3000],

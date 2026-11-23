@@ -60,6 +60,24 @@ class Iec62676DoriStrategy(DoriCalculationStrategy):
 
         hfov_rad = 2.0 * math.atan(sw / (2.0 * focal))
         vfov_rad = 2.0 * math.atan(sh / (2.0 * focal))
+
+        is_at_nominal_focal = (
+            cam.default_focal_mm is None
+            or abs(focal - cam.default_focal_mm) < 0.15
+        )
+        if (
+            is_at_nominal_focal
+            and cam.official_hfov_deg is not None
+            and 5.0 <= cam.official_hfov_deg <= 180.0
+        ):
+            hfov_rad = math.radians(cam.official_hfov_deg)
+        if (
+            is_at_nominal_focal
+            and cam.official_vfov_deg is not None
+            and 5.0 <= cam.official_vfov_deg <= 180.0
+        ):
+            vfov_rad = math.radians(cam.official_vfov_deg)
+
         hfov_deg = math.degrees(hfov_rad)
         vfov_deg = math.degrees(vfov_rad)
 
