@@ -84,11 +84,15 @@ export interface PythonDatasheetCandidateDto {
   notes: string[];
 }
 
+export type PythonParserStrategyType = "dahua" | "hikvision" | "axis" | "generic";
+
 export interface PythonParseDatasheetResponseDto {
   vendor_detected: string;
   base_model_detected: string;
   page_count: number;
   variant_mode: "fixed_variants" | "varifocal_single" | "single_fixed";
+  is_supported_brand?: boolean;
+  parser_strategy?: PythonParserStrategyType;
   candidates: PythonDatasheetCandidateDto[];
   warnings: string[];
 }

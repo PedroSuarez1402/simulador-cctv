@@ -11,6 +11,7 @@ CameraCategoryLiteral = Literal[
 CameraLensTypeLiteral = Literal[
     "fixed", "varifocal_manual", "motorized_zoom", "fisheye"
 ]
+ParserStrategyLiteral = Literal["dahua", "hikvision", "axis", "generic"]
 
 
 class ParseDatasheetRequest(BaseModel):
@@ -59,5 +60,7 @@ class ParseDatasheetResponse(BaseModel):
     base_model_detected: str
     page_count: int
     variant_mode: Literal["fixed_variants", "varifocal_single", "single_fixed"]
+    is_supported_brand: bool = False
+    parser_strategy: ParserStrategyLiteral = "generic"
     candidates: List[DatasheetCameraCandidateSchema]
     warnings: List[str] = Field(default_factory=list)

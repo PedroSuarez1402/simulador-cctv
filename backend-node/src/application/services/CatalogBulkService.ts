@@ -14,7 +14,10 @@ import {
   sensorDimensionsFromLabel,
 } from "../../domain/entities/CameraCatalogItem";
 import { ExcelCatalogAdapter } from "../../infrastructure/adapters/ExcelCatalogAdapter";
-import { PythonEngineAdapter } from "../../infrastructure/adapters/PythonEngineAdapter";
+import {
+  PythonEngineAdapter,
+  PythonParserStrategyType,
+} from "../../infrastructure/adapters/PythonEngineAdapter";
 import { CatalogAuditActor } from "../facades/CctvSimulationFacade";
 
 const VALID_CATEGORIES = new Set<CameraCategoryType>([
@@ -82,6 +85,10 @@ export interface DatasheetParseResult {
   baseModelDetected: string;
   pageCount: number;
   variantMode: "fixed_variants" | "varifocal_single" | "single_fixed";
+  isSupportedBrand: boolean;
+  parserStrategy: PythonParserStrategyType;
+  is_supported_brand: boolean;
+  parser_strategy: PythonParserStrategyType;
   candidates: DatasheetCandidateItem[];
   warnings: string[];
 }
@@ -292,11 +299,20 @@ export class CatalogBulkService {
     pythonAdapter: PythonEngineAdapter
   ): Promise<DatasheetParseResult> {
     const dto = await pythonAdapter.parseDatasheetPdf(params);
+    const parserStrategy: PythonParserStrategyType = dto.parser_strategy ?? "generic";
+    const isSupportedBrand =
+      typeof dto.is_supported_brand === "boolean"
+        ? dto.is_supported_brand
+        : parserStrategy !== "generic";
     return {
       vendorDetected: dto.vendor_detected,
       baseModelDetected: dto.base_model_detected,
       pageCount: dto.page_count,
       variantMode: dto.variant_mode,
+      isSupportedBrand,
+      parserStrategy,
+      is_supported_brand: isSupportedBrand,
+      parser_strategy: parserStrategy,
       warnings: dto.warnings || [],
       candidates: (dto.candidates || []).map((c) => ({
         brand: c.brand,

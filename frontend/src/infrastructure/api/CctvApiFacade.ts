@@ -71,11 +71,17 @@ export interface DatasheetCandidateDto {
   notes: string[];
 }
 
+export type DatasheetParserStrategyName = "dahua" | "hikvision" | "axis" | "generic";
+
 export interface DatasheetParseSummary {
   vendorDetected: string;
   baseModelDetected: string;
   pageCount: number;
   variantMode: "fixed_variants" | "varifocal_single" | "single_fixed";
+  isSupportedBrand: boolean;
+  parserStrategy: DatasheetParserStrategyName;
+  is_supported_brand: boolean;
+  parser_strategy: DatasheetParserStrategyName;
   candidates: DatasheetCandidateDto[];
   warnings: string[];
 }
@@ -266,7 +272,28 @@ export class CctvApiFacade {
       );
       throw new Error(msg);
     }
-    return res.json();
+    const raw = (await res.json()) as Partial<DatasheetParseSummary>;
+    const parserStrategy: DatasheetParserStrategyName =
+      raw.parserStrategy ?? raw.parser_strategy ?? "generic";
+    const isSupportedBrand =
+      typeof raw.isSupportedBrand === "boolean"
+        ? raw.isSupportedBrand
+        : typeof raw.is_supported_brand === "boolean"
+          ? raw.is_supported_brand
+          : parserStrategy !== "generic";
+
+    return {
+      vendorDetected: raw.vendorDetected ?? "Genérica",
+      baseModelDetected: raw.baseModelDetected ?? "MODELO-SIN-DETECTAR",
+      pageCount: raw.pageCount ?? 1,
+      variantMode: raw.variantMode ?? "single_fixed",
+      isSupportedBrand,
+      parserStrategy,
+      is_supported_brand: isSupportedBrand,
+      parser_strategy: parserStrategy,
+      candidates: raw.candidates ?? [],
+      warnings: raw.warnings ?? [],
+    };
   }
 
   public static async fetchSceneObjectCatalog(): Promise<SceneObjectCatalogItem[]> {
