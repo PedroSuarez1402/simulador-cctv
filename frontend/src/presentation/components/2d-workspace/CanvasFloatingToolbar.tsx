@@ -40,7 +40,7 @@ export const CanvasFloatingToolbar: React.FC<CanvasFloatingToolbarProps> = ({
     <div
       role="toolbar"
       aria-label="Herramientas de dibujo y navegación 2D"
-      className="pointer-events-auto absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 rounded-2xl border border-slate-200/95 bg-white/95 px-2 py-1.5 text-xs text-slate-700 shadow-md backdrop-blur-xs select-none max-w-[calc(100%-1.5rem)] overflow-x-auto"
+      className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border border-slate-200/95 bg-white/95 px-2 py-1.5 text-xs text-slate-700 shadow-md backdrop-blur-xs select-none"
     >
       <Button
         variant={toolMode === "select" ? "primary" : "ghost"}

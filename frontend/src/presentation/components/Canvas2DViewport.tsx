@@ -337,24 +337,25 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
           className="absolute inset-0 block"
         />
 
-        {/* Barra flotante centrada de herramientas de dibujo */}
-        <CanvasFloatingToolbar
-          toolMode={toolMode}
-          setToolMode={setToolMode}
-          onUndo={onUndo}
-          onRedo={onRedo}
-          canUndo={canUndo}
-          canRedo={canRedo}
-        />
+        {/* Contenedor superior unificado: barra de herramientas + selector de capas (sin superposición) */}
+        <div className="pointer-events-none absolute top-3 inset-x-3 z-20 flex flex-wrap items-center justify-center gap-2">
+          <CanvasFloatingToolbar
+            toolMode={toolMode}
+            setToolMode={setToolMode}
+            onUndo={onUndo}
+            onRedo={onRedo}
+            canUndo={canUndo}
+            canRedo={canRedo}
+          />
 
-        {/* Selector flotante de capas 2D + Píldora compacta cuando 3D está desacoplado */}
-        <CanvasLayersPopover
-          layers={layers}
-          onToggleLayer={handleToggleLayer}
-          isDetached3D={isDetached3D}
-          onFocusDetachedWindow={onFocusDetachedWindow}
-          onReattach3D={onReattach3D}
-        />
+          <CanvasLayersPopover
+            layers={layers}
+            onToggleLayer={handleToggleLayer}
+            isDetached3D={isDetached3D}
+            onFocusDetachedWindow={onFocusDetachedWindow}
+            onReattach3D={onReattach3D}
+          />
+        </div>
 
         {/* Píldora inferior de coordenadas, zoom (- / + / Ajustar) y escala */}
         <CanvasStatusPill

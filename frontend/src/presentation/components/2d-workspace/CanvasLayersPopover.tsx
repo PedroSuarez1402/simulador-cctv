@@ -73,7 +73,7 @@ export const CanvasLayersPopover: React.FC<CanvasLayersPopoverProps> = ({
   const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <div className="pointer-events-auto absolute top-3 right-3 z-20 flex items-center gap-2 select-none">
+    <div className="pointer-events-auto flex items-center gap-2 select-none">
       {/* Píldora compacta cuando el Visor 3D está desacoplado en otro monitor */}
       {isDetached3D && (
         <div className="flex items-center gap-1.5 rounded-xl border border-sky-200 bg-white/95 px-2.5 py-1 text-[11px] text-slate-700 shadow-md backdrop-blur-xs">
@@ -127,8 +127,8 @@ export const CanvasLayersPopover: React.FC<CanvasLayersPopoverProps> = ({
 
         {isOpen && (
           <>
-            <div className="fixed inset-0 z-10" onClick={() => setIsOpen(false)} />
-            <div className="absolute right-0 top-full mt-2 z-20 w-64 rounded-2xl border border-slate-200 bg-white p-3 text-xs text-slate-800 shadow-xl">
+            <div className="fixed inset-0 z-20" onClick={() => setIsOpen(false)} />
+            <div className="absolute right-0 top-full mt-2 z-30 w-64 rounded-2xl border border-slate-200 bg-white p-3 text-xs text-slate-800 shadow-xl">
               <div className="mb-2 border-b border-slate-100 pb-1.5 font-bold text-slate-900 flex items-center justify-between">
                 <span>Capas del Lienzo 2D</span>
                 <span className="text-[10px] font-normal text-slate-400">Vista activa</span>
