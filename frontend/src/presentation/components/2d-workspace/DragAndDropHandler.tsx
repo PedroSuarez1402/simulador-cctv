@@ -62,6 +62,7 @@ export interface DragAndDropHandlerProps {
   onLiveScenePreview: (previewScene: ProjectSceneState) => void;
   onFinishCalibrationLine: (pixelDistance: number) => void;
   onDropFloorplanFile?: (file: File) => void;
+  onHoverObjectChange?: (objectId: string | null) => void;
 }
 
 function findSnappedWallVertex(
@@ -107,6 +108,7 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
     onLiveScenePreview,
     onFinishCalibrationLine,
     onDropFloorplanFile,
+    onHoverObjectChange,
   } = props;
 
   const dragStateRef = useRef<{
@@ -133,6 +135,7 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
   draftWallRef.current = draftWall;
 
   const latestMouseRef = useRef<{ xM: number; yM: number } | null>(null);
+  const lastHoveredObjectRef = useRef<string | null>(null);
 
   const clientToPlanCoords = useCallback(
     (clientX: number, clientY: number) => {
@@ -468,6 +471,20 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
     }
 
     const state = dragStateRef.current;
+
+    if (onHoverObjectChange && !state) {
+      const hitObjId = Canvas2DHitTester.hitTestHoveredObjectId(
+        scene.objects,
+        coords.planPxX,
+        coords.planPxY,
+        scale,
+        zoom
+      );
+      if (lastHoveredObjectRef.current !== hitObjId) {
+        lastHoveredObjectRef.current = hitObjId;
+        onHoverObjectChange(hitObjId);
+      }
+    }
 
     if (canvasRef.current) {
       canvasRef.current.style.cursor = Canvas2DHitTester.resolveHoverCursor(

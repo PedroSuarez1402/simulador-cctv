@@ -40,7 +40,7 @@ export const WorkspaceRightSidebar: React.FC<WorkspaceRightSidebarProps> = ({
   onDetachViewport,
 }) => {
   return (
-    <section className="col-span-4 flex h-full flex-col overflow-hidden border-l border-slate-200 bg-white">
+    <section className="flex h-full w-[34%] min-w-[330px] max-w-[540px] shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-white">
       {onDetachViewport && (
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5">
           <span className="text-[11px] font-semibold tracking-wide text-slate-600 uppercase">

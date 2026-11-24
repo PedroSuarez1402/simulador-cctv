@@ -378,7 +378,27 @@ export class CctvSimulationFacade {
       }
     }
 
-    return this.saveProject(payload, userId);
+    // Resolver nombre real del ingeniero desde la tabla 'usuarios' (sincronizada con Google Directory)
+    let resolvedAuthor = payload.author?.trim() || "";
+    try {
+      const authenticatedUser = await this.userRepo.findById(userId);
+      const userFullName = authenticatedUser?.nombre?.trim() || "";
+      const isPlaceholderAuthor =
+        !resolvedAuthor || /^ingenier[ií]a\s+cctv$/i.test(resolvedAuthor);
+      if (userFullName && (!isUpdate || isPlaceholderAuthor)) {
+        resolvedAuthor = userFullName;
+      }
+    } catch {
+      // Conservar payload.author en caso de modo sin conexión
+    }
+
+    return this.saveProject(
+      {
+        ...payload,
+        author: resolvedAuthor || "Ingeniería CCTV",
+      },
+      userId
+    );
   }
 
   public async deleteProject(id: string): Promise<boolean> {

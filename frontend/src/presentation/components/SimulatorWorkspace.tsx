@@ -2,10 +2,9 @@
 
 /**
  * Capa de Presentación: Espacio de Trabajo Principal del Simulador CCTV.
- * Responsabilidad Única (SRP): Orquestador de alto nivel del espacio de trabajo.
- * Coordina el estado reactivo y mutaciones (useWorkspaceState), la persistencia y exportación
- * (useWorkspacePersistence), el motor óptico (useOpticalMath) y la composición
- * de los subcomponentes visuales.
+ * Responsabilidad Única (SRP): Orquestador superior de 3 columnas (Panel Izquierdo Colapsable |
+ * Lienzo 2D Central con Barras Flotantes | Panel Derecho Renderizado 3D & Elevación) junto con
+ * la Cabecera Corporativa Única (#005BAA) y modales de ciclo de vida del proyecto.
  */
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -23,14 +22,13 @@ import {
 } from "./Canvas2DViewport";
 import { Viewport3DPovHandle } from "./Viewport3DPov";
 import { ExportActions } from "./workspace-layout/ExportActions";
-import { Toolbar } from "./workspace-layout/Toolbar";
-import { DetachedStatusBar } from "./workspace-layout/DetachedStatusBar";
 import { WorkspaceLeftSidebar } from "./workspace-layout/WorkspaceLeftSidebar";
 import { ScaleCalibrationModal } from "./workspace-layout/ScaleCalibrationModal";
 import { WorkspaceRightSidebar } from "./workspace-layout/WorkspaceRightSidebar";
 import { WorkspaceToast } from "./workspace-layout/WorkspaceToast";
 import { ProjectStartupModal } from "./workspace-layout/ProjectStartupModal";
 import { SavedProjectsModal } from "./workspace-layout/SavedProjectsModal";
+import { SaveProjectModal } from "./workspace-layout/SaveProjectModal";
 import { UnsavedChangesModal } from "./workspace-layout/UnsavedChangesModal";
 import { CatalogManagerModal } from "./CatalogManagerModal";
 
@@ -42,23 +40,19 @@ export function SimulatorWorkspace() {
   const canvas2dRef = useRef<Canvas2DViewportHandle | null>(null);
   const viewport3dRef = useRef<Viewport3DPovHandle | null>(null);
 
-  // Pestaña lateral izquierda y visibilidad de conos DORI
   const [leftTab, setLeftTab] = useState<"palette" | "inspector">("palette");
-  const [showAllDoriCones, setShowAllDoriCones] = useState(true);
+  const [isLeftSidebarCollapsed, setIsLeftSidebarCollapsed] = useState(false);
 
-  // Hook 1: Gestión del estado reactivo, mutaciones reversibles (Command Pattern) y atajos
   const workspaceState = useWorkspaceState({
     notifyToast,
     onOpenInspectorTab: () => setLeftTab("inspector"),
   });
 
-  // Hook 2: Motor óptico y telemetría IEC 62676 a 60 fps
   const { analyses: clientAnalyses, activeCamera: activePovCamera } = useOpticalMath(
     workspaceState.scene,
     workspaceState.activePovCameraId
   );
 
-  // Hook 2B: Desacoplamiento multi-monitor del visor 3D y sincronización aislada por usuario
   const {
     isComponentDetached,
     openDetachedWindow,
@@ -86,9 +80,9 @@ export function SimulatorWorkspace() {
     [isComponentDetached, captureDetachedCameraPovs]
   );
 
-  // Hook 3: Persistencia aislada por usuario, almacenamiento local/remoto, catálogo y exportación
   const persistence = useWorkspacePersistence({
     userId: user?.id ?? null,
+    userName: user?.nombre ?? null,
     scene: workspaceState.scene,
     setScene: workspaceState.setScene,
     activePovCameraId: workspaceState.activePovCameraId,
@@ -110,7 +104,6 @@ export function SimulatorWorkspace() {
     setSelected: applyWorkspaceSelected,
   } = workspaceState;
 
-  // Al elegir Muro/Vidrio abrimos Propiedades limpiando selección previa para mostrar "Modo de Trazado"
   const handleSelectToolMode = useCallback(
     (mode: ActiveToolMode) => {
       applyWorkspaceToolMode(mode);
@@ -122,7 +115,6 @@ export function SimulatorWorkspace() {
     [applyWorkspaceSelected, applyWorkspaceToolMode]
   );
 
-  // Navegación segura hacia la página dedicada /catalogo preservando el borrador local
   const handleNavigateToCatalog = useCallback(() => {
     persistence.flushDraftBeforeNavigation();
     router.push("/catalogo");
@@ -130,12 +122,16 @@ export function SimulatorWorkspace() {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-100 font-sans text-slate-800 antialiased">
-      {/* 1. Cabecera y Acciones de Exportación */}
+      {/* 1. Cabecera Corporativa Única (#005BAA) con Título Editable y Estado */}
       <ExportActions
         backendHealth={persistence.backendHealth}
+        projectName={workspaceState.scene.projectName}
+        isSavedInServer={Boolean(persistence.savedProjectId)}
+        onRenameProject={persistence.handleInlineRenameProject}
         catalogCount={persistence.catalog.length}
         onOpenCatalog={handleNavigateToCatalog}
         onSaveProject={persistence.handleSaveProject}
+        onSaveAsProject={persistence.handleRequestSaveAs}
         isSavingProject={persistence.isSavingProject}
         hasUnsavedChanges={workspaceState.hasUnsavedChanges}
         onExportReport={persistence.handleExportReport}
@@ -146,67 +142,48 @@ export function SimulatorWorkspace() {
         onImportPdfFloorplan={persistence.handleImportFloorplan}
         onNewProject={persistence.requestNewProject}
         onOpenSavedProjects={persistence.requestOpenSavedProjects}
+        onSelectDemoProject={persistence.requestSelectDemoProject}
         user={user}
         onLogout={logout}
         onOpenChangePasswordModal={openChangePasswordModal}
       />
 
-      {/* 2. Barra de Herramientas y Modos */}
-      <Toolbar
-        toolMode={workspaceState.toolMode}
-        setToolMode={handleSelectToolMode}
-        showAllDoriCones={showAllDoriCones}
-        setShowAllDoriCones={setShowAllDoriCones}
-        onFitToScreen={() => canvas2dRef.current?.fitToScreen()}
-        onUndo={workspaceState.handleUndo}
-        onRedo={workspaceState.handleRedo}
-        canUndo={workspaceState.canUndo}
-        canRedo={workspaceState.canRedo}
-      />
-
-      {/* 2B. Barra de estado cuando el Visor 3D está desacoplado */}
-      {isComponentDetached && (
-        <DetachedStatusBar
-          onFocusWindow={focusDetachedWindow}
-          onReattach={reattachComponent}
-        />
-      )}
-
-      {/* 3. Área Principal de Trabajo Dividida en Columnas */}
-      <div className="grid flex-1 grid-cols-12 overflow-hidden">
-        {/* Columna Izquierda: Paleta de Catálogo / Inspector de Propiedades */}
+      {/* 2. Área Principal de Trabajo en 3 Columnas (100% altura vertical útil) */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         <WorkspaceLeftSidebar
           leftTab={leftTab}
           setLeftTab={setLeftTab}
+          isCollapsed={isLeftSidebarCollapsed}
+          onToggleCollapse={() => setIsLeftSidebarCollapsed((prev) => !prev)}
           catalog={persistence.catalog}
           objectsCatalog={persistence.sceneObjectsCatalog}
-          setToolMode={handleSelectToolMode}
           toolMode={workspaceState.toolMode}
           wallDrawShape={workspaceState.wallDrawShape}
           onChangeWallDrawShape={workspaceState.setWallDrawShape}
           onCustomGlbUpload={workspaceState.handleCustomGlbUpload}
-          onSelectDemoProject={persistence.requestSelectDemoProject}
           onQuickAddCamera={(catId) => {
             const planWidthM =
               workspaceState.scene.floorPlan.widthPx / workspaceState.scene.floorPlan.scalePxPerMeter;
             const planHeightM =
               workspaceState.scene.floorPlan.heightPx / workspaceState.scene.floorPlan.scalePxPerMeter;
-            const cx = Number((planWidthM * 0.5).toFixed(2));
-            const cy = Number((planHeightM * 0.5).toFixed(2));
             const item = persistence.catalog.find((c) => c.id === catId);
-            if (item) workspaceState.handleDropCameraItem(item, cx, cy);
+            if (item) {
+              workspaceState.handleDropCameraItem(
+                item,
+                Number((planWidthM * 0.5).toFixed(2)),
+                Number((planHeightM * 0.5).toFixed(2))
+              );
+            }
           }}
           onQuickAddObject={(presetOrCatalogId) => {
             const planWidthM =
               workspaceState.scene.floorPlan.widthPx / workspaceState.scene.floorPlan.scalePxPerMeter;
             const planHeightM =
               workspaceState.scene.floorPlan.heightPx / workspaceState.scene.floorPlan.scalePxPerMeter;
-            const cx = Number((planWidthM * 0.5).toFixed(2));
-            const cy = Number((planHeightM * 0.5).toFixed(2));
             workspaceState.handleDropGlbPreset(
               presetOrCatalogId,
-              cx,
-              cy,
+              Number((planWidthM * 0.5).toFixed(2)),
+              Number((planHeightM * 0.5).toFixed(2)),
               persistence.sceneObjectsCatalog
             );
           }}
@@ -234,20 +211,23 @@ export function SimulatorWorkspace() {
           onDeselect={() => workspaceState.setSelected(null)}
         />
 
-        {/* Columna Central: Visor Interactivo 2D en Canvas HTML5 (100% ancho disponible al desacoplar 3D) */}
-        <main
-          className={`relative h-full overflow-hidden bg-slate-100 ${
-            isComponentDetached ? "col-span-9" : "col-span-5"
-          }`}
-        >
+        {/* Columna Central: Lienzo Interactivo 2D con Controles Flotantes */}
+        <main className="relative h-full min-w-0 flex-1 overflow-hidden bg-slate-100">
           <Canvas2DViewport
             ref={canvas2dRef}
             scene={workspaceState.scene}
             analyses={activeAnalyses}
             toolMode={workspaceState.toolMode}
+            setToolMode={handleSelectToolMode}
             wallDrawShape={workspaceState.wallDrawShape}
             selected={workspaceState.selected}
-            showAllDoriCones={showAllDoriCones}
+            onUndo={workspaceState.handleUndo}
+            onRedo={workspaceState.handleRedo}
+            canUndo={workspaceState.canUndo}
+            canRedo={workspaceState.canRedo}
+            isDetached3D={isComponentDetached}
+            onFocusDetachedWindow={focusDetachedWindow}
+            onReattach3D={reattachComponent}
             onSelect={(sel) => {
               workspaceState.setSelected(sel);
               if (sel?.kind === "camera") {
@@ -276,7 +256,6 @@ export function SimulatorWorkspace() {
             onOpenScaleModal={() => workspaceState.setIsScaleModalOpen(true)}
           />
 
-          {/* Diálogo Modal de Calibración Métrica Visual */}
           <ScaleCalibrationModal
             isOpen={workspaceState.isScaleModalOpen || workspaceState.pendingCalibPx !== null}
             pendingCalibPx={workspaceState.pendingCalibPx}
@@ -300,7 +279,7 @@ export function SimulatorWorkspace() {
           />
         </main>
 
-        {/* Columna Derecha: Desmontada del DOM principal al desacoplar para liberar GPU/RAM */}
+        {/* Columna Derecha: Renderizado 3D & Elevación (intacto) */}
         {!isComponentDetached && (
           <WorkspaceRightSidebar
             viewport3dRef={viewport3dRef}
@@ -327,7 +306,20 @@ export function SimulatorWorkspace() {
         )}
       </div>
 
-      {/* Modal de Arranque de Proyecto (Limpio vs Guardado vs Ejemplo) */}
+      {/* Modales de Ciclo de Vida y Persistencia */}
+      <SaveProjectModal
+        isOpen={persistence.isSaveProjectModalOpen}
+        mode={persistence.saveProjectModalMode}
+        initialName={workspaceState.scene.projectName}
+        initialNotes={workspaceState.scene.notes}
+        authorName={user?.nombre || workspaceState.scene.author}
+        cameraCount={workspaceState.scene.cameras.length}
+        wallCount={workspaceState.scene.walls.length}
+        isSaving={persistence.isSavingProject}
+        onConfirm={persistence.handleConfirmSaveModal}
+        onCancel={persistence.closeSaveProjectModal}
+      />
+
       <ProjectStartupModal
         isOpen={persistence.isStartupModalOpen}
         onSelectClean={persistence.handleSelectCleanProject}
@@ -342,7 +334,6 @@ export function SimulatorWorkspace() {
         onDismiss={() => persistence.setIsStartupModalOpen(false)}
       />
 
-      {/* Modal Gestor de Proyectos Guardados en MySQL (Multiusuario) */}
       <SavedProjectsModal
         isOpen={persistence.isSavedProjectsModalOpen}
         activeProjectId={persistence.savedProjectId}
@@ -351,7 +342,6 @@ export function SimulatorWorkspace() {
         onProjectDeleted={persistence.handleSavedProjectDeleted}
       />
 
-      {/* Modal CRUD del Catálogo Sincronizado */}
       <CatalogManagerModal
         isOpen={persistence.isCatalogOpen}
         catalog={persistence.catalog}
@@ -361,18 +351,17 @@ export function SimulatorWorkspace() {
         onImportCsv={persistence.handleImportCatalogCsv}
       />
 
-      {/* Modal de Protección contra Pérdida de Cambios sin Guardar */}
       <UnsavedChangesModal
-        isOpen={persistence.pendingGuardedAction !== null}
+        isOpen={persistence.pendingGuardedAction !== null && !persistence.isSaveProjectModalOpen}
         projectName={workspaceState.scene.projectName}
         actionDescription={
           persistence.pendingGuardedAction?.kind === "import_json"
             ? `Cargar proyecto '${persistence.pendingGuardedAction.file.name}'`
             : persistence.pendingGuardedAction?.kind === "load_demo"
-            ? "Cargar maqueta de ejemplo"
-            : persistence.pendingGuardedAction?.kind === "open_saved_projects"
-            ? "Abrir Mis Proyectos Guardados"
-            : "Iniciar un nuevo proyecto"
+              ? "Cargar maqueta de ejemplo"
+              : persistence.pendingGuardedAction?.kind === "open_saved_projects"
+                ? "Abrir Mis Proyectos Guardados"
+                : "Iniciar un nuevo proyecto"
         }
         isSaving={persistence.isSavingProject}
         onSaveAndContinue={persistence.handleSaveAndContinue}
@@ -380,7 +369,6 @@ export function SimulatorWorkspace() {
         onCancel={persistence.handleCancelGuardedAction}
       />
 
-      {/* Notificación Flotante Toast */}
       <WorkspaceToast message={toast} />
     </div>
   );

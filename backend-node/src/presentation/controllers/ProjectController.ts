@@ -65,7 +65,7 @@ export class ProjectController {
     try {
       const saved = await this.facade.saveProjectForUser(req.body, userId, false);
       console.log(
-        `[ProjectController.create] Proyecto persistido en MySQL: id=${saved.id}, userId=${userId}, nombre="${saved.name}", cámaras=${saved.cameras.length}, muros=${saved.walls.length}, objetos=${saved.objects.length}`
+        `[ProjectController.create] Proyecto persistido en MySQL: id=${saved.id}, userId=${userId}, autor="${saved.author}", nombre="${saved.name}", cámaras=${saved.cameras.length}, muros=${saved.walls.length}, objetos=${saved.objects.length}`
       );
       res.status(201).json({ project: saved });
     } catch (err) {

@@ -37,6 +37,22 @@ export type ActiveToolMode =
   | "draw_wall_vidrio"
   | "calibrate_scale";
 
+export interface CanvasLayerVisibility {
+  doriCones: boolean;
+  cameraLabels: boolean;
+  objectLabels: boolean;
+  wallsAndGlass: boolean;
+  objects3D: boolean;
+}
+
+export const DEFAULT_CANVAS_LAYERS: CanvasLayerVisibility = {
+  doriCones: true,
+  cameraLabels: true,
+  objectLabels: false,
+  wallsAndGlass: true,
+  objects3D: true,
+};
+
 export interface DrawFloorplanOptions {
   planW: number;
   planH: number;
@@ -51,11 +67,15 @@ export interface DrawWallsOptions {
   draftWall: DraftWallState | null;
   scale: number;
   zoom: number;
+  visible?: boolean;
 }
 
 export interface DrawObjectsOptions {
   objects: PlacedSceneObject[];
   selected: SelectedEntityRef | null;
+  hoveredObjectId?: string | null;
+  showAllObjectLabels?: boolean;
+  visible?: boolean;
   scale: number;
   zoom: number;
 }
@@ -65,6 +85,7 @@ export interface DrawCameraMarkersOptions {
   analyses: Record<string, CameraAnalysisResult>;
   selected: SelectedEntityRef | null;
   showAllDoriCones: boolean;
+  showCameraLabels?: boolean;
   scale: number;
   zoom: number;
   planW: number;
@@ -167,9 +188,11 @@ export function drawWallsAndObstacles(
   const m2px = (m: number) => m * scale;
 
   // 1. Muros arquitectónicos y volúmenes geométricos
-  for (const w of walls) {
-    const isWallSelected = selected?.kind === "wall" && selected.id === w.id;
-    renderWallEntity(ctx, w, isWallSelected, scale, zoom);
+  if (wallOpts.visible !== false) {
+    for (const w of walls) {
+      const isWallSelected = selected?.kind === "wall" && selected.id === w.id;
+      renderWallEntity(ctx, w, isWallSelected, scale, zoom);
+    }
   }
 
   // 2. Previsualización del trazado activo (línea o figura volumétrica)
@@ -177,9 +200,14 @@ export function drawWallsAndObstacles(
     renderDraftWallPreview(ctx, draftWall, scale, zoom);
   }
 
+  if (objOpts.visible === false) {
+    return;
+  }
+
   // 3. Obstáculos 3D (bounding box proyectada 2D)
   for (const obj of objOpts.objects) {
     const isObjSelected = selected?.kind === "object" && selected.id === obj.id;
+    const isObjHovered = objOpts.hoveredObjectId === obj.id;
     const preset = GLB_OBJECT_PRESETS.find((p) => p.type === obj.type);
     const accent = preset?.accentHex ?? "#38bdf8";
 
@@ -192,9 +220,9 @@ export function drawWallsAndObstacles(
     ctx.translate(ox, oy);
     ctx.rotate((obj.rotationDeg * Math.PI) / 180);
 
-    ctx.fillStyle = obj.blocksVision ? "rgba(15, 23, 42, 0.82)" : "rgba(30, 41, 59, 0.72)";
-    ctx.strokeStyle = isObjSelected ? "#f59e0b" : accent;
-    ctx.lineWidth = (isObjSelected ? 2.6 : 1.8) / zoom;
+    ctx.fillStyle = obj.blocksVision ? "rgba(15, 23, 42, 0.78)" : "rgba(30, 41, 59, 0.68)";
+    ctx.strokeStyle = isObjSelected ? "#f59e0b" : isObjHovered ? "#0284c7" : accent;
+    ctx.lineWidth = (isObjSelected ? 2.6 : isObjHovered ? 2.2 : 1.8) / zoom;
     ctx.beginPath();
     ctx.roundRect(-ow / 2, -od / 2, ow, od, 3 / zoom);
     ctx.fill();
@@ -209,42 +237,25 @@ export function drawWallsAndObstacles(
     ctx.stroke();
     ctx.restore();
 
-    ctx.save();
-    const fontSize = Math.max(10, Math.round(11 / zoom));
-    ctx.font = `700 ${fontSize}px sans-serif`;
-    const tw = ctx.measureText(obj.label).width;
-    const padX = 6 / zoom;
-    const pillH = 16 / zoom;
-    const screenW = ow * zoom;
-    const screenD = od * zoom;
-    const isLargeObject =
-      Math.max(screenW, screenD) >= 68 && Math.min(screenW, screenD) >= 32;
+    // Etiqueta limpia: oculta por defecto, visible al hacer hover, seleccionar o activar capa explícita
+    const shouldRenderObjLabel =
+      Boolean(objOpts.showAllObjectLabels) || isObjSelected || isObjHovered;
 
-    if (isLargeObject) {
-      // Objeto grande (p. ej. vehículo): centrar etiqueta dentro del objeto
-      const rotateText = ow < tw + padX * 2 && od >= ow * 1.15;
-      ctx.translate(ox, oy);
-      if (rotateText) {
-        ctx.rotate(-Math.PI / 2);
-      }
-      const maxBoxW = (rotateText ? od : ow) - 8 / zoom;
-      const pillW = Math.min(tw + padX * 2, Math.max(tw + padX * 2, maxBoxW));
-      ctx.fillStyle = isObjSelected
-        ? "rgba(2, 132, 199, 0.92)"
-        : "rgba(15, 23, 42, 0.82)";
-      ctx.beginPath();
-      ctx.roundRect(-pillW / 2, -pillH / 2, pillW, pillH, 4 / zoom);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(obj.label, 0, 0.5 / zoom);
-    } else {
-      // Objeto pequeño: etiqueta tipo insignia de alto contraste encima del objeto
+    if (shouldRenderObjLabel) {
+      ctx.save();
+      const fontSize = Math.max(9.5, Math.round(10.5 / zoom));
+      ctx.font = `700 ${fontSize}px sans-serif`;
+      const tw = ctx.measureText(obj.label).width;
+      const padX = 5.5 / zoom;
+      const pillH = 15 / zoom;
       const pillW = tw + padX * 2;
       const px = ox - pillW / 2;
-      const py = oy - od / 2 - pillH - 6 / zoom;
-      ctx.fillStyle = isObjSelected ? "#0284c7" : "rgba(15, 23, 42, 0.9)";
+      const py = oy - od / 2 - pillH - 5 / zoom;
+      ctx.fillStyle = isObjSelected
+        ? "#005BAA"
+        : isObjHovered
+          ? "rgba(2, 132, 199, 0.94)"
+          : "rgba(15, 23, 42, 0.88)";
       ctx.beginPath();
       ctx.roundRect(px, py, pillW, pillH, 4 / zoom);
       ctx.fill();
@@ -252,8 +263,8 @@ export function drawWallsAndObstacles(
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(obj.label, ox, py + pillH / 2 + 0.5 / zoom);
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   // 4. Manija amarilla de rotación para el objeto 3D seleccionado (capa superior)
@@ -443,20 +454,28 @@ export function drawCameraMarkers(
     ctx.fillRect(6 / zoom, -4 / zoom, 5 / zoom, 8 / zoom);
     ctx.restore();
 
-    // Etiqueta flotante con especificación
-    ctx.save();
-    const label = `${cam.name} (${cam.megapixels}MP · ${cam.focalLengthMm}mm)`;
-    ctx.font = `bold ${Math.round(11 / zoom)}px sans-serif`;
-    const tw = ctx.measureText(label).width;
-    const px = cx - tw / 2 - 5 / zoom;
-    const py = cy - 26 / zoom;
-    ctx.fillStyle = isCamSelected ? "#0284c7" : "rgba(15, 23, 42, 0.88)";
-    ctx.beginPath();
-    ctx.roundRect(px, py, tw + 10 / zoom, 17 / zoom, 4 / zoom);
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(label, cx - tw / 2, py + 12.5 / zoom);
-    ctx.restore();
+    // Etiqueta flotante compacta de cámara
+    if (opts.showCameraLabels !== false) {
+      ctx.save();
+      const label = isCamSelected
+        ? `${cam.name} · ${cam.megapixels}MP (${cam.focalLengthMm}mm)`
+        : cam.name;
+      const fontSize = Math.max(9.5, Math.round(10 / zoom));
+      ctx.font = `700 ${fontSize}px sans-serif`;
+      const tw = ctx.measureText(label).width;
+      const padX = 4.5 / zoom;
+      const pillH = 14 / zoom;
+      const px = cx - tw / 2 - padX;
+      const py = cy - 22 / zoom;
+      ctx.fillStyle = isCamSelected ? "#005BAA" : "rgba(15, 23, 42, 0.86)";
+      ctx.beginPath();
+      ctx.roundRect(px, py, tw + padX * 2, pillH, 3.5 / zoom);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, cx - tw / 2, py + pillH / 2 + 0.5 / zoom);
+      ctx.restore();
+    }
   }
 
   // 3. Asa interactiva de puntería y alcance siempre en la capa superior (encima de todos los conos DORI)
@@ -551,7 +570,9 @@ export function renderCompleteScene2D(
   zoom: number,
   panOffset: { x: number; y: number },
   draftWall: DraftWallState | null,
-  calibPtsPx: Array<{ x: number; y: number }>
+  calibPtsPx: Array<{ x: number; y: number }>,
+  layers: CanvasLayerVisibility = DEFAULT_CANVAS_LAYERS,
+  hoveredObjectId: string | null = null
 ): void {
   const scale = scene.floorPlan.scalePxPerMeter || 25;
   const planW = scene.floorPlan.widthPx || 1200;
@@ -569,7 +590,8 @@ export function renderCompleteScene2D(
     cameras: scene.cameras,
     analyses,
     selected,
-    showAllDoriCones,
+    showAllDoriCones: layers.doriCones && showAllDoriCones,
+    showCameraLabels: layers.cameraLabels,
     scale,
     zoom,
     planW,
@@ -580,8 +602,23 @@ export function renderCompleteScene2D(
   // Capa 3: Muros arquitectónicos y obstáculos 3D
   drawWallsAndObstacles(
     ctx,
-    { walls: scene.walls, selected, draftWall, scale, zoom },
-    { objects: scene.objects, selected, scale, zoom }
+    {
+      walls: scene.walls,
+      selected,
+      draftWall,
+      scale,
+      zoom,
+      visible: layers.wallsAndGlass,
+    },
+    {
+      objects: scene.objects,
+      selected,
+      hoveredObjectId,
+      showAllObjectLabels: layers.objectLabels,
+      visible: layers.objects3D,
+      scale,
+      zoom,
+    }
   );
 
   // Capa 4: Regla de calibración métrica y cinta métrica en vivo
@@ -602,7 +639,9 @@ export function useCanvasDraw() {
       zoom: number,
       panOffset: { x: number; y: number },
       draftWall: DraftWallState | null,
-      calibPtsPx: Array<{ x: number; y: number }>
+      calibPtsPx: Array<{ x: number; y: number }>,
+      layers: CanvasLayerVisibility = DEFAULT_CANVAS_LAYERS,
+      hoveredObjectId: string | null = null
     ) => {
       renderCompleteScene2D(
         ctx,
@@ -614,7 +653,9 @@ export function useCanvasDraw() {
         zoom,
         panOffset,
         draftWall,
-        calibPtsPx
+        calibPtsPx,
+        layers,
+        hoveredObjectId
       );
     },
     []

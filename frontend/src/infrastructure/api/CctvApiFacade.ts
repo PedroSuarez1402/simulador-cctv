@@ -533,7 +533,7 @@ export class CctvApiFacade {
   public static async saveProjectToServer(
     scene: ProjectSceneState,
     existingId?: string | null
-  ): Promise<string> {
+  ): Promise<{ id: string; name: string; author: string }> {
     const url = existingId
       ? `${NODE_API_BASE}/projects/${encodeURIComponent(existingId)}`
       : `${NODE_API_BASE}/projects`;
@@ -573,8 +573,14 @@ export class CctvApiFacade {
       throw new Error(backendError);
     }
 
-    const data = await res.json();
-    return data.project.id as string;
+    const data = (await res.json()) as {
+      project: { id: string; name?: string; author?: string };
+    };
+    return {
+      id: data.project.id,
+      name: data.project.name || scene.projectName,
+      author: data.project.author || scene.author,
+    };
   }
 
   public static async downloadEngineeringReport(params: {

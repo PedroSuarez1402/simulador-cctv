@@ -2,7 +2,8 @@
 
 /**
  * Capa de Presentación: Visor Interactivo 2D en Canvas HTML5.
- * Orquesta los subcomponentes modulares de 2d-workspace y los hooks de dibujo y eventos.
+ * Responsabilidad Única (SRP): Orquestar el lienzo 2D junto con sus controles flotantes
+ * (CanvasFloatingToolbar, CanvasLayersPopover y CanvasStatusPill) y detección de hover.
  */
 import React, {
   forwardRef,
@@ -20,12 +21,16 @@ import {
 } from "@/domain/types";
 import {
   ActiveToolMode,
+  CanvasLayerVisibility,
+  DEFAULT_CANVAS_LAYERS,
   DraftWallState,
   SelectedEntityRef,
   useCanvasDraw,
 } from "@/presentation/hooks/useCanvasDraw";
 import { useDragAndDropHandler } from "./2d-workspace/DragAndDropHandler";
-import { Button } from "@/presentation/components/ui";
+import { CanvasFloatingToolbar } from "./2d-workspace/CanvasFloatingToolbar";
+import { CanvasLayersPopover } from "./2d-workspace/CanvasLayersPopover";
+import { CanvasStatusPill } from "./2d-workspace/CanvasStatusPill";
 
 export type { ActiveToolMode, SelectedEntityRef };
 
@@ -38,9 +43,16 @@ interface Props {
   scene: ProjectSceneState;
   analyses: Record<string, CameraAnalysisResult>;
   toolMode: ActiveToolMode;
+  setToolMode: (mode: ActiveToolMode) => void;
   wallDrawShape: WallShapeType;
   selected: SelectedEntityRef | null;
-  showAllDoriCones: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  isDetached3D?: boolean;
+  onFocusDetachedWindow?: () => void;
+  onReattach3D?: () => void;
   onSelect: (sel: SelectedEntityRef | null) => void;
   onDropCatalogCamera: (catalogId: string, xMeters: number, yMeters: number) => void;
   onDropGlbPreset: (presetType: string, xMeters: number, yMeters: number) => void;
@@ -71,9 +83,16 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       scene,
       analyses,
       toolMode,
+      setToolMode,
       wallDrawShape,
       selected,
-      showAllDoriCones,
+      onUndo,
+      onRedo,
+      canUndo = false,
+      canRedo = false,
+      isDetached3D = false,
+      onFocusDetachedWindow,
+      onReattach3D,
       onSelect,
       onDropCatalogCamera,
       onDropGlbPreset,
@@ -95,11 +114,17 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
     const [zoom, setZoom] = useState(0.72);
     const [panOffset, setPanOffset] = useState({ x: 28, y: 24 });
     const [cursorMeters, setCursorMeters] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+    const [hoveredObjectId, setHoveredObjectId] = useState<string | null>(null);
+    const [layers, setLayers] = useState<CanvasLayerVisibility>(DEFAULT_CANVAS_LAYERS);
 
     const [draftWall, setDraftWall] = useState<DraftWallState | null>(null);
     const [calibPtsPx, setCalibPtsPx] = useState<Array<{ x: number; y: number }>>([]);
 
     const { render: renderCompleteScene } = useCanvasDraw();
+
+    const handleToggleLayer = useCallback((key: keyof CanvasLayerVisibility) => {
+      setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+    }, []);
 
     const {
       handleMouseDown,
@@ -132,9 +157,9 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       onLiveScenePreview,
       onFinishCalibrationLine,
       onDropFloorplanFile,
+      onHoverObjectChange: setHoveredObjectId,
     });
 
-    // Cargar imagen de fondo cuando cambie dataUrl
     useEffect(() => {
       if (!scene.floorPlan.dataUrl) {
         bgImageRef.current = null;
@@ -149,7 +174,6 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       img.src = scene.floorPlan.dataUrl;
     }, [scene.floorPlan.dataUrl]);
 
-    // Limpiar estados de calibración o muro y cursor inline si cambia el modo o forma de trazo
     useEffect(() => {
       if (canvasRef.current) {
         canvasRef.current.style.cursor = "";
@@ -171,13 +195,29 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       const ch = el.clientHeight || 600;
       const pw = scene.floorPlan.widthPx || 1200;
       const ph = scene.floorPlan.heightPx || 750;
-      const nextZoom = Math.max(0.2, Math.min(2.0, Math.min((cw - 48) / pw, (ch - 48) / ph)));
+      const nextZoom = Math.max(0.2, Math.min(2.0, Math.min((cw - 56) / pw, (ch - 96) / ph)));
       setZoom(nextZoom);
       setPanOffset({
         x: Math.round((cw - pw * nextZoom) / 2),
-        y: Math.round((ch - ph * nextZoom) / 2),
+        y: Math.round((ch - ph * nextZoom) / 2) + 12,
       });
     }, [scene.floorPlan.widthPx, scene.floorPlan.heightPx]);
+
+    const adjustZoomCentered = useCallback((factor: number) => {
+      const el = containerRef.current;
+      if (!el) return;
+      const cx = el.clientWidth / 2;
+      const cy = el.clientHeight / 2;
+      setZoom((prevZoom) => {
+        const nextZoom = Math.max(0.15, Math.min(4.0, Number((prevZoom * factor).toFixed(3))));
+        const ratio = nextZoom / prevZoom;
+        setPanOffset((prevPan) => ({
+          x: Math.round(cx - (cx - prevPan.x) * ratio),
+          y: Math.round(cy - (cy - prevPan.y) * ratio),
+        }));
+        return nextZoom;
+      });
+    }, []);
 
     useEffect(() => {
       fitToScreen();
@@ -205,7 +245,9 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
             1.0,
             { x: 0, y: 0 },
             null,
-            []
+            [],
+            DEFAULT_CANVAS_LAYERS,
+            null
           );
           return off.toDataURL("image/png");
         },
@@ -213,7 +255,6 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       [scene, analyses, fitToScreen, renderCompleteScene]
     );
 
-    // Efecto de renderizado en Canvas 2D
     useEffect(() => {
       const canvas = canvasRef.current;
       const container = containerRef.current;
@@ -240,17 +281,20 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
         analyses,
         bgImageRef.current,
         selected,
-        showAllDoriCones,
+        layers.doriCones,
         zoom,
         panOffset,
         draftWall,
-        calibPtsPx
+        calibPtsPx,
+        layers,
+        hoveredObjectId
       );
     }, [
       scene,
       analyses,
       selected,
-      showAllDoriCones,
+      layers,
+      hoveredObjectId,
       zoom,
       panOffset,
       draftWall,
@@ -259,7 +303,6 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       renderCompleteScene,
     ]);
 
-    // Resize observer
     useEffect(() => {
       const el = containerRef.current;
       if (!el) return;
@@ -271,56 +314,59 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
     const cursorStyle =
       toolMode === "pan"
         ? "cursor-grab active:cursor-grabbing"
-        : toolMode === "calibrate_scale"
-        ? "cursor-crosshair"
-        : toolMode === "draw_wall_muro" || toolMode === "draw_wall_vidrio"
-        ? "cursor-crosshair"
-        : "cursor-default";
+        : toolMode === "calibrate_scale" ||
+            toolMode === "draw_wall_muro" ||
+            toolMode === "draw_wall_vidrio"
+          ? "cursor-crosshair"
+          : "cursor-default";
 
     return (
       <div
         ref={containerRef}
         onDragOver={handleDragOver}
         onDrop={handleDrop}
-        className={`relative w-full h-full bg-slate-100 overflow-hidden select-none ${cursorStyle}`}
+        className={`relative h-full w-full overflow-hidden bg-slate-100 select-none ${cursorStyle}`}
       >
         <canvas
           ref={canvasRef}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
+          onMouseLeave={() => setHoveredObjectId(null)}
           onWheel={handleWheel}
           className="absolute inset-0 block"
         />
 
-        {/* HUD Inferior de Coordenadas y Escala */}
-        <div className="absolute bottom-3 left-3 bg-white/95 backdrop-blur-xs border border-slate-200/90 rounded-xl px-3.5 py-1.5 text-xs text-slate-700 font-mono shadow-md flex items-center gap-3">
-          <span>
-            X: <strong className="text-sky-700 font-semibold">{cursorMeters.x.toFixed(2)}m</strong>
-          </span>
-          <span className="text-slate-300">|</span>
-          <span>
-            Y: <strong className="text-sky-700 font-semibold">{cursorMeters.y.toFixed(2)}m</strong>
-          </span>
-          <span className="text-slate-300">|</span>
-          <span>
-            Zoom: <strong className="text-slate-900 font-semibold">{Math.round(zoom * 100)}%</strong>
-          </span>
-          <span className="text-slate-300">|</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            onClick={onOpenScaleModal}
-            className="gap-1.5 hover:bg-slate-100 rounded px-1.5 py-0.5 text-slate-700 font-mono"
-            title="Haz clic para calibrar o ajustar la escala del plano"
-          >
-            <span>Escala:</span>
-            <strong className="text-emerald-700 font-semibold underline decoration-dotted">
-              {scene.floorPlan.scalePxPerMeter} px/m
-            </strong>
-          </Button>
-        </div>
+        {/* Barra flotante centrada de herramientas de dibujo */}
+        <CanvasFloatingToolbar
+          toolMode={toolMode}
+          setToolMode={setToolMode}
+          onUndo={onUndo}
+          onRedo={onRedo}
+          canUndo={canUndo}
+          canRedo={canRedo}
+        />
+
+        {/* Selector flotante de capas 2D + Píldora compacta cuando 3D está desacoplado */}
+        <CanvasLayersPopover
+          layers={layers}
+          onToggleLayer={handleToggleLayer}
+          isDetached3D={isDetached3D}
+          onFocusDetachedWindow={onFocusDetachedWindow}
+          onReattach3D={onReattach3D}
+        />
+
+        {/* Píldora inferior de coordenadas, zoom (- / + / Ajustar) y escala */}
+        <CanvasStatusPill
+          cursorX={cursorMeters.x}
+          cursorY={cursorMeters.y}
+          zoom={zoom}
+          scalePxPerMeter={scene.floorPlan.scalePxPerMeter}
+          onZoomOut={() => adjustZoomCentered(1 / 1.2)}
+          onZoomIn={() => adjustZoomCentered(1.2)}
+          onFitToScreen={fitToScreen}
+          onOpenScaleModal={onOpenScaleModal}
+        />
       </div>
     );
   }

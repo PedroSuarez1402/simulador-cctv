@@ -118,12 +118,12 @@ export function generateDemoFloorPlanDataUrl(): {
   };
 }
 
-export function createInitialDemoProject(): ProjectSceneState {
+export function createInitialDemoProject(authorName?: string): ProjectSceneState {
   const plan = generateDemoFloorPlanDataUrl();
   return {
     projectName: "Sede Corporativa & Centro de Datos",
-    author: "Ingeniería CCTV",
-    organization: "Simulador CCTV",
+    author: authorName?.trim() || "Ingeniería CCTV",
+    organization: "Grupo ANS",
     notes:
       "Diseño base con cobertura DORI IEC 62676-4, tabiquería opaca y de vidrio templado, y modelos 3D optimizados en formato .glb.",
     floorPlan: {
@@ -339,10 +339,10 @@ export function createInitialDemoProject(): ProjectSceneState {
  * Genera un proyecto completamente limpio (sin cámaras, muros ni objetos)
  * para trazado manual o carga de planos personalizados desde cero.
  */
-export function createEmptyProject(): ProjectSceneState {
+export function createEmptyProject(authorName?: string): ProjectSceneState {
   return {
     projectName: "Nuevo Proyecto CCTV",
-    author: "Ingeniería CCTV",
+    author: authorName?.trim() || "Ingeniería CCTV",
     organization: "Grupo ANS",
     notes: "Lienzo limpio sin muros ni cámaras predefinidas.",
     floorPlan: {

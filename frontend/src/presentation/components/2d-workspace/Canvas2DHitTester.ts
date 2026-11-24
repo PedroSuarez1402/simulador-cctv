@@ -232,6 +232,35 @@ export class Canvas2DHitTester {
   }
 
   /**
+   * Detecta si el puntero se encuentra sobre algún objeto 3D proyectado en el plano 2D
+   * para mostrar su etiqueta flotante bajo demanda (hover).
+   */
+  public static hitTestHoveredObjectId(
+    objects: ProjectSceneState["objects"],
+    planPxX: number,
+    planPxY: number,
+    scale: number,
+    zoom: number
+  ): string | null {
+    for (let i = objects.length - 1; i >= 0; i--) {
+      const obj = objects[i];
+      const ox = obj.xMeters * scale;
+      const oy = obj.yMeters * scale;
+      const ow = Math.max(16 / zoom, obj.widthM * scale);
+      const od = Math.max(16 / zoom, obj.depthM * scale);
+      const rad = -(obj.rotationDeg * Math.PI) / 180;
+      const dx = planPxX - ox;
+      const dy = planPxY - oy;
+      const localX = dx * Math.cos(rad) - dy * Math.sin(rad);
+      const localY = dx * Math.sin(rad) + dy * Math.cos(rad);
+      if (Math.abs(localX) <= ow / 2 && Math.abs(localY) <= od / 2) {
+        return obj.id;
+      }
+    }
+    return null;
+  }
+
+  /**
    * Traslada un muro o volumen geométrico manteniendo exactamente sus dimensiones y ángulo.
    * Si `lockOrthoAxis` está activo (Shift), restringe el movimiento al eje X o Y dominante.
    */
