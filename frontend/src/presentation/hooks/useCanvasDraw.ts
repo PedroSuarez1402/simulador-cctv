@@ -6,12 +6,16 @@
 import { useCallback } from "react";
 import {
   CameraAnalysisResult,
+  CameraCatalogItem,
   GLB_OBJECT_PRESETS,
-  PlacedCamera,
   PlacedSceneObject,
   PlacedWall,
   ProjectSceneState,
 } from "@/domain/types";
+import {
+  DrawCameraMarkersOptions,
+  drawCameraMarkers,
+} from "@/presentation/components/2d-workspace/CameraMarkers";
 import {
   DraftWallState,
   renderDraftWallPreview,
@@ -80,18 +84,8 @@ export interface DrawObjectsOptions {
   zoom: number;
 }
 
-export interface DrawCameraMarkersOptions {
-  cameras: PlacedCamera[];
-  analyses: Record<string, CameraAnalysisResult>;
-  selected: SelectedEntityRef | null;
-  showAllDoriCones: boolean;
-  showCameraLabels?: boolean;
-  scale: number;
-  zoom: number;
-  planW: number;
-  planH: number;
-  bgImage: HTMLImageElement | null;
-}
+export type { DrawCameraMarkersOptions };
+export { drawCameraMarkers };
 
 export interface DrawCalibrationOverlayOptions {
   calibPtsPx: Array<{ x: number; y: number }>;
@@ -298,218 +292,6 @@ export function drawWallsAndObstacles(
   }
 }
 
-export function drawCameraMarkers(
-  ctx: CanvasRenderingContext2D,
-  opts: DrawCameraMarkersOptions
-): void {
-  const { cameras, analyses, selected, showAllDoriCones, scale, zoom, planW, planH, bgImage } = opts;
-  const m2px = (m: number) => m * scale;
-
-  const shadowHatch = createDiagonalHatchPattern(
-    ctx,
-    "rgba(15, 23, 42, 0.32)",
-    "rgba(15, 23, 42, 0.10)"
-  );
-  const deadZoneHatch = createDiagonalHatchPattern(
-    ctx,
-    "rgba(185, 28, 28, 0.42)",
-    "rgba(239, 68, 68, 0.12)"
-  );
-
-  // 1. Zonas DORI, sombras de obstáculos y puntos ciegos
-  for (const cam of cameras) {
-    const isCamSelected = selected?.kind === "camera" && selected.id === cam.id;
-    if (!showAllDoriCones && !isCamSelected) continue;
-
-    const analysis = analyses[cam.id];
-    if (!analysis) continue;
-
-    const cx = m2px(cam.xMeters);
-    const cy = m2px(cam.yMeters);
-    const panRad = (cam.panDeg * Math.PI) / 180;
-    const halfFov = ((analysis.hfovDeg * Math.PI) / 180) * 0.5;
-    const startAng = panRad - halfFov;
-    const endAng = panRad + halfFov;
-    const alphaMul = isCamSelected ? 1.0 : 0.65;
-
-    // Sombra generada por obstáculos
-    if (analysis.occludedAreaRatio > 0.005 && analysis.unoccludedConeM.length >= 3) {
-      ctx.save();
-      ctx.beginPath();
-      analysis.unoccludedConeM.forEach(([mx, my], idx) => {
-        if (idx === 0) ctx.moveTo(m2px(mx), m2px(my));
-        else ctx.lineTo(m2px(mx), m2px(my));
-      });
-      ctx.closePath();
-      ctx.fillStyle = shadowHatch ?? "rgba(15, 23, 42, 0.14)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.24)";
-      ctx.setLineDash([5 / zoom, 4 / zoom]);
-      ctx.lineWidth = 1.2 / zoom;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Sectores concéntricos DORI recortados al polígono de visibilidad
-    if (analysis.visibilityPolygonM.length >= 3) {
-      ctx.save();
-      ctx.beginPath();
-      analysis.visibilityPolygonM.forEach(([mx, my], idx) => {
-        if (idx === 0) ctx.moveTo(m2px(mx), m2px(my));
-        else ctx.lineTo(m2px(mx), m2px(my));
-      });
-      ctx.closePath();
-      ctx.clip();
-
-      if (bgImage && bgImage.complete && bgImage.naturalWidth > 0) {
-        ctx.drawImage(bgImage, 0, 0, planW, planH);
-      } else {
-        ctx.fillStyle = "#f8fafc";
-        ctx.fillRect(0, 0, planW, planH);
-      }
-
-      const doriRgba: Record<string, string> = {
-        detection: `rgba(59, 130, 246, ${0.13 * alphaMul})`,
-        observation: `rgba(16, 185, 129, ${0.16 * alphaMul})`,
-        recognition: `rgba(245, 158, 11, ${0.19 * alphaMul})`,
-        identification: `rgba(239, 68, 68, ${0.22 * alphaMul})`,
-      };
-
-      const ordered = [...analysis.doriBands].reverse();
-      for (const band of ordered) {
-        if (band.endM <= band.startM + 0.01) continue;
-        const rInner = m2px(band.startM);
-        const rOuter = m2px(band.endM);
-        ctx.beginPath();
-        ctx.arc(cx, cy, rOuter, startAng, endAng, false);
-        ctx.arc(cx, cy, rInner, endAng, startAng, true);
-        ctx.closePath();
-        ctx.fillStyle = doriRgba[band.level] ?? "rgba(59, 130, 246, 0.12)";
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, rOuter, startAng, endAng, false);
-        ctx.strokeStyle = band.colorHex;
-        ctx.lineWidth = (isCamSelected ? 1.6 : 1.0) / zoom;
-        ctx.stroke();
-      }
-
-      // Zona ciega basal
-      if (analysis.deadZoneM > 0.05) {
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, m2px(analysis.deadZoneM), startAng, endAng, false);
-        ctx.closePath();
-        ctx.fillStyle = deadZoneHatch ?? "rgba(185, 28, 28, 0.18)";
-        ctx.fill();
-        ctx.strokeStyle = "#b91c1c";
-        ctx.lineWidth = 1.4 / zoom;
-        ctx.stroke();
-      }
-
-      ctx.restore();
-
-      // Contorno del polígono de visibilidad
-      ctx.save();
-      ctx.beginPath();
-      analysis.visibilityPolygonM.forEach(([mx, my], idx) => {
-        if (idx === 0) ctx.moveTo(m2px(mx), m2px(my));
-        else ctx.lineTo(m2px(mx), m2px(my));
-      });
-      ctx.closePath();
-      ctx.strokeStyle = isCamSelected ? "#0284c7" : "rgba(15, 23, 42, 0.45)";
-      ctx.lineWidth = (isCamSelected ? 2.0 : 1.1) / zoom;
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  // 2. Iconos e indicadores visuales de cámara en capa superior
-  for (const cam of cameras) {
-    const isCamSelected = selected?.kind === "camera" && selected.id === cam.id;
-    const cx = m2px(cam.xMeters);
-    const cy = m2px(cam.yMeters);
-    const panRad = (cam.panDeg * Math.PI) / 180;
-
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(panRad);
-
-    if (isCamSelected) {
-      ctx.fillStyle = "rgba(14, 165, 233, 0.25)";
-      ctx.beginPath();
-      ctx.arc(0, 0, 15 / zoom, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.fillStyle = isCamSelected ? "#0284c7" : "#0f172a";
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 2 / zoom;
-    ctx.beginPath();
-    ctx.roundRect(-9 / zoom, -6.5 / zoom, 15 / zoom, 13 / zoom, 3 / zoom);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#38bdf8";
-    ctx.fillRect(6 / zoom, -4 / zoom, 5 / zoom, 8 / zoom);
-    ctx.restore();
-
-    // Etiqueta flotante compacta de cámara
-    if (opts.showCameraLabels !== false) {
-      ctx.save();
-      const label = isCamSelected
-        ? `${cam.name} · ${cam.megapixels}MP (${cam.focalLengthMm}mm)`
-        : cam.name;
-      const fontSize = Math.max(9.5, Math.round(10 / zoom));
-      ctx.font = `700 ${fontSize}px sans-serif`;
-      const tw = ctx.measureText(label).width;
-      const padX = 4.5 / zoom;
-      const pillH = 14 / zoom;
-      const px = cx - tw / 2 - padX;
-      const py = cy - 22 / zoom;
-      ctx.fillStyle = isCamSelected ? "#005BAA" : "rgba(15, 23, 42, 0.86)";
-      ctx.beginPath();
-      ctx.roundRect(px, py, tw + padX * 2, pillH, 3.5 / zoom);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.textBaseline = "middle";
-      ctx.fillText(label, cx - tw / 2, py + pillH / 2 + 0.5 / zoom);
-      ctx.restore();
-    }
-  }
-
-  // 3. Asa interactiva de puntería y alcance siempre en la capa superior (encima de todos los conos DORI)
-  if (selected?.kind === "camera") {
-    const selectedCam = cameras.find((c) => c.id === selected.id);
-    if (selectedCam) {
-      const cx = m2px(selectedCam.xMeters);
-      const cy = m2px(selectedCam.yMeters);
-      const panRad = (selectedCam.panDeg * Math.PI) / 180;
-      const hx = cx + m2px(selectedCam.maxReachM) * Math.cos(panRad);
-      const hy = cy + m2px(selectedCam.maxReachM) * Math.sin(panRad);
-
-      ctx.save();
-      ctx.setLineDash([4 / zoom, 4 / zoom]);
-      ctx.strokeStyle = "#0284c7";
-      ctx.lineWidth = 1.4 / zoom;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(hx, hy);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.fillStyle = "#f59e0b";
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 2 / zoom;
-      ctx.beginPath();
-      ctx.arc(hx, hy, 7 / zoom, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-}
-
 export function drawCalibrationOverlay(
   ctx: CanvasRenderingContext2D,
   opts: DrawCalibrationOverlayOptions
@@ -572,7 +354,8 @@ export function renderCompleteScene2D(
   draftWall: DraftWallState | null,
   calibPtsPx: Array<{ x: number; y: number }>,
   layers: CanvasLayerVisibility = DEFAULT_CANVAS_LAYERS,
-  hoveredObjectId: string | null = null
+  hoveredObjectId: string | null = null,
+  catalog?: CameraCatalogItem[]
 ): void {
   const scale = scene.floorPlan.scalePxPerMeter || 25;
   const planW = scene.floorPlan.widthPx || 1200;
@@ -588,6 +371,7 @@ export function renderCompleteScene2D(
   // Capa 2: Conos DORI y marcadores ópticos
   drawCameraMarkers(ctx, {
     cameras: scene.cameras,
+    catalog,
     analyses,
     selected,
     showAllDoriCones: layers.doriCones && showAllDoriCones,
@@ -641,7 +425,8 @@ export function useCanvasDraw() {
       draftWall: DraftWallState | null,
       calibPtsPx: Array<{ x: number; y: number }>,
       layers: CanvasLayerVisibility = DEFAULT_CANVAS_LAYERS,
-      hoveredObjectId: string | null = null
+      hoveredObjectId: string | null = null,
+      catalog?: CameraCatalogItem[]
     ) => {
       renderCompleteScene2D(
         ctx,
@@ -655,7 +440,8 @@ export function useCanvasDraw() {
         draftWall,
         calibPtsPx,
         layers,
-        hoveredObjectId
+        hoveredObjectId,
+        catalog
       );
     },
     []

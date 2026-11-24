@@ -5,6 +5,7 @@
  */
 import {
   CameraAnalysisResult,
+  CameraCatalogItem,
   DoriBand,
   PlacedCamera,
   PlacedSceneObject,
@@ -14,6 +15,7 @@ import {
   resolveWallShape,
   toWallBoundarySegments,
 } from "../geometry/WallShapeGeometry";
+import { getFisheyeCoverageMode } from "./CameraMetadataResolver";
 
 export interface ParsedLensInfo {
   kind: "fixed" | "varifocal" | "multifocal";
@@ -207,7 +209,8 @@ export interface OpticalStrategy {
   analyzeCamera(
     cam: PlacedCamera,
     walls: PlacedWall[],
-    objects: PlacedSceneObject[]
+    objects: PlacedSceneObject[],
+    catalog?: CameraCatalogItem[]
   ): CameraAnalysisResult;
 }
 
@@ -227,7 +230,8 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
   public analyzeCamera(
     cam: PlacedCamera,
     walls: PlacedWall[],
-    objects: PlacedSceneObject[]
+    objects: PlacedSceneObject[],
+    catalog?: CameraCatalogItem[]
   ): CameraAnalysisResult {
     const focal = Math.max(0.5, cam.focalLengthMm);
     const sw = Math.max(1.0, cam.sensorWidthMm);
@@ -241,20 +245,27 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
     const parsedLens = parseLensSpec(cam.lensSpec);
     const isAtNominalFocal =
       parsedLens.kind === "fixed" || Math.abs(focal - parsedLens.minMm) < 0.15;
+    const fisheyeMode = getFisheyeCoverageMode(cam, undefined, catalog);
+    const zenithalFisheye = fisheyeMode === "circle_360";
+    const wallFisheye = fisheyeMode === "semicircle_180";
 
     const hfovRad =
-      isAtNominalFocal &&
-      typeof cam.officialHfovDeg === "number" &&
-      cam.officialHfovDeg >= 5 &&
-      cam.officialHfovDeg <= 180
-        ? (cam.officialHfovDeg * Math.PI) / 180
-        : theoreticalHfovRad;
+      zenithalFisheye
+        ? Math.PI * 2
+        : wallFisheye
+          ? Math.PI
+          : isAtNominalFocal &&
+              typeof cam.officialHfovDeg === "number" &&
+              cam.officialHfovDeg >= 5 &&
+              cam.officialHfovDeg <= 195
+            ? (cam.officialHfovDeg * Math.PI) / 180
+            : theoreticalHfovRad;
 
     const vfovRad =
       isAtNominalFocal &&
       typeof cam.officialVfovDeg === "number" &&
       cam.officialVfovDeg >= 5 &&
-      cam.officialVfovDeg <= 180
+      cam.officialVfovDeg <= 195
         ? (cam.officialVfovDeg * Math.PI) / 180
         : theoreticalVfovRad;
 
@@ -262,23 +273,31 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
     const vfovDeg = (vfovRad * 180) / Math.PI;
 
     const tiltRad = (Math.max(0, Math.min(89.5, cam.tiltDeg)) * Math.PI) / 180;
-    const tanH2 = Math.tan(hfovRad / 2);
+    const isEquidistantWide = zenithalFisheye || wallFisheye || hfovRad >= (150 * Math.PI) / 180;
+    const clampedRectilinearHalfRad = Math.min((148 * Math.PI) / 180, hfovRad) / 2;
+    const halfSpanFactor = isEquidistantWide
+      ? Math.max(0.8, Math.min(Math.PI, hfovRad) * 0.5)
+      : Math.tan(clampedRectilinearHalfRad);
 
     const alphaLow = tiltRad + vfovRad / 2;
     let deadZoneM = 0;
-    if (alphaLow < (89.5 * Math.PI) / 180) {
+    if (!zenithalFisheye && !wallFisheye && alphaLow < (89.5 * Math.PI) / 180) {
       deadZoneM = alphaLow <= 1e-3 ? cam.maxReachM : Math.max(0, cam.mountHeightM / Math.tan(alphaLow));
     }
     deadZoneM = Number(Math.min(deadZoneM, cam.maxReachM).toFixed(2));
 
     const zDz = deadZoneM * Math.cos(tiltRad) + cam.mountHeightM * Math.sin(tiltRad);
-    const deadZoneWidthM = Number((2 * zDz * tanH2).toFixed(2));
+    const deadZoneWidthM =
+      zenithalFisheye || wallFisheye ? 0 : Number((2 * zDz * halfSpanFactor).toFixed(2));
 
     const effectiveReachM = cam.maxReachM;
     const zReach =
       effectiveReachM * Math.cos(tiltRad) +
       Math.max(0, cam.mountHeightM - 1.6) * Math.sin(tiltRad);
-    const fovWidthAtReachM = Number((2 * zReach * tanH2).toFixed(2));
+    const fovWidthAtReachM =
+      zenithalFisheye || wallFisheye
+        ? Number((2 * effectiveReachM).toFixed(2))
+        : Number((2 * zReach * halfSpanFactor).toFixed(2));
 
     const { hPx, vPx } = getHorizontalPixelsFromMp(
       cam.megapixels,
@@ -292,12 +311,17 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
     let prevEnd = deadZoneM;
     for (const spec of Iec62676OpticalStrategy.DORI_LEVELS) {
       const maxSceneW = hPx / spec.ppm;
-      const zMax = maxSceneW / Math.max(1e-5, 2 * tanH2);
-      const rawX = (zMax - dySin) / cosT;
+      const rawX =
+        zenithalFisheye || wallFisheye
+          ? Math.max(0, maxSceneW / Math.PI)
+          : (maxSceneW / Math.max(1e-5, 2 * halfSpanFactor) - dySin) / cosT;
       const clampedEnd = Number(Math.max(deadZoneM, Math.min(effectiveReachM, rawX)).toFixed(2));
       const startM = Number(Math.min(prevEnd, clampedEnd).toFixed(2));
       const zEnd = clampedEnd * Math.cos(tiltRad) + dySin;
-      const widthAtEndM = Number((2 * zEnd * tanH2).toFixed(2));
+      const widthAtEndM =
+        zenithalFisheye || wallFisheye
+          ? Number((2 * clampedEnd).toFixed(2))
+          : Number((2 * zEnd * halfSpanFactor).toFixed(2));
       doriBands.push({
         level: spec.level,
         labelEs: spec.labelEs,
@@ -312,7 +336,9 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
 
     // 2D Angular Raycast Visibility & Blind-Spot Occlusion
     const panRad = (cam.panDeg * Math.PI) / 180;
-    const halfFov = Math.min((179 * Math.PI) / 180, hfovRad) / 2;
+    const halfFov = wallFisheye
+      ? Math.PI / 2
+      : Math.min((179 * Math.PI) / 180, hfovRad) / 2;
     const startAng = panRad - halfFov;
     const endAng = panRad + halfFov;
 
@@ -341,15 +367,25 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
       }
     }
 
-    const baseSamples = 84;
+    const baseSamples = zenithalFisheye ? 144 : 84;
     const angles: number[] = [];
-    for (let i = 0; i <= baseSamples; i++) {
-      angles.push(startAng + (endAng - startAng) * (i / baseSamples));
+    const normalizeFullCircle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+    const normDelta = (a: number) => Math.atan2(Math.sin(a - panRad), Math.cos(a - panRad));
+
+    if (zenithalFisheye) {
+      for (let i = 0; i < baseSamples; i++) {
+        angles.push(-Math.PI + (2 * Math.PI * i) / baseSamples);
+      }
+    } else {
+      for (let i = 0; i <= baseSamples; i++) {
+        angles.push(startAng + (endAng - startAng) * (i / baseSamples));
+      }
     }
 
-    const normDelta = (a: number) => Math.atan2(Math.sin(a - panRad), Math.cos(a - panRad));
     const pushIfInCone = (cand: number) => {
-      if (Math.abs(normDelta(cand)) <= halfFov) {
+      if (zenithalFisheye) {
+        angles.push(normalizeFullCircle(cand));
+      } else if (Math.abs(normDelta(cand)) <= halfFov) {
         angles.push(cand);
       }
     };
@@ -383,17 +419,36 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
         }
       }
     }
-    angles.sort((a, b) => normDelta(a) - normDelta(b));
 
-    const visibilityPolygonM: Array<[number, number]> = [[cam.xMeters, cam.yMeters]];
-    const unoccludedConeM: Array<[number, number]> = [[cam.xMeters, cam.yMeters]];
+    if (zenithalFisheye) {
+      angles.sort((a, b) => a - b);
+    } else {
+      angles.sort((a, b) => normDelta(a) - normDelta(b));
+    }
 
-    for (let i = 0; i <= baseSamples; i++) {
-      const a = startAng + (endAng - startAng) * (i / baseSamples);
-      unoccludedConeM.push([
-        cam.xMeters + effectiveReachM * Math.cos(a),
-        cam.yMeters + effectiveReachM * Math.sin(a),
-      ]);
+    const visibilityPolygonM: Array<[number, number]> = zenithalFisheye
+      ? []
+      : [[cam.xMeters, cam.yMeters]];
+    const unoccludedConeM: Array<[number, number]> = zenithalFisheye
+      ? []
+      : [[cam.xMeters, cam.yMeters]];
+
+    if (zenithalFisheye) {
+      for (let i = 0; i < baseSamples; i++) {
+        const a = -Math.PI + (2 * Math.PI * i) / baseSamples;
+        unoccludedConeM.push([
+          cam.xMeters + effectiveReachM * Math.cos(a),
+          cam.yMeters + effectiveReachM * Math.sin(a),
+        ]);
+      }
+    } else {
+      for (let i = 0; i <= baseSamples; i++) {
+        const a = startAng + (endAng - startAng) * (i / baseSamples);
+        unoccludedConeM.push([
+          cam.xMeters + effectiveReachM * Math.cos(a),
+          cam.yMeters + effectiveReachM * Math.sin(a),
+        ]);
+      }
     }
 
     const targetEvalH = 1.0;
@@ -457,7 +512,8 @@ export function evaluateTargetTelemetry(
   cam: PlacedCamera,
   targetX: number,
   targetY: number,
-  targetH = 1.6
+  targetH = 1.6,
+  catalog?: CameraCatalogItem[]
 ): { distanceM: number; ppm: number; doriLabel: string; doriColor: string; inHorizontalCone: boolean } {
   const dx = targetX - cam.xMeters;
   const dy = targetY - cam.yMeters;
@@ -471,21 +527,33 @@ export function evaluateTargetTelemetry(
     isAtNominalFocal &&
     typeof cam.officialHfovDeg === "number" &&
     cam.officialHfovDeg >= 5 &&
-    cam.officialHfovDeg <= 180
+    cam.officialHfovDeg <= 195
       ? (cam.officialHfovDeg * Math.PI) / 180
       : theoreticalHfovRad;
 
+  const fisheyeMode = getFisheyeCoverageMode(cam, undefined, catalog);
+  const zenithalFisheye = fisheyeMode === "circle_360";
+  const wallFisheye = fisheyeMode === "semicircle_180";
   const panRad = (cam.panDeg * Math.PI) / 180;
   const angleToTarget = Math.atan2(dy, dx);
   const deltaAng = Math.abs(Math.atan2(Math.sin(angleToTarget - panRad), Math.cos(angleToTarget - panRad)));
-  const inHorizontalCone = deltaAng <= hfovRad / 2;
+  const inHorizontalCone =
+    zenithalFisheye || (wallFisheye ? deltaAng <= Math.PI / 2 : deltaAng <= hfovRad / 2);
 
   const tiltRad = (cam.tiltDeg * Math.PI) / 180;
   const opticalDepth = Math.max(
     0.2,
     dist2d * Math.cos(tiltRad) + Math.max(0, cam.mountHeightM - targetH * 0.5) * Math.sin(tiltRad)
   );
-  const sceneWidth = 2 * opticalDepth * Math.tan(hfovRad / 2);
+  const isEquidistantWide = zenithalFisheye || wallFisheye || hfovRad >= (150 * Math.PI) / 180;
+  const sceneWidth = isEquidistantWide
+    ? Math.max(
+        0.2,
+        (zenithalFisheye
+          ? Math.hypot(dist2d, Math.max(0.2, cam.mountHeightM - targetH * 0.5))
+          : opticalDepth) * Math.max(1.2, Math.min(Math.PI, hfovRad))
+      )
+    : 2 * opticalDepth * Math.tan(Math.min((148 * Math.PI) / 180, hfovRad) / 2);
   const { hPx } = getHorizontalPixelsFromMp(
     cam.megapixels,
     cam.resolutionWidthPx,

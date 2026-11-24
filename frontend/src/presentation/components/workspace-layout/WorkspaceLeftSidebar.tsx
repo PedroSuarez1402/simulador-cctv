@@ -185,6 +185,7 @@ export const WorkspaceLeftSidebar: React.FC<WorkspaceLeftSidebarProps> = ({
           />
         ) : (
           <PropertiesPanel
+            catalog={catalog}
             toolMode={toolMode}
             wallDrawShape={wallDrawShape}
             onChangeWallDrawShape={onChangeWallDrawShape}

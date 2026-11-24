@@ -6,6 +6,7 @@
 import { useMemo } from "react";
 import {
   CameraAnalysisResult,
+  CameraCatalogItem,
   PlacedCamera,
   ProjectSceneState,
 } from "@/domain/types";
@@ -36,16 +37,17 @@ export interface UseOpticalMathResult {
 
 export function useOpticalMath(
   scene: ProjectSceneState,
-  activeCameraId?: string | null
+  activeCameraId?: string | null,
+  catalog?: CameraCatalogItem[]
 ): UseOpticalMathResult {
   // 1. Calcula los análisis DORI y oclusión 2D para todas las cámaras de la escena
   const analyses = useMemo(() => {
     const map: Record<string, CameraAnalysisResult> = {};
     for (const cam of scene.cameras) {
-      map[cam.id] = opticalStrategy.analyzeCamera(cam, scene.walls, scene.objects);
+      map[cam.id] = opticalStrategy.analyzeCamera(cam, scene.walls, scene.objects, catalog);
     }
     return map;
-  }, [scene.cameras, scene.walls, scene.objects]);
+  }, [scene.cameras, scene.walls, scene.objects, catalog]);
 
   // 2. Determina la cámara activa actual
   const activeCamera = useMemo<PlacedCamera | null>(() => {
@@ -69,15 +71,18 @@ export function useOpticalMath(
       .map((o) => ({
         id: o.id,
         label: o.label,
-        ...evaluateTargetTelemetry(activeCamera, o.xMeters, o.yMeters, o.heightM),
+        ...evaluateTargetTelemetry(activeCamera, o.xMeters, o.yMeters, o.heightM, catalog),
       }))
       .filter((t) => t.inHorizontalCone && t.distanceM <= activeCamera.maxReachM * 1.15)
       .sort((a, b) => a.distanceM - b.distanceM)
       .slice(0, 3);
-  }, [activeCamera, scene.objects]);
+  }, [activeCamera, scene.objects, catalog]);
 
   const analyzeCamera = (cam: PlacedCamera): CameraAnalysisResult => {
-    return analyses[cam.id] ?? opticalStrategy.analyzeCamera(cam, scene.walls, scene.objects);
+    return (
+      analyses[cam.id] ??
+      opticalStrategy.analyzeCamera(cam, scene.walls, scene.objects, catalog)
+    );
   };
 
   return {

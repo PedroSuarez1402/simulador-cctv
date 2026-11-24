@@ -110,6 +110,16 @@ export interface PlacedCamera {
   name: string;
   brand: string;
   model: string;
+  category?: CameraCategoryType;
+  partNumber?: string | null;
+  lensType?: CameraLensType;
+  sensorFormatLabel?: string;
+  minFocalMm?: number;
+  maxFocalMm?: number;
+  wdrDb?: number | null;
+  ipRating?: string | null;
+  ikRating?: string | null;
+  powerSpec?: string | null;
   xMeters: number;
   yMeters: number;
   mountHeightM: number;

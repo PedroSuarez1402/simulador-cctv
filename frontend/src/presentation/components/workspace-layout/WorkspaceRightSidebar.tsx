@@ -8,6 +8,7 @@ import React from "react";
 import { ExternalLink } from "lucide-react";
 import {
   CameraAnalysisResult,
+  CameraCatalogItem,
   GlobalOffset3D,
   PlacedCamera,
   ProjectSceneState,
@@ -19,6 +20,7 @@ import { Button } from "@/presentation/components/ui";
 export interface WorkspaceRightSidebarProps {
   viewport3dRef: React.RefObject<Viewport3DPovHandle | null>;
   scene: ProjectSceneState;
+  catalog?: CameraCatalogItem[];
   activeCamera: PlacedCamera | null;
   analyses: Record<string, CameraAnalysisResult>;
   activeAnalysis: CameraAnalysisResult | null;
@@ -31,6 +33,7 @@ export interface WorkspaceRightSidebarProps {
 export const WorkspaceRightSidebar: React.FC<WorkspaceRightSidebarProps> = ({
   viewport3dRef,
   scene,
+  catalog,
   activeCamera,
   analyses,
   activeAnalysis,
@@ -65,6 +68,7 @@ export const WorkspaceRightSidebar: React.FC<WorkspaceRightSidebarProps> = ({
           <Viewport3DPov
             ref={viewport3dRef}
             scene={scene}
+            catalog={catalog}
             activeCameraId={activeCamera?.id ?? null}
             analyses={analyses}
             onSelectCamera={onSelectCamera}

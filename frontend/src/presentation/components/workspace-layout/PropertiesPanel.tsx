@@ -8,6 +8,7 @@
 import React from "react";
 import {
   CameraAnalysisResult,
+  CameraCatalogItem,
   FloorPlanMetadata,
   GlobalOffset3D,
   PlacedCamera,
@@ -30,6 +31,7 @@ import { WallPropertiesSection } from "./WallPropertiesSection";
 import { ObjectPropertiesSection } from "./ObjectPropertiesSection";
 
 export interface PropertiesPanelProps {
+  catalog?: CameraCatalogItem[];
   toolMode: ActiveToolMode;
   wallDrawShape: WallShapeType;
   onChangeWallDrawShape: (shape: WallShapeType) => void;
@@ -54,6 +56,7 @@ export interface PropertiesPanelProps {
 }
 
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
+  catalog,
   toolMode,
   wallDrawShape,
   onChangeWallDrawShape,
@@ -130,6 +133,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         {drawingModeHeader}
         <CameraPropertiesSection
           camera={selectedCamera}
+          catalog={catalog}
           cameraAnalysis={cameraAnalysis}
           onUpdateCamera={onUpdateCamera}
           onDuplicateCamera={onDuplicateCamera}

@@ -7,9 +7,11 @@
 import * as THREE from "three";
 import {
   CameraAnalysisResult,
+  CameraCatalogItem,
   GlobalOffset3D,
   PlacedCamera,
 } from "@/domain/types";
+import { resolvePlacedCameraSpecs } from "@/domain/optics/CameraMetadataResolver";
 import { ResolutionDegradationDecorator } from "@/infrastructure/three/ResolutionDecorator";
 import { ThreeSceneContext } from "@/presentation/hooks/useThreeScene";
 import { CameraManager3D } from "./CameraManager3D";
@@ -17,6 +19,7 @@ import { CameraManager3D } from "./CameraManager3D";
 export interface CaptureAllPovsOptions {
   ctx: ThreeSceneContext;
   cameras: PlacedCamera[];
+  catalog?: CameraCatalogItem[];
   analyses: Record<string, CameraAnalysisResult>;
   worldOffset: GlobalOffset3D;
   width?: number;
@@ -28,6 +31,7 @@ export class PovSnapshotCapturer {
     const {
       ctx,
       cameras,
+      catalog,
       analyses,
       worldOffset,
       width = 960,
@@ -54,6 +58,7 @@ export class PovSnapshotCapturer {
       }
 
       const camAnalysis = analyses[cam.id];
+      const specs = resolvePlacedCameraSpecs(cam, catalog);
       ResolutionDegradationDecorator.applyToRenderer(
         renderer,
         cam.megapixels,
@@ -66,6 +71,7 @@ export class PovSnapshotCapturer {
         vfovDeg: camAnalysis?.vfovDeg ?? 52,
         digitalZoomFactor: 1.0,
         worldOffset,
+        category: specs.category,
       });
       renderer.render(tScene, povCam);
 
@@ -80,7 +86,7 @@ export class PovSnapshotCapturer {
         sctx.fillStyle = "#38bdf8";
         sctx.font = "bold 14px sans-serif";
         sctx.fillText(
-          `${cam.name} — ${cam.brand} ${cam.model} (${cam.megapixels} MP | ${cam.focalLengthMm} mm)`,
+          `${cam.name} — ${specs.brand} ${specs.model} • ${specs.categoryLabel} (${cam.megapixels} MP | ${cam.focalLengthMm} mm)`,
           14,
           23
         );

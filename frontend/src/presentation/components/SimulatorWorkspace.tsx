@@ -6,8 +6,9 @@
  * Lienzo 2D Central con Barras Flotantes | Panel Derecho Renderizado 3D & Elevación) junto con
  * la Cabecera Corporativa Única (#005BAA) y modales de ciclo de vida del proyecto.
  */
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { CameraCatalogItem } from "@/domain/types";
 import { useAuth } from "@/presentation/context/AuthContext";
 import { useToast } from "@/presentation/hooks/useToast";
 import { useWorkspaceState } from "@/presentation/hooks/useWorkspaceState";
@@ -42,6 +43,9 @@ export function SimulatorWorkspace() {
 
   const [leftTab, setLeftTab] = useState<"palette" | "inspector">("palette");
   const [isLeftSidebarCollapsed, setIsLeftSidebarCollapsed] = useState(false);
+  const [catalogForOptics, setCatalogForOptics] = useState<CameraCatalogItem[] | undefined>(
+    undefined
+  );
 
   const workspaceState = useWorkspaceState({
     notifyToast,
@@ -50,7 +54,8 @@ export function SimulatorWorkspace() {
 
   const { analyses: clientAnalyses, activeCamera: activePovCamera } = useOpticalMath(
     workspaceState.scene,
-    workspaceState.activePovCameraId
+    workspaceState.activePovCameraId,
+    catalogForOptics
   );
 
   const {
@@ -60,24 +65,18 @@ export function SimulatorWorkspace() {
     reattachComponent,
   } = useDetachedViewport(user?.id ?? null);
 
-  const { captureDetachedCameraPovs } = useWorkspaceWindowSync({
-    userId: user?.id ?? null,
-    scene: workspaceState.scene,
-    activePovCameraId: workspaceState.activePovCameraId,
-    isComponentDetached,
-    setActivePovCameraId: workspaceState.setActivePovCameraId,
-    onUpdateGlobalOffset3D: workspaceState.handleUpdateGlobalOffset3D,
-    onResetGlobalOffset3D: workspaceState.handleResetGlobalOffset3D,
-  });
+  const captureDetachedRef = useRef<() => Promise<Record<string, string>>>(
+    async () => ({})
+  );
 
   const effectiveViewport3dRef = useMemo<React.RefObject<Viewport3DPovHandle | null>>(
     () => ({
       get current(): Viewport3DPovHandle | null {
         if (!isComponentDetached) return viewport3dRef.current;
-        return { captureAllCameraPovs: captureDetachedCameraPovs };
+        return { captureAllCameraPovs: () => captureDetachedRef.current() };
       },
     }),
-    [isComponentDetached, captureDetachedCameraPovs]
+    [isComponentDetached]
   );
 
   const persistence = useWorkspacePersistence({
@@ -95,6 +94,22 @@ export function SimulatorWorkspace() {
     applyMutation: workspaceState.applyMutation,
     notifyToast,
   });
+
+  const { captureDetachedCameraPovs } = useWorkspaceWindowSync({
+    userId: user?.id ?? null,
+    scene: workspaceState.scene,
+    catalog: persistence.catalog,
+    activePovCameraId: workspaceState.activePovCameraId,
+    isComponentDetached,
+    setActivePovCameraId: workspaceState.setActivePovCameraId,
+    onUpdateGlobalOffset3D: workspaceState.handleUpdateGlobalOffset3D,
+    onResetGlobalOffset3D: workspaceState.handleResetGlobalOffset3D,
+  });
+  captureDetachedRef.current = captureDetachedCameraPovs;
+
+  useEffect(() => {
+    setCatalogForOptics(persistence.catalog);
+  }, [persistence.catalog]);
 
   const activeAnalyses = persistence.activeAnalyses;
   const activePovAnalysis = activePovCamera ? activeAnalyses[activePovCamera.id] ?? null : null;
@@ -216,6 +231,7 @@ export function SimulatorWorkspace() {
           <Canvas2DViewport
             ref={canvas2dRef}
             scene={workspaceState.scene}
+            catalog={persistence.catalog}
             analyses={activeAnalyses}
             toolMode={workspaceState.toolMode}
             setToolMode={handleSelectToolMode}
@@ -284,6 +300,7 @@ export function SimulatorWorkspace() {
           <WorkspaceRightSidebar
             viewport3dRef={viewport3dRef}
             scene={workspaceState.scene}
+            catalog={persistence.catalog}
             activeCamera={activePovCamera}
             analyses={activeAnalyses}
             activeAnalysis={activePovAnalysis}

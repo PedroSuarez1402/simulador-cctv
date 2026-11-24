@@ -15,6 +15,7 @@ import React, {
 } from "react";
 import {
   CameraAnalysisResult,
+  CameraCatalogItem,
   ProjectSceneState,
   WallShapeType,
   WallType,
@@ -41,6 +42,7 @@ export interface Canvas2DViewportHandle {
 
 interface Props {
   scene: ProjectSceneState;
+  catalog?: CameraCatalogItem[];
   analyses: Record<string, CameraAnalysisResult>;
   toolMode: ActiveToolMode;
   setToolMode: (mode: ActiveToolMode) => void;
@@ -81,6 +83,7 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
   function Canvas2DViewport(
     {
       scene,
+      catalog,
       analyses,
       toolMode,
       setToolMode,
@@ -247,12 +250,13 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
             null,
             [],
             DEFAULT_CANVAS_LAYERS,
-            null
+            null,
+            catalog
           );
           return off.toDataURL("image/png");
         },
       }),
-      [scene, analyses, fitToScreen, renderCompleteScene]
+      [scene, catalog, analyses, fitToScreen, renderCompleteScene]
     );
 
     useEffect(() => {
@@ -287,10 +291,12 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
         draftWall,
         calibPtsPx,
         layers,
-        hoveredObjectId
+        hoveredObjectId,
+        catalog
       );
     }, [
       scene,
+      catalog,
       analyses,
       selected,
       layers,

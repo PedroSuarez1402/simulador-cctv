@@ -64,7 +64,22 @@ export function useCatalogPersistence({
           if (cam.catalogId === savedItem.id) {
             cam.brand = savedItem.brand;
             cam.model = savedItem.model;
+            cam.category = savedItem.category;
+            cam.partNumber = savedItem.partNumber ?? null;
+            cam.lensType = savedItem.lensType;
+            cam.sensorFormatLabel = savedItem.sensorFormatLabel;
+            cam.minFocalMm = savedItem.minFocalMm;
+            cam.maxFocalMm = savedItem.maxFocalMm;
+            cam.wdrDb = savedItem.wdrDb ?? null;
+            cam.ipRating = savedItem.ipRating ?? null;
+            cam.ikRating = savedItem.ikRating ?? null;
+            cam.powerSpec = savedItem.powerSpec ?? null;
             cam.megapixels = savedItem.megapixels;
+            cam.resolutionWidthPx = savedItem.resolutionWidthPx;
+            cam.resolutionHeightPx = savedItem.resolutionHeightPx;
+            cam.officialHfovDeg = savedItem.officialHfovDeg ?? null;
+            cam.officialVfovDeg = savedItem.officialVfovDeg ?? null;
+            cam.irRangeM = savedItem.irRangeM;
             cam.sensorWidthMm = savedItem.sensorWidthMm;
             cam.sensorHeightMm = savedItem.sensorHeightMm;
             cam.lensSpec = savedItem.lensSpec;

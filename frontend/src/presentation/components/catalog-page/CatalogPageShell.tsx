@@ -75,6 +75,16 @@ export const CatalogPageShell: React.FC = () => {
         if (cam.catalogId === updatedItem.id) {
           cam.brand = updatedItem.brand;
           cam.model = updatedItem.model;
+          cam.partNumber = updatedItem.partNumber ?? null;
+          cam.category = updatedItem.category;
+          cam.lensType = updatedItem.lensType;
+          cam.sensorFormatLabel = updatedItem.sensorFormatLabel;
+          cam.minFocalMm = updatedItem.minFocalMm;
+          cam.maxFocalMm = updatedItem.maxFocalMm;
+          cam.wdrDb = updatedItem.wdrDb ?? null;
+          cam.ipRating = updatedItem.ipRating ?? null;
+          cam.ikRating = updatedItem.ikRating ?? null;
+          cam.powerSpec = updatedItem.powerSpec ?? null;
           cam.megapixels = updatedItem.megapixels;
           cam.resolutionWidthPx = updatedItem.resolutionWidthPx;
           cam.resolutionHeightPx = updatedItem.resolutionHeightPx;

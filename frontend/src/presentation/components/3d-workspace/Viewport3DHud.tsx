@@ -1,12 +1,16 @@
 /**
  * Capa de Presentación - Espacio 3D: Viewport3DHud
  * Responsabilidad Única (SRP): Renderizar la barra superior de selección de modo/cámara
- * y las superposiciones HUD flotantes del visor 3D (telemetría POV, objetivos DORI
- * visibles y controles de degradación de sensor / modo nocturno IR / zoom digital).
+ * y las superposiciones HUD flotantes del visor 3D (Marca + Categoría, badges de modo
+ * Fisheye / Multisensor, objetivos DORI visibles y controles de sensor / IR / zoom).
  */
 import React from "react";
 import { Eye, EyeOff } from "lucide-react";
-import { PlacedCamera } from "@/domain/types";
+import { CameraCatalogItem, PlacedCamera } from "@/domain/types";
+import {
+  ResolvedCameraSpecs,
+  resolvePlacedCameraSpecs,
+} from "@/domain/optics/CameraMetadataResolver";
 import { Button, Select } from "@/presentation/components/ui";
 
 export interface VisibleTargetHudItem {
@@ -22,6 +26,7 @@ export interface Viewport3DToolbarProps {
   viewMode: "pov" | "orbit";
   onChangeViewMode: (mode: "pov" | "orbit") => void;
   cameras: PlacedCamera[];
+  catalog?: CameraCatalogItem[];
   activeCameraId: string | null;
   onSelectCamera: (cameraId: string) => void;
   showPovHud: boolean;
@@ -32,6 +37,7 @@ export const Viewport3DToolbar: React.FC<Viewport3DToolbarProps> = ({
   viewMode,
   onChangeViewMode,
   cameras,
+  catalog,
   activeCameraId,
   onSelectCamera,
   showPovHud,
@@ -86,17 +92,20 @@ export const Viewport3DToolbar: React.FC<Viewport3DToolbarProps> = ({
       </div>
 
       <div className="flex items-center gap-1.5">
-        <span className="text-[11px] font-medium text-slate-500">Cámara POV:</span>
+        <span className="shrink-0 text-[11px] font-medium text-slate-500">Cámara POV:</span>
         <Select
           value={activeCameraId ?? ""}
           onChange={(e) => onSelectCamera(e.target.value)}
           selectSize="sm"
           fullWidth={false}
-          className="font-semibold"
-          options={cameras.map((c) => ({
-            value: c.id,
-            label: `${c.name} (${c.megapixels}MP)`,
-          }))}
+          className="max-w-full font-semibold"
+          options={cameras.map((c) => {
+            const specs = resolvePlacedCameraSpecs(c, catalog);
+            return {
+              value: c.id,
+              label: `${c.name} • ${specs.brand} • ${specs.categoryLabel} (${c.megapixels}MP)`,
+            };
+          })}
         />
       </div>
     </div>
@@ -105,6 +114,7 @@ export const Viewport3DToolbar: React.FC<Viewport3DToolbarProps> = ({
 
 export interface Viewport3DPovOverlayProps {
   activeCamera: PlacedCamera | null;
+  activeSpecs: ResolvedCameraSpecs | null;
   sensorBadge: string;
   visibleTargetsHud: VisibleTargetHudItem[];
   simulateResolution: boolean;
@@ -117,6 +127,7 @@ export interface Viewport3DPovOverlayProps {
 
 export const Viewport3DPovOverlay: React.FC<Viewport3DPovOverlayProps> = ({
   activeCamera,
+  activeSpecs,
   sensorBadge,
   visibleTargetsHud,
   simulateResolution,
@@ -126,21 +137,38 @@ export const Viewport3DPovOverlay: React.FC<Viewport3DPovOverlayProps> = ({
   digitalZoom,
   onChangeDigitalZoom,
 }) => {
+  const modePillLabel =
+    activeSpecs?.category === "fisheye"
+      ? "Modo Fisheye 360°/180°"
+      : activeSpecs?.category === "multisensor"
+        ? "Vista Panorámica Multisensor"
+        : null;
+
   return (
     <>
-      {activeCamera && (
+      {activeCamera && activeSpecs && (
         <>
-          <div className="pointer-events-none absolute left-3 top-3 rounded-xl border border-slate-200/90 bg-white/90 backdrop-blur-xs px-3 py-1.5 text-[11px] text-slate-700 shadow-md">
-            <div className="font-bold text-[#005BAA]">
-              {activeCamera.name} · {sensorBadge}
-              {activeCamera.resolutionWidthPx && activeCamera.resolutionHeightPx
-                ? ` (${activeCamera.resolutionWidthPx}×${activeCamera.resolutionHeightPx})`
-                : ""}
+          <div className="pointer-events-none absolute left-3 top-3 max-w-[calc(100%-1.5rem)] rounded-xl border border-slate-200/90 bg-white/92 backdrop-blur-xs px-3 py-1.5 text-[11px] text-slate-700 shadow-md">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold text-[#005BAA]">
+                {activeCamera.name} • {activeSpecs.brand} • {activeSpecs.categoryLabel}
+              </span>
+              {modePillLabel && (
+                <span className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-[#005BAA]">
+                  {modePillLabel}
+                </span>
+              )}
             </div>
-            <div className="text-slate-500 mt-0.5 text-[10.5px] font-mono">
+            <div className="mt-0.5 text-[10.5px] font-medium text-slate-600">
+              {sensorBadge} ·{" "}
+              <span className="font-mono">
+                {activeSpecs.resolutionWidthPx}×{activeSpecs.resolutionHeightPx}
+              </span>
+            </div>
+            <div className="mt-0.5 font-mono text-[10.5px] text-slate-500">
               H: {activeCamera.mountHeightM.toFixed(1)}m · Tilt: {activeCamera.tiltDeg}° · Pan:{" "}
               {activeCamera.panDeg}° · Lente: {activeCamera.focalLengthMm}mm
-              {activeCamera.irRangeM ? ` · IR: ${activeCamera.irRangeM}m` : ""}
+              {activeSpecs.irRangeM ? ` · IR: ${activeSpecs.irRangeM}m` : ""}
             </div>
           </div>
 
@@ -158,7 +186,7 @@ export const Viewport3DPovOverlay: React.FC<Viewport3DPovOverlayProps> = ({
                   <span className="font-semibold text-slate-800">{t.label}:</span>
                   <span className="font-mono">{t.distanceM}m</span>
                   <span className="font-mono font-bold text-slate-900">{t.ppm} PPM</span>
-                  <span className="text-slate-500 font-medium">
+                  <span className="font-medium text-slate-500">
                     ({t.doriLabel.split(" ")[0]})
                   </span>
                 </div>
@@ -175,7 +203,7 @@ export const Viewport3DPovOverlay: React.FC<Viewport3DPovOverlayProps> = ({
             type="checkbox"
             checked={simulateResolution}
             onChange={(e) => onToggleSimulateResolution(e.target.checked)}
-            className="accent-[#005BAA] rounded"
+            className="rounded accent-[#005BAA]"
           />
           <span>Degradación real MP</span>
         </label>
@@ -185,7 +213,7 @@ export const Viewport3DPovOverlay: React.FC<Viewport3DPovOverlayProps> = ({
             type="checkbox"
             checked={nightIrMode}
             onChange={(e) => onToggleNightIrMode(e.target.checked)}
-            className="accent-emerald-600 rounded"
+            className="rounded accent-emerald-600"
           />
           <span>Modo IR Nocturno</span>
         </label>

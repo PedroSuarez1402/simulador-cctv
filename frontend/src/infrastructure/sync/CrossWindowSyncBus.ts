@@ -4,7 +4,11 @@
  * y ventanas emergentes desacopladas mediante BroadcastChannel('app_workspace_sync')
  * con respaldo en evento nativo 'storage', deduplicación por msgId y control de eco (TAB_ID).
  */
-import { GlobalOffset3D, ProjectSceneState } from "@/domain/types";
+import {
+  CameraCatalogItem,
+  GlobalOffset3D,
+  ProjectSceneState,
+} from "@/domain/types";
 
 export const WORKSPACE_SYNC_CHANNEL = "app_workspace_sync";
 const STORAGE_FALLBACK_KEY = "app_workspace_sync_fallback";
@@ -24,6 +28,7 @@ export const TAB_ID: string =
 export interface SyncStatePayload {
   scene: ProjectSceneState;
   activePovCameraId: string | null;
+  catalog?: CameraCatalogItem[];
 }
 
 export type WorkspaceSyncMessage = (
@@ -155,11 +160,8 @@ class CrossWindowSyncBusImpl {
   private handleIncoming(msg: WorkspaceSyncMessage | null | undefined): void {
     if (!msg || typeof msg !== "object" || !msg.msgId || !msg.type) return;
     if (msg.senderTabId === TAB_ID) return;
-    // Ignorar mensajes pertenecientes a otro usuario autenticado en otra pestaña
+    // Ignorar mensajes pertenecientes explícitamente a otro usuario autenticado en otra pestaña
     if (this.scopeUserId && msg.ownerUserId && msg.ownerUserId !== this.scopeUserId) {
-      return;
-    }
-    if (this.scopeUserId && !msg.ownerUserId) {
       return;
     }
     if (this.seenMsgIds.has(msg.msgId)) return;

@@ -1,17 +1,26 @@
+"use client";
+
 /**
  * Capa de Presentación - Layout: CameraPropertiesSection
  * Responsabilidad Única (SRP): Inspeccionar y editar los parámetros ópticos,
- * mecánicos y de montaje de una cámara CCTV seleccionada, mostrando sus métricas
- * DORI bajo la norma IEC/EN 62676-4.
+ * mecánicos y de montaje de una cámara CCTV seleccionada, mostrando su tarjeta
+ * de identificación (Marca + Modelo + Categoría + acceso a CameraSpecsModal) y DORI.
  */
-import React from "react";
-import { Copy, Trash2 } from "lucide-react";
-import { CameraAnalysisResult, PlacedCamera } from "@/domain/types";
+import React, { useMemo, useState } from "react";
+import { Copy, Info, Trash2 } from "lucide-react";
+import {
+  CameraAnalysisResult,
+  CameraCatalogItem,
+  PlacedCamera,
+} from "@/domain/types";
+import { resolvePlacedCameraSpecs } from "@/domain/optics/CameraMetadataResolver";
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
 import { Button, Input } from "@/presentation/components/ui";
+import { CameraSpecsModal } from "./CameraSpecsModal";
 
 export interface CameraPropertiesSectionProps {
   camera: PlacedCamera;
+  catalog?: CameraCatalogItem[];
   cameraAnalysis: CameraAnalysisResult | null;
   onUpdateCamera: (patch: Partial<PlacedCamera>) => void;
   onDuplicateCamera: () => void;
@@ -20,12 +29,18 @@ export interface CameraPropertiesSectionProps {
 
 export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = ({
   camera,
+  catalog,
   cameraAnalysis,
   onUpdateCamera,
   onDuplicateCamera,
   onDeleteCamera,
 }) => {
+  const [isSpecsModalOpen, setIsSpecsModalOpen] = useState(false);
   const camLens = parseLensSpec(camera.lensSpec);
+  const resolvedSpecs = useMemo(
+    () => resolvePlacedCameraSpecs(camera, catalog),
+    [camera, catalog]
+  );
 
   return (
     <div className="flex flex-col gap-3 text-xs text-slate-800">
@@ -38,6 +53,16 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = (
         </div>
         <div className="flex items-center gap-1.5">
           <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            onClick={() => setIsSpecsModalOpen(true)}
+            icon={<Info className="h-3.5 w-3.5 text-[#005BAA]" />}
+            title="Ver ficha técnica completa"
+            aria-label="Ver ficha técnica completa"
+          />
+          <Button
+            type="button"
             variant="outline"
             size="icon-sm"
             onClick={onDuplicateCamera}
@@ -45,12 +70,44 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = (
             title="Duplicar cámara (Prototype)"
           />
           <Button
+            type="button"
             variant="danger-soft"
             size="icon-sm"
             onClick={onDeleteCamera}
             icon={<Trash2 className="h-3.5 w-3.5" />}
             title="Eliminar cámara"
           />
+        </div>
+      </div>
+
+      {/* Tarjeta compacta siempre visible: Marca + Modelo + Categoría + Botón Info */}
+      <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-2.5 shadow-2xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <span className="rounded-md bg-[#005BAA] px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide text-white shadow-2xs">
+              {resolvedSpecs.brand}
+            </span>
+            <span className="rounded-md border border-sky-200 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-sky-900">
+              {resolvedSpecs.categoryLabel}
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => setIsSpecsModalOpen(true)}
+            icon={<Info className="h-3 w-3 text-[#005BAA]" />}
+            className="h-6 px-1.5 text-[10.5px] font-semibold text-[#005BAA] hover:bg-sky-100/80"
+            title="Ver ficha técnica completa"
+          >
+            Ficha
+          </Button>
+        </div>
+        <div
+          className="mt-1.5 truncate font-mono text-[11.5px] font-semibold text-slate-900"
+          title={resolvedSpecs.model}
+        >
+          {resolvedSpecs.model}
         </div>
       </div>
 
@@ -66,7 +123,7 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = (
         <div className="mb-1.5 flex items-center justify-between">
           <span className="text-slate-600 font-semibold text-[11px]">Distancia Focal (mm)</span>
           <span className="font-bold font-mono text-[#005BAA]">
-            {camera.focalLengthMm.toFixed(1)} mm
+            {camera.focalLengthMm.toFixed(2).replace(/\.?0+$/, "")} mm
           </span>
         </div>
         {camLens.kind === "varifocal" ? (
@@ -187,15 +244,6 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = (
             <span className="text-right font-mono font-semibold text-slate-900">
               {cameraAnalysis.hfovDeg}° / {cameraAnalysis.vfovDeg}°
             </span>
-            {cameraAnalysis.theoreticalHfovDeg &&
-              Math.abs(cameraAnalysis.theoreticalHfovDeg - cameraAnalysis.hfovDeg) >= 0.5 && (
-                <>
-                  <span>FOV Teórico Sensor:</span>
-                  <span className="text-right font-mono text-slate-500">
-                    {cameraAnalysis.theoreticalHfovDeg}° / {cameraAnalysis.theoreticalVfovDeg}°
-                  </span>
-                </>
-              )}
             <span>Punto Ciego Basal:</span>
             <span className="text-right font-mono font-bold text-rose-600">
               {cameraAnalysis.deadZoneM} m
@@ -204,7 +252,7 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = (
             <span className="text-right font-mono font-bold text-amber-600">
               {(cameraAnalysis.occludedAreaRatio * 100).toFixed(1)}%
             </span>
-            {camera.irRangeM && (
+            {resolvedSpecs.irRangeM && (
               <>
                 <span>Alcance IR Nocturno:</span>
                 <span
@@ -212,7 +260,8 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = (
                     cameraAnalysis.irExceeded ? "text-amber-600" : "text-emerald-600"
                   }`}
                 >
-                  {camera.irRangeM} m {cameraAnalysis.irExceeded ? "(Cono > IR)" : "(OK)"}
+                  {resolvedSpecs.irRangeM} m{" "}
+                  {cameraAnalysis.irExceeded ? "(Cono > IR)" : "(OK)"}
                 </span>
               </>
             )}
@@ -235,6 +284,14 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = (
           </div>
         </div>
       )}
+
+      <CameraSpecsModal
+        isOpen={isSpecsModalOpen}
+        camera={camera}
+        specs={resolvedSpecs}
+        analysis={cameraAnalysis}
+        onClose={() => setIsSpecsModalOpen(false)}
+      />
     </div>
   );
 };

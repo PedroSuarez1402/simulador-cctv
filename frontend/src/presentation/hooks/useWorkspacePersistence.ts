@@ -4,11 +4,12 @@
  * salud de microservicios, arranque de proyecto y delegación cohesiva a hooks especializados
  * (`useCatalogPersistence`, `useFloorplanImport`, `useProjectServerActions`).
  */
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CameraAnalysisResult,
   ProjectSceneState,
 } from "@/domain/types";
+import { resolveCameraCategory } from "@/domain/optics/CameraMetadataResolver";
 import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
 import { createEmptyProject, createInitialDemoProject } from "@/domain/demo/DemoProjectFactory";
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
@@ -82,7 +83,6 @@ export function useWorkspacePersistence({
 
   const [backendHealth, setBackendHealth] = useState({ nodeOnline: false, pythonOnline: false });
   const [backendAnalyses, setBackendAnalyses] = useState<Record<string, CameraAnalysisResult> | null>(null);
-  const activeAnalyses = backendAnalyses ?? clientAnalyses;
   const [internalToast, setInternalToast] = useState<string | null>(null);
 
   const notifyToast = useCallback(
@@ -102,6 +102,22 @@ export function useWorkspacePersistence({
     setScene,
     setBackendAnalyses,
   });
+
+  // Para cámaras Fisheye preservamos siempre la geometría circular 360° / semicircular 180°
+  // calculada en cliente con catálogo resuelto, evitando que el modelo pinhole del backend la sobrescriba.
+  const activeAnalyses = useMemo(() => {
+    if (!backendAnalyses) return clientAnalyses;
+    const merged: Record<string, CameraAnalysisResult> = { ...backendAnalyses };
+    for (const cam of scene.cameras) {
+      if (
+        resolveCameraCategory(cam, catalogHooks.catalog) === "fisheye" &&
+        clientAnalyses[cam.id]
+      ) {
+        merged[cam.id] = clientAnalyses[cam.id];
+      }
+    }
+    return merged;
+  }, [backendAnalyses, clientAnalyses, scene.cameras, catalogHooks.catalog]);
 
   const floorplanHooks = useFloorplanImport({
     userId,

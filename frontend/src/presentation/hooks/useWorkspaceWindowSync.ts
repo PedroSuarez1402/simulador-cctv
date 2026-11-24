@@ -5,12 +5,17 @@
  * usando la bandera isSyncingFromRemote para evitar bucles de eco y recálculos HTTP.
  */
 import { useCallback, useEffect, useRef } from "react";
-import { GlobalOffset3D, ProjectSceneState } from "@/domain/types";
+import {
+  CameraCatalogItem,
+  GlobalOffset3D,
+  ProjectSceneState,
+} from "@/domain/types";
 import { crossWindowSyncBus } from "@/infrastructure/sync/CrossWindowSyncBus";
 
 export interface UseWorkspaceWindowSyncOptions {
   userId?: string | number | null;
   scene: ProjectSceneState;
+  catalog?: CameraCatalogItem[];
   activePovCameraId: string | null;
   isComponentDetached: boolean;
   setActivePovCameraId: (id: string | null) => void;
@@ -21,17 +26,22 @@ export interface UseWorkspaceWindowSyncOptions {
 export function useWorkspaceWindowSync({
   userId,
   scene,
+  catalog,
   activePovCameraId,
   isComponentDetached,
   setActivePovCameraId,
   onUpdateGlobalOffset3D,
   onResetGlobalOffset3D,
 }: UseWorkspaceWindowSyncOptions) {
+  crossWindowSyncBus.setScopeUserId(userId);
   useEffect(() => {
     crossWindowSyncBus.setScopeUserId(userId);
   }, [userId]);
   const latestSceneRef = useRef(scene);
   latestSceneRef.current = scene;
+
+  const latestCatalogRef = useRef(catalog);
+  latestCatalogRef.current = catalog;
 
   const latestCameraIdRef = useRef(activePovCameraId);
   latestCameraIdRef.current = activePovCameraId;
@@ -50,6 +60,7 @@ export function useWorkspaceWindowSync({
             payload: {
               scene: latestSceneRef.current,
               activePovCameraId: latestCameraIdRef.current,
+              catalog: latestCatalogRef.current,
             },
           });
           break;
@@ -96,9 +107,10 @@ export function useWorkspaceWindowSync({
       payload: {
         scene,
         activePovCameraId,
+        catalog,
       },
     });
-  }, [scene, activePovCameraId, isComponentDetached]);
+  }, [scene, catalog, activePovCameraId, isComponentDetached]);
 
   // Puente para capturar snapshots 3D desde la ventana desacoplada al exportar PDF/Word
   const captureDetachedCameraPovs = useCallback((): Promise<Record<string, string>> => {

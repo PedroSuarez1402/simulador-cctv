@@ -3,8 +3,9 @@
 /**
  * Capa de Presentación: Visor 3D en Tiempo Real (Three.js WebGL).
  * Responsabilidad Única (SRP): Orquestar el ciclo de vida del renderizador Three.js,
- * delegando la construcción de entorno, mallas GLB, iluminación, captura de snapshots POV
- * y HUD de telemetría a los subcomponentes especializados de 3d-workspace/.
+ * aplicando el encuadre óptico POV según la categoría física (`fisheye` circular hemisférico,
+ * `multisensor` panorámico 32:9 o proyección rectilínea W/H) y delegando entorno, mallas,
+ * iluminación, capturas y HUD a los subcomponentes de 3d-workspace/.
  */
 import React, {
   forwardRef,
@@ -16,6 +17,7 @@ import React, {
 } from "react";
 import {
   CameraAnalysisResult,
+  CameraCatalogItem,
   GlobalOffset3D,
   PlacedCamera,
   ProjectSceneState,
@@ -25,6 +27,7 @@ import {
   computeWorldGroupOffset3D,
   normalizeGlobalOffset3D,
 } from "@/domain/geometry/SceneTransform3D";
+import { resolvePlacedCameraSpecs } from "@/domain/optics/CameraMetadataResolver";
 import { evaluateTargetTelemetry } from "@/domain/optics/OpticalStrategy";
 import { ResolutionDegradationDecorator } from "@/infrastructure/three/ResolutionDecorator";
 import { useThreeScene } from "@/presentation/hooks/useThreeScene";
@@ -42,6 +45,7 @@ export interface Viewport3DPovHandle {
 
 interface Props {
   scene: ProjectSceneState;
+  catalog?: CameraCatalogItem[];
   activeCameraId: string | null;
   analyses: Record<string, CameraAnalysisResult>;
   onSelectCamera: (cameraId: string) => void;
@@ -52,6 +56,7 @@ interface Props {
 export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Viewport3DPov(
   {
     scene,
+    catalog,
     activeCameraId,
     analyses,
     onSelectCamera,
@@ -94,23 +99,27 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
     return scene.cameras[0] ?? null;
   }, [scene.cameras, activeCameraId]);
 
+  const activeSpecs = useMemo(
+    () => (activeCamera ? resolvePlacedCameraSpecs(activeCamera, catalog) : null),
+    [activeCamera, catalog]
+  );
+
   const activeAnalysis = activeCamera ? analyses[activeCamera.id] ?? null : null;
 
-  // Telemetría DORI / PPM en vivo para los obstáculos dentro del cono horizontal
   const visibleTargetsHud = useMemo(() => {
     if (!activeCamera) return [];
     return scene.objects
       .map((o) => ({
         id: o.id,
         label: o.label,
-        ...evaluateTargetTelemetry(activeCamera, o.xMeters, o.yMeters, o.heightM),
+        ...evaluateTargetTelemetry(activeCamera, o.xMeters, o.yMeters, o.heightM, catalog),
       }))
       .filter((t) => t.inHorizontalCone && t.distanceM <= activeCamera.maxReachM * 1.15)
       .sort((a, b) => a.distanceM - b.distanceM)
       .slice(0, 3);
-  }, [activeCamera, scene.objects]);
+  }, [activeCamera, scene.objects, catalog]);
 
-  // Reconstrucción del Mundo 3D cuando cambie la escena
+  // Reconstrucción del Mundo 3D cuando cambien plano, muros, objetos, cámaras o catálogo
   useEffect(() => {
     let cancelled = false;
     const ctx = threeCtxRef.current;
@@ -128,6 +137,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
 
     GLBObjects.instantiateAll({
       scene,
+      catalog,
       worldGroup,
       cameraMeshesMap,
       cancelledCheck: () => cancelled,
@@ -136,18 +146,15 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
     return () => {
       cancelled = true;
     };
-    // Reconstruimos mallas solo ante cambios de plano, muros, objetos o cámaras
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene.floorPlan, scene.walls, scene.objects, scene.cameras, isReady]);
+  }, [scene.floorPlan, scene.walls, scene.objects, scene.cameras, catalog, isReady]);
 
-  // Aplicación reactiva del centrado automático y desfase manual sin reconstruir GLBs
   useEffect(() => {
     const ctx = threeCtxRef.current;
     if (!ctx) return;
     ctx.worldGroup.position.set(worldOffset.x, worldOffset.y, worldOffset.z);
   }, [worldOffset.x, worldOffset.y, worldOffset.z, isReady, threeCtxRef]);
 
-  // Reencuadrar OrbitControls automáticamente al origen (0,0,0) al cargar o recalibrar el plano
   const floorPlanKey = `${scene.floorPlan.widthPx}x${scene.floorPlan.heightPx}@${scene.floorPlan.scalePxPerMeter}`;
   useEffect(() => {
     if (!isReady) return;
@@ -162,7 +169,6 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
     resetOrbitView,
   ]);
 
-  // Loop de renderizado y sincronización de cámara / luces
   useEffect(() => {
     const ctx = threeCtxRef.current;
     if (!ctx) return;
@@ -172,7 +178,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
       ambientLight: ctx.ambientLight,
       dirLight: ctx.dirLight,
       nightIrMode,
-      irRangeM: activeCamera?.irRangeM,
+      irRangeM: activeSpecs?.irRangeM ?? activeCamera?.irRangeM,
     });
 
     if (viewMode === "pov" && activeCamera) {
@@ -211,6 +217,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
           vfovDeg: vfov,
           digitalZoomFactor: digitalZoom,
           worldOffset: worldOffsetRef.current,
+          category: activeSpecs?.category,
         });
         renderer.render(tScene, povCam);
       } else {
@@ -224,14 +231,15 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
   }, [
     viewMode,
     activeCamera,
+    activeSpecs,
     activeAnalysis,
     simulateResolution,
     nightIrMode,
     digitalZoom,
     isReady,
+    threeCtxRef,
   ]);
 
-  // Captura masiva de POV 3D para informes PDF y Word
   useImperativeHandle(
     ref,
     () => ({
@@ -241,13 +249,39 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
         return PovSnapshotCapturer.captureAll({
           ctx,
           cameras: scene.cameras,
+          catalog,
           analyses,
           worldOffset: worldOffsetRef.current,
         });
       },
     }),
-    [scene.cameras, analyses, threeCtxRef]
+    [scene.cameras, catalog, analyses, threeCtxRef]
   );
+
+  const isFisheyePov = viewMode === "pov" && activeSpecs?.category === "fisheye";
+  const isMultisensorPov = viewMode === "pov" && activeSpecs?.category === "multisensor";
+  const rectilinearAr = Math.max(0.5, Math.min(3.0, activeSpecs?.aspectRatio ?? 16 / 9));
+
+  const frameStyle: React.CSSProperties =
+    viewMode === "orbit"
+      ? { width: "100%", height: "100%", imageRendering: pixelatedCss }
+      : isFisheyePov
+        ? {
+            width: "min(92cqw, 92cqh)",
+            height: "min(92cqw, 92cqh)",
+            imageRendering: pixelatedCss,
+          }
+        : isMultisensorPov
+          ? {
+              width: "min(98cqw, calc(98cqh * 3.5556))",
+              height: "min(98cqh, calc(98cqw / 3.5556))",
+              imageRendering: pixelatedCss,
+            }
+          : {
+              width: `min(100cqw, calc(100cqh * ${rectilinearAr.toFixed(4)}))`,
+              height: `min(100cqh, calc(100cqw / ${rectilinearAr.toFixed(4)}))`,
+              imageRendering: pixelatedCss,
+            };
 
   return (
     <div className="relative flex h-full w-full flex-col bg-slate-950">
@@ -255,23 +289,58 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
         viewMode={viewMode}
         onChangeViewMode={setViewMode}
         cameras={scene.cameras}
+        catalog={catalog}
         activeCameraId={activeCamera?.id ?? null}
         onSelectCamera={onSelectCamera}
         showPovHud={showPovHud}
         onTogglePovHud={() => setShowPovHud((prev) => !prev)}
       />
 
-      {/* Montura WebGL Three.js */}
-      <div className="relative flex-1 overflow-hidden">
+      {/* Escenario WebGL con encuadre óptico adaptable por categoría */}
+      <div
+        style={{ containerType: "size" }}
+        className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-950"
+      >
         <div
-          ref={mountRef}
-          style={{ imageRendering: pixelatedCss }}
-          className={`h-full w-full ${nightIrMode ? " saturate-50 contrast-125" : ""}`}
-        />
+          className={`relative flex items-center justify-center ${
+            isFisheyePov
+              ? "overflow-hidden rounded-full ring-2 ring-sky-400/50 shadow-[0_0_45px_rgba(0,0,0,0.9)]"
+              : isMultisensorPov
+                ? "overflow-hidden rounded-md border-y border-sky-400/40 shadow-2xl"
+                : "overflow-hidden"
+          }`}
+          style={frameStyle}
+        >
+          <div
+            ref={mountRef}
+            className={`h-full w-full ${nightIrMode ? "saturate-50 contrast-125" : ""}`}
+          />
+
+          {/* Viñeta hemisférica ojo de pez */}
+          {isFisheyePov && (
+            <div
+              className="pointer-events-none absolute inset-0 rounded-full"
+              style={{
+                background:
+                  "radial-gradient(circle, rgba(0,0,0,0) 56%, rgba(2,6,23,0.42) 82%, rgba(2,6,23,0.88) 100%)",
+              }}
+            />
+          )}
+
+          {/* Guías sutiles de cosido óptico para cámara panorámica Multisensor */}
+          {isMultisensorPov && (
+            <div className="pointer-events-none absolute inset-0 flex justify-evenly">
+              <span className="h-full w-px bg-sky-300/18" />
+              <span className="h-full w-px bg-sky-300/18" />
+              <span className="h-full w-px bg-sky-300/18" />
+            </div>
+          )}
+        </div>
 
         {viewMode === "pov" && showPovHud && (
           <Viewport3DPovOverlay
             activeCamera={activeCamera}
+            activeSpecs={activeSpecs}
             sensorBadge={sensorBadge}
             visibleTargetsHud={visibleTargetsHud}
             simulateResolution={simulateResolution}
@@ -284,7 +353,6 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
         )}
       </div>
 
-      {/* Controles manuales de desfase global (Entorno 3D Global) */}
       {viewMode === "orbit" && onUpdateGlobalOffset3D && onResetGlobalOffset3D && (
         <GlobalOffsetPanel
           variant="compact"

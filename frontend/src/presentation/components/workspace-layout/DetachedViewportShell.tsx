@@ -9,12 +9,18 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Minimize2, ArrowLeftToLine, Radio } from "lucide-react";
-import { GlobalOffset3D, ProjectSceneState } from "@/domain/types";
+import {
+  CameraCatalogItem,
+  DEFAULT_LOCAL_CATALOG,
+  GlobalOffset3D,
+  ProjectSceneState,
+} from "@/domain/types";
 import { createEmptyProject } from "@/domain/demo/DemoProjectFactory";
 import {
   ZERO_GLOBAL_OFFSET_3D,
   normalizeGlobalOffset3D,
 } from "@/domain/geometry/SceneTransform3D";
+import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
 import { crossWindowSyncBus } from "@/infrastructure/sync/CrossWindowSyncBus";
 import { loadSavedProjectFromStorage } from "@/presentation/hooks/useProjectStorage";
 import { useOpticalMath } from "@/presentation/hooks/useOpticalMath";
@@ -27,6 +33,7 @@ export const DetachedViewportShell: React.FC = () => {
   const hasHydratedRef = useRef(false);
 
   const [scene, setScene] = useState<ProjectSceneState>(createEmptyProject);
+  const [catalog, setCatalog] = useState<CameraCatalogItem[]>(DEFAULT_LOCAL_CATALOG);
   const [activePovCameraId, setActivePovCameraId] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<"connecting" | "synced" | "standalone">(
     "connecting"
@@ -34,7 +41,7 @@ export const DetachedViewportShell: React.FC = () => {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Motor óptico puro local (sin peticiones HTTP)
-  const { analyses, activeCamera } = useOpticalMath(scene, activePovCameraId);
+  const { analyses, activeCamera } = useOpticalMath(scene, activePovCameraId, catalog);
 
   const activeAnalysis = useMemo(
     () => (activeCamera ? analyses[activeCamera.id] ?? null : null),
@@ -55,6 +62,9 @@ export const DetachedViewportShell: React.FC = () => {
         crossWindowSyncBus.runWithRemoteSyncGuard(() => {
           setScene(msg.payload.scene);
           setActivePovCameraId(msg.payload.activePovCameraId);
+          if (msg.payload.catalog && msg.payload.catalog.length > 0) {
+            setCatalog(msg.payload.catalog);
+          }
           setSyncStatus("synced");
         });
       } else if (msg.type === "CAPTURE_POVS_REQUEST") {
@@ -71,6 +81,12 @@ export const DetachedViewportShell: React.FC = () => {
 
     crossWindowSyncBus.publish({ type: "REQUEST_SYNC" });
 
+    const retrySyncTimer = window.setTimeout(() => {
+      if (!hasHydratedRef.current) {
+        crossWindowSyncBus.publish({ type: "REQUEST_SYNC" });
+      }
+    }, 250);
+
     const fallbackTimer = window.setTimeout(() => {
       if (hasHydratedRef.current) return;
       const saved = loadSavedProjectFromStorage(scopeUid);
@@ -83,9 +99,17 @@ export const DetachedViewportShell: React.FC = () => {
         }
         setSyncStatus("standalone");
       });
-    }, 600);
+      CctvApiFacade.fetchCatalog()
+        .then((remoteCatalog) => {
+          if (remoteCatalog.length > 0) setCatalog(remoteCatalog);
+        })
+        .catch(() => {
+          // Mantener catálogo local por defecto si no hay red
+        });
+    }, 750);
 
     return () => {
+      window.clearTimeout(retrySyncTimer);
       window.clearTimeout(fallbackTimer);
       unsubscribe();
     };
@@ -228,6 +252,7 @@ export const DetachedViewportShell: React.FC = () => {
           <Viewport3DPov
             ref={viewport3dRef}
             scene={scene}
+            catalog={catalog}
             activeCameraId={activeCamera?.id ?? null}
             analyses={analyses}
             onSelectCamera={handleSelectCamera}
