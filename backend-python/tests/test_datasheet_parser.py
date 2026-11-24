@@ -92,6 +92,26 @@ Ingress Protection: IP67
 Power: 12 VDC, PoE (802.3af)
 """
 
+HANWHA_VARIFOCAL_EN_SAMPLE_TEXT = """
+XNV-6081Z
+2MP Network Vandal Dome Camera
+HanwhaVision.com
+Wisenet X series
+
+Video
+Imaging Device 1/2.8" CMOS
+Resolution 1920x1080, 1280x960, 1280x720
+Lens
+Focal Length (Zoom Ratio) 2.8~12mm(4.3x) motorized varifocal
+Angular Field of View H: 119.5°(Wide)~27.9°(Tele) / V: 62.8°(Wide)~15.7°(Tele)
+Operational
+Wide Dynamic Range 150dB
+IR Viewable Length 50m(164.04ft)
+Environmental & Electrical
+Input Voltage PoE(IEEE802.3af), 12VDC
+Certification IP67, IK10
+"""
+
 
 def test_dahua_real_pdf_fixture_extracts_all_variants() -> None:
     parser = DatasheetParserService()
@@ -243,6 +263,71 @@ def test_axis_real_pdf_fixture_extracts_panoramic_specs() -> None:
     assert cam.official_vfov_deg == 183.0
     assert cam.ir_range_m == 20.0
     assert cam.wdr_db == 120
+    assert cam.ip_rating == "IP67"
+    assert cam.ik_rating == "IK10"
+
+
+def test_hanwha_real_pdf_fixture_extracts_ano_l6012r_specs() -> None:
+    parser = DatasheetParserService()
+    res = parser.parse_pdf_or_text(
+        pdf_base64=_load_fixture_b64("hanwha_ANO-L6012R.pdf"),
+        filename="hanwha_ANO-L6012R.pdf",
+    )
+
+    assert res.vendor_detected == "Hanwha Vision"
+    assert res.parser_strategy == "hanwha"
+    assert res.is_supported_brand is True
+    assert res.base_model_detected == "ANO-L6012R"
+    assert res.variant_mode == "single_fixed"
+    assert len(res.candidates) == 1
+
+    cam = res.candidates[0]
+    assert cam.brand == "Hanwha Vision"
+    assert cam.model == "ANO-L6012R"
+    assert cam.category == "bullet"
+    assert cam.megapixels == 2.0
+    assert cam.resolution_width_px == 1920
+    assert cam.resolution_height_px == 1080
+    assert cam.sensor_format_label == '1/2.8"'
+    assert cam.sensor_width_mm == 5.37
+    assert cam.sensor_height_mm == 3.04
+    assert cam.lens_type == "fixed"
+    assert cam.lens_spec == "2.8"
+    assert cam.default_focal_mm == 2.8
+    assert cam.official_hfov_deg == 114.0
+    assert cam.official_vfov_deg == 62.0
+    assert cam.ir_range_m == 30.0
+    assert cam.wdr_db == 120
+    assert cam.ip_rating == "IP66"
+    assert cam.power_spec == "PoE (802.3af)"
+    assert cam.attention_fields == []
+    assert any("24.9m" in n and "2.5m" in n for n in cam.notes)
+
+
+def test_hanwha_varifocal_english_extracts_single_continuous_record() -> None:
+    parser = DatasheetParserService()
+    res = parser.parse_pdf_or_text(
+        raw_text=HANWHA_VARIFOCAL_EN_SAMPLE_TEXT,
+        filename="XNV-6081Z_datasheet.pdf",
+    )
+
+    assert res.vendor_detected == "Hanwha Vision"
+    assert res.parser_strategy == "hanwha"
+    assert res.is_supported_brand is True
+    assert res.variant_mode == "varifocal_single"
+    assert len(res.candidates) == 1
+
+    cam = res.candidates[0]
+    assert cam.model == "XNV-6081Z"
+    assert cam.category == "dome"
+    assert cam.lens_type == "motorized_zoom"
+    assert cam.lens_spec == "2.8-12"
+    assert cam.min_focal_mm == 2.8
+    assert cam.max_focal_mm == 12.0
+    assert cam.official_hfov_deg == 119.5
+    assert cam.official_vfov_deg == 62.8
+    assert cam.ir_range_m == 50.0
+    assert cam.wdr_db == 150
     assert cam.ip_rating == "IP67"
     assert cam.ik_rating == "IK10"
 

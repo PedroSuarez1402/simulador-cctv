@@ -6,9 +6,13 @@
  * para cualquier archivo .glb del catálogo global, mostrando su malla 3D escalada a
  * (widthM, depthM, heightM) sobre una grilla métrica de referencia.
  */
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
+import {
+  computeFittedMeshMetrics,
+  FittedMeshMetrics,
+  glbFlyweightCache,
+} from "@/infrastructure/three/GlbFlyweightCache";
 
 interface Props {
   glbUrl: string;
@@ -26,6 +30,7 @@ export const Object3DPreviewCanvas: React.FC<Props> = ({
   accentHex = "#005BAA",
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [fittedMetrics, setFittedMetrics] = useState<FittedMeshMetrics | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -82,14 +87,19 @@ export const Object3DPreviewCanvas: React.FC<Props> = ({
     holder.add(wire);
 
     if (glbUrl) {
-      glbFlyweightCache
-        .instantiateScaled(glbUrl, widthM, heightM, depthM)
-        .then((instance) => {
+      Promise.all([
+        glbFlyweightCache.loadPrototype(glbUrl),
+        glbFlyweightCache.instantiateScaled(glbUrl, widthM, heightM, depthM),
+      ])
+        .then(([proto, instance]) => {
           if (cancelled) return;
           holder.add(instance);
+          setFittedMetrics(
+            computeFittedMeshMetrics(proto.rawSize, widthM, heightM, depthM)
+          );
         })
         .catch(() => {
-          // Si falla la carga, se mantiene el wireframe métrico
+          if (!cancelled) setFittedMetrics(null);
         });
     }
 
@@ -113,9 +123,23 @@ export const Object3DPreviewCanvas: React.FC<Props> = ({
   return (
     <div className="relative h-48 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-900 shadow-inner">
       <div ref={containerRef} className="h-full w-full" />
-      <div className="pointer-events-none absolute bottom-2 left-2.5 rounded-md bg-slate-900/80 px-2 py-0.5 font-mono text-[10.5px] text-slate-200 backdrop-blur-xs">
-        BBox: {widthM.toFixed(2)}m (Ancho) × {depthM.toFixed(2)}m (Largo) ×{" "}
-        {heightM.toFixed(2)}m (Alto)
+      <div className="pointer-events-none absolute bottom-2 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5">
+        <div className="rounded-md bg-slate-900/80 px-2 py-0.5 font-mono text-[10.5px] text-slate-200 backdrop-blur-xs">
+          BBox: {widthM.toFixed(2)}m (Ancho) × {depthM.toFixed(2)}m (Largo) ×{" "}
+          {heightM.toFixed(2)}m (Alto)
+        </div>
+        {fittedMetrics?.limitingAxis && (
+          <div className="rounded-md bg-amber-500/90 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-950 backdrop-blur-xs">
+            Malla: {fittedMetrics.renderedWidthM}×{fittedMetrics.renderedDepthM}×
+            {fittedMetrics.renderedHeightM}m (Limitado por{" "}
+            {fittedMetrics.limitingAxis === "width"
+              ? "Ancho X"
+              : fittedMetrics.limitingAxis === "depth"
+                ? "Largo Z"
+                : "Altura Y"}
+            )
+          </div>
+        )}
       </div>
     </div>
   );

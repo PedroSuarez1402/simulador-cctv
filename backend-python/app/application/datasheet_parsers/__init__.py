@@ -12,6 +12,7 @@ from .base_parser import (
 )
 from .dahua_parser import DahuaDatasheetParser
 from .generic_parser import GenericDatasheetParser
+from .hanwha_parser import HanwhaDatasheetParser
 from .hikvision_parser import HikvisionDatasheetParser
 
 __all__ = [
@@ -21,6 +22,7 @@ __all__ = [
     "DahuaDatasheetParser",
     "HikvisionDatasheetParser",
     "AxisDatasheetParser",
+    "HanwhaDatasheetParser",
     "GenericDatasheetParser",
     "extract_text_from_pdf_base64",
     "normalize_text",

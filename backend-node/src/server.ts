@@ -1,9 +1,21 @@
 import cors from "cors";
 import express, { NextFunction, Request, Response } from "express";
+import { GlbAssetStorageAdapter } from "./infrastructure/storage/GlbAssetStorageAdapter";
 import { createApiRouter } from "./presentation/routes/apiRouter";
 
 function attachCommonMiddlewares(app: express.Express): void {
   app.use(cors());
+  // Servicio estático de modelos 3D (.glb) subidos al catálogo global (sin pasar por Base64/MySQL)
+  app.use(
+    "/uploads/models",
+    express.static(GlbAssetStorageAdapter.getUploadsDir(), {
+      maxAge: "7d",
+      setHeaders: (res) => {
+        res.setHeader("Content-Type", "model/gltf-binary");
+        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      },
+    })
+  );
   // Límite de 60MB para planos arquitectónicos en alta resolución (Base64) y capturas 3D POV
   app.use(express.json({ limit: "60mb" }));
   app.use(express.urlencoded({ limit: "60mb", extended: true }));
@@ -40,7 +52,7 @@ function attachCommonMiddlewares(app: express.Express): void {
 
     const friendlyMessage =
       statusCode === 413
-        ? "La carga útil del proyecto supera el límite permitido (60 MB). Reduce el tamaño del plano arquitectónico."
+        ? "El archivo o la carga útil supera el límite permitido por el servidor (máx. 250 MB para modelos .glb y 60 MB para planos)."
         : err.message || "Error interno en el servidor Node.js";
 
     res.status(statusCode).json({

@@ -61,21 +61,39 @@ export const Object3DCatalogTab: React.FC<Props> = ({
   }, [objectsCatalog, searchQuery, categoryFilter]);
 
   const handleSave = async () => {
-    if (!form.name.trim() || !form.glbUrl) return;
+    if (!form.name.trim() || (!form.glbUrl && !form.pendingFile)) return;
     setIsSaving(true);
     try {
+      let resolvedGlbUrl = form.glbUrl;
+
+      // Si el ingeniero cargó un archivo .glb local, subirlo como binario puro al servidor (sin Base64)
+      if (form.pendingFile) {
+        const uploaded = await CctvApiFacade.uploadSceneObjectGlb(form.pendingFile);
+        resolvedGlbUrl = uploaded.glbUrl;
+      }
+
+      if (resolvedGlbUrl.startsWith("blob:")) {
+        throw new Error(
+          "No se pudo subir el archivo .glb al servidor. Selecciona nuevamente el archivo."
+        );
+      }
+
       const saved = await CctvApiFacade.saveSceneObjectCatalogItem({
         id: form.id,
         name: form.name.trim(),
         category: form.category,
         typeKey: form.typeKey || "custom_glb",
-        glbUrl: form.glbUrl,
+        glbUrl: resolvedGlbUrl,
         widthM: form.widthM,
         depthM: form.depthM,
         heightM: form.heightM,
         blocksVision: form.blocksVision,
         accentHex: form.accentHex,
       });
+
+      if (form.glbUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(form.glbUrl);
+      }
 
       const exists = objectsCatalog.some((o) => o.id === saved.id);
       const next = exists

@@ -11,7 +11,7 @@ CameraCategoryLiteral = Literal[
 CameraLensTypeLiteral = Literal[
     "fixed", "varifocal_manual", "motorized_zoom", "fisheye"
 ]
-ParserStrategyLiteral = Literal["dahua", "hikvision", "axis", "generic"]
+ParserStrategyLiteral = Literal["dahua", "hikvision", "axis", "hanwha", "generic"]
 
 
 class ParseDatasheetRequest(BaseModel):

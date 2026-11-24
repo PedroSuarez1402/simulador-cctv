@@ -71,7 +71,7 @@ export interface DatasheetCandidateDto {
   notes: string[];
 }
 
-export type DatasheetParserStrategyName = "dahua" | "hikvision" | "axis" | "generic";
+export type DatasheetParserStrategyName = "dahua" | "hikvision" | "axis" | "hanwha" | "generic";
 
 export interface DatasheetParseSummary {
   vendorDetected: string;
@@ -307,6 +307,35 @@ export class CctvApiFacade {
     } catch {
       return DEFAULT_LOCAL_SCENE_OBJECT_CATALOG;
     }
+  }
+
+  public static async uploadSceneObjectGlb(file: File): Promise<{
+    glbUrl: string;
+    relativeUrl: string;
+    fileName: string;
+    sizeBytes: number;
+  }> {
+    const authHeaders = CctvApiFacade.getAuthHeaders(false);
+    const res = await fetch(
+      `${NODE_API_BASE}/catalog/objects/upload-glb?filename=${encodeURIComponent(file.name)}`,
+      {
+        method: "POST",
+        headers: {
+          ...authHeaders,
+          "Content-Type": "model/gltf-binary",
+          "X-File-Name": encodeURIComponent(file.name),
+        },
+        body: file,
+      }
+    );
+    if (!res.ok) {
+      const msg = await CctvApiFacade.extractBackendError(
+        res,
+        "Error subiendo archivo binario .glb al servidor"
+      );
+      throw new Error(msg);
+    }
+    return res.json();
   }
 
   public static async saveSceneObjectCatalogItem(

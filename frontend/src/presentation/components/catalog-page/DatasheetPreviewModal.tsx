@@ -36,6 +36,7 @@ const STRATEGY_LABELS: Record<DatasheetParserStrategyName, string> = {
   dahua: "Dahua",
   hikvision: "Hikvision",
   axis: "Axis",
+  hanwha: "Hanwha Vision",
   generic: "Genérico",
 };
 
@@ -125,10 +126,10 @@ export const DatasheetPreviewModal: React.FC<Props> = ({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
               <p className="leading-relaxed">
                 El motor de lectura automática de datasheets está diseñado y optimizado
-                para <strong>Dahua, Hikvision y Axis</strong>. Como este archivo pertenece
-                a otro fabricante, algunos valores podrían presentar inconsistencias; te
-                recomendamos revisar cada campo con atención o realizar la carga
-                manualmente.
+                para <strong>Dahua, Hikvision, Axis y Hanwha Vision</strong>. Como este
+                archivo pertenece a otro fabricante, algunos valores podrían presentar
+                inconsistencias; te recomendamos revisar cada campo con atención o
+                realizar la carga manualmente.
               </p>
             </div>
           )}

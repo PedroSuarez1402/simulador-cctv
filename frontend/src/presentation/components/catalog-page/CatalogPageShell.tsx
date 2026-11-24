@@ -177,7 +177,10 @@ export const CatalogPageShell: React.FC = () => {
           </div>
 
           {toast && (() => {
-            const isError = /^(no se pudo|error|no fue posible|fall[oó])/i.test(toast.trim());
+            const isError =
+              /^(no se pudo|error|no fue posible|fall[oó]|el archivo|la carga útil)/i.test(
+                toast.trim()
+              ) || /\(HTTP\s*[45]\d\d\)/i.test(toast);
             return (
               <div
                 className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium shadow-xs ${

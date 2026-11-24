@@ -84,7 +84,7 @@ export interface PythonDatasheetCandidateDto {
   notes: string[];
 }
 
-export type PythonParserStrategyType = "dahua" | "hikvision" | "axis" | "generic";
+export type PythonParserStrategyType = "dahua" | "hikvision" | "axis" | "hanwha" | "generic";
 
 export interface PythonParseDatasheetResponseDto {
   vendor_detected: string;

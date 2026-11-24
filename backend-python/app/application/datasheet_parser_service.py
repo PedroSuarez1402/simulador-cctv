@@ -12,6 +12,7 @@ from app.application.datasheet_parsers import (
     DahuaDatasheetParser,
     DatasheetParserStrategy,
     GenericDatasheetParser,
+    HanwhaDatasheetParser,
     HikvisionDatasheetParser,
     extract_text_from_pdf_base64,
     normalize_text,
@@ -27,6 +28,7 @@ class DatasheetParserService:
             DahuaDatasheetParser(),
             HikvisionDatasheetParser(),
             AxisDatasheetParser(),
+            HanwhaDatasheetParser(),
         ]
         self._fallback_strategy: DatasheetParserStrategy = GenericDatasheetParser()
 

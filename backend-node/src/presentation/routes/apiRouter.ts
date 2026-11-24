@@ -2,7 +2,7 @@
  * Capa de Presentación: Enrutador Principal de la API REST de Express (Puerto 4000).
  * Mapea las rutas HTTP a sus respectivos controladores y sirve de puente con el Frontend y el Motor Python.
  */
-import { Router } from "express";
+import express, { Router } from "express";
 import { CctvSimulationFacade } from "../../application/facades/CctvSimulationFacade";
 import { SystemController } from "../controllers/SystemController";
 import { CatalogController } from "../controllers/CatalogController";
@@ -39,6 +39,15 @@ export function createApiRouter(facade = new CctvSimulationFacade()): Router {
   router.post("/optics/parse-datasheet", requireAuth, catalogController.parseDatasheet);
 
   router.get("/catalog/objects", catalogController.listObjects);
+  router.post(
+    "/catalog/objects/upload-glb",
+    requireAuth,
+    express.raw({
+      type: ["model/gltf-binary", "application/octet-stream"],
+      limit: "250mb",
+    }),
+    catalogController.uploadObjectGlb
+  );
   router.post("/catalog/objects", requireAuth, catalogController.createObject);
   router.put("/catalog/objects/:id", requireAuth, catalogController.updateObject);
   router.delete("/catalog/objects/:id", requireAuth, catalogController.deleteObject);

@@ -4,10 +4,13 @@
  * etiqueta, sobrescritura o restauración de malla .glb en caché Flyweight,
  * dimensiones físicas (ancho, fondo, altura), rotación y comportamiento de oclusión 2D.
  */
-import React from "react";
-import { Box, FileUp, RotateCcw, Trash2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Box, FileUp, Link2, RotateCcw, Trash2, Unlink2 } from "lucide-react";
 import { GLB_OBJECT_PRESETS, PlacedSceneObject } from "@/domain/types";
-import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
+import {
+  GlbInspectionResult,
+  glbFlyweightCache,
+} from "@/infrastructure/three/GlbFlyweightCache";
 import { glbAssetStorage } from "@/infrastructure/three/GlbAssetStorage";
 import { Button, Input } from "@/presentation/components/ui";
 
@@ -25,6 +28,49 @@ export const ObjectPropertiesSection: React.FC<ObjectPropertiesSectionProps> = (
   onDeselect,
 }) => {
   const presetDef = GLB_OBJECT_PRESETS.find((p) => p.type === object.type);
+  const [lockAspectRatio, setLockAspectRatio] = useState(true);
+  const [naturalBbox, setNaturalBbox] = useState<GlbInspectionResult | null>(null);
+
+  useEffect(() => {
+    if (!object.glbUrl) {
+      setNaturalBbox(null);
+      return;
+    }
+    let active = true;
+    glbFlyweightCache
+      .inspectGlb(object.glbUrl)
+      .then((bbox) => {
+        if (active) setNaturalBbox(bbox);
+      })
+      .catch(() => {
+        if (active) setNaturalBbox(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [object.glbUrl]);
+
+  const handleDimensionChange = (
+    axis: "widthM" | "depthM" | "heightM",
+    rawValue: number
+  ) => {
+    const val = Math.max(0.1, rawValue);
+    if (!lockAspectRatio) {
+      onUpdateObject({ [axis]: val });
+      return;
+    }
+    const refW = naturalBbox ? naturalBbox.naturalWidth : Math.max(0.1, object.widthM);
+    const refD = naturalBbox ? naturalBbox.naturalDepth : Math.max(0.1, object.depthM);
+    const refH = naturalBbox ? naturalBbox.naturalHeight : Math.max(0.1, object.heightM);
+    const refAxis = axis === "widthM" ? refW : axis === "depthM" ? refD : refH;
+    const ratio = val / Math.max(0.01, refAxis);
+
+    onUpdateObject({
+      widthM: Number(Math.max(0.1, refW * ratio).toFixed(2)),
+      depthM: Number(Math.max(0.1, refD * ratio).toFixed(2)),
+      heightM: Number(Math.max(0.1, refH * ratio).toFixed(2)),
+    });
+  };
 
   const handleCustomGlbChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -116,6 +162,29 @@ export const ObjectPropertiesSection: React.FC<ObjectPropertiesSectionProps> = (
       </div>
 
       {/* Dimensiones físicas y rotación */}
+      <div className="flex items-center justify-between pt-0.5">
+        <span className="text-[11px] font-semibold text-slate-600">Dimensiones (m)</span>
+        <Button
+          type="button"
+          variant={lockAspectRatio ? "primary" : "outline"}
+          size="xs"
+          onClick={() => setLockAspectRatio((prev) => !prev)}
+          icon={
+            lockAspectRatio ? (
+              <Link2 className="h-3 w-3" />
+            ) : (
+              <Unlink2 className="h-3 w-3" />
+            )
+          }
+          title={
+            lockAspectRatio
+              ? "Escala proporcionalmente los 3 ejes según el modelo .glb"
+              : "Edición independiente por eje"
+          }
+        >
+          {lockAspectRatio ? "Proporcional" : "Libre"}
+        </Button>
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <Input
           label="Ancho (m)"
@@ -124,9 +193,12 @@ export const ObjectPropertiesSection: React.FC<ObjectPropertiesSectionProps> = (
           min={0.1}
           max={50}
           value={object.widthM}
-          onChange={(e) =>
-            onUpdateObject({ widthM: Math.max(0.1, parseFloat(e.target.value) || 0.1) })
-          }
+          onChange={(e) => {
+            const parsed = parseFloat(e.target.value);
+            if (Number.isFinite(parsed) && parsed > 0) {
+              handleDimensionChange("widthM", parsed);
+            }
+          }}
         />
         <Input
           label="Largo / Fondo (m)"
@@ -135,9 +207,12 @@ export const ObjectPropertiesSection: React.FC<ObjectPropertiesSectionProps> = (
           min={0.1}
           max={50}
           value={object.depthM}
-          onChange={(e) =>
-            onUpdateObject({ depthM: Math.max(0.1, parseFloat(e.target.value) || 0.1) })
-          }
+          onChange={(e) => {
+            const parsed = parseFloat(e.target.value);
+            if (Number.isFinite(parsed) && parsed > 0) {
+              handleDimensionChange("depthM", parsed);
+            }
+          }}
         />
         <Input
           label="Altura (m)"
@@ -146,9 +221,12 @@ export const ObjectPropertiesSection: React.FC<ObjectPropertiesSectionProps> = (
           min={0.1}
           max={50}
           value={object.heightM}
-          onChange={(e) =>
-            onUpdateObject({ heightM: Math.max(0.1, parseFloat(e.target.value) || 0.1) })
-          }
+          onChange={(e) => {
+            const parsed = parseFloat(e.target.value);
+            if (Number.isFinite(parsed) && parsed > 0) {
+              handleDimensionChange("heightM", parsed);
+            }
+          }}
         />
         <Input
           label="Rotación (°)"

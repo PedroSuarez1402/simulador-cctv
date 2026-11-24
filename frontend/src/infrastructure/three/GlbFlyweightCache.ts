@@ -23,6 +23,60 @@ export interface GlbInspectionResult {
   naturalDepth: number;
 }
 
+export interface FittedMeshMetrics {
+  shouldRotate90: boolean;
+  uniformScale: number;
+  renderedWidthM: number;
+  renderedHeightM: number;
+  renderedDepthM: number;
+  limitingAxis: "width" | "height" | "depth" | null;
+}
+
+/**
+ * Calcula las métricas reales de ajuste uniforme manteniendo la relación de aspecto
+ * dentro del Bounding Box objetivo (widthM, heightM, depthM), indicando si algún eje
+ * limita el crecimiento de la malla 3D.
+ */
+export function computeFittedMeshMetrics(
+  rawSize: { x: number; y: number; z: number },
+  widthM: number,
+  heightM: number,
+  depthM: number
+): FittedMeshMetrics {
+  const targetRatio = widthM / Math.max(0.01, depthM);
+  const rawRatio = rawSize.x / Math.max(0.01, rawSize.z);
+
+  const diffDirect = Math.abs(Math.log(rawRatio / targetRatio));
+  const diffRotated = Math.abs(Math.log((1 / rawRatio) / targetRatio));
+  const shouldRotate90 = diffRotated < diffDirect && diffDirect - diffRotated > 0.35;
+
+  const effRawX = shouldRotate90 ? rawSize.z : rawSize.x;
+  const effRawY = rawSize.y;
+  const effRawZ = shouldRotate90 ? rawSize.x : rawSize.z;
+
+  const scaleX = widthM / Math.max(0.001, effRawX);
+  const scaleY = heightM / Math.max(0.001, effRawY);
+  const scaleZ = depthM / Math.max(0.001, effRawZ);
+  const uniformScale = Math.min(scaleX, scaleY, scaleZ);
+  const maxScale = Math.max(scaleX, scaleY, scaleZ);
+
+  let limitingAxis: "width" | "height" | "depth" | null = null;
+  if (maxScale > uniformScale * 1.12) {
+    if (uniformScale === scaleX) limitingAxis = "width";
+    else if (uniformScale === scaleZ) limitingAxis = "depth";
+    else limitingAxis = "height";
+  }
+
+  return {
+    shouldRotate90,
+    uniformScale,
+    renderedWidthM: Number((effRawX * uniformScale).toFixed(2)),
+    renderedHeightM: Number((effRawY * uniformScale).toFixed(2)),
+    renderedDepthM: Number((effRawZ * uniformScale).toFixed(2)),
+    limitingAxis,
+  };
+}
+
 class GlbModelFlyweightFactory {
   private loader: GLTFLoader | null = null;
   private cache = new Map<string, Promise<NormalizedPrototype>>();
@@ -133,34 +187,16 @@ class GlbModelFlyweightFactory {
   ): Promise<THREE.Group> {
     const proto = await this.loadPrototype(glbUrl);
 
-    // 1. Detección matemática de alineación de ejes horizontales:
-    // Compara la relación de aspecto (X vs Z) del modelo con las proporciones objetivo (Ancho vs Largo).
-    const targetRatio = widthM / Math.max(0.01, depthM);
-    const rawRatio = proto.rawSize.x / Math.max(0.01, proto.rawSize.z);
-
-    const diffDirect = Math.abs(Math.log(rawRatio / targetRatio));
-    const diffRotated = Math.abs(Math.log((1 / rawRatio) / targetRatio));
-    const shouldRotate90 = diffRotated < diffDirect && diffDirect - diffRotated > 0.35;
-
-    // Dimensiones efectivas del modelo alineadas con los ejes físicos objetivo
-    const effRawX = shouldRotate90 ? proto.rawSize.z : proto.rawSize.x;
-    const effRawY = proto.rawSize.y;
-    const effRawZ = shouldRotate90 ? proto.rawSize.x : proto.rawSize.z;
-
-    // 2. Escala uniforme que preserva al 100% la relación de aspecto original
-    const scaleX = widthM / Math.max(0.001, effRawX);
-    const scaleY = heightM / Math.max(0.001, effRawY);
-    const scaleZ = depthM / Math.max(0.001, effRawZ);
-    const uniformScale = Math.min(scaleX, scaleY, scaleZ);
+    const metrics = computeFittedMeshMetrics(proto.rawSize, widthM, heightM, depthM);
 
     const container = new THREE.Group();
     const instance = proto.group.clone(true);
 
-    if (shouldRotate90) {
+    if (metrics.shouldRotate90) {
       instance.rotation.y = -Math.PI / 2;
     }
 
-    instance.scale.set(uniformScale, uniformScale, uniformScale);
+    instance.scale.set(metrics.uniformScale, metrics.uniformScale, metrics.uniformScale);
     container.add(instance);
 
     return container;

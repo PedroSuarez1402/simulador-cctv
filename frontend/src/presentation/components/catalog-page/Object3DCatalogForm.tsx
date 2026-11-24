@@ -6,10 +6,13 @@
  * en el catálogo global, con extracción automática de dimensiones Bounding Box
  * mediante glbFlyweightCache.inspectGlb y visor 3D integrado.
  */
-import React, { useRef, useState } from "react";
-import { Box, Plus, RotateCcw, Save, Upload } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Box, Link2, Plus, RotateCcw, Save, Unlink2, Upload } from "lucide-react";
 import { SceneObjectCatalogItem, SceneObjectCategory } from "@/domain/types";
-import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
+import {
+  GlbInspectionResult,
+  glbFlyweightCache,
+} from "@/infrastructure/three/GlbFlyweightCache";
 import { Button, Input, Select } from "@/presentation/components/ui";
 import { Object3DPreviewCanvas } from "./Object3DPreviewCanvas";
 
@@ -19,6 +22,7 @@ export interface Object3DFormState {
   category: SceneObjectCategory;
   typeKey: string;
   glbUrl: string;
+  pendingFile?: File | null;
   fileNameLabel: string;
   widthM: number;
   depthM: number;
@@ -32,6 +36,7 @@ export const INITIAL_OBJECT_3D_FORM: Object3DFormState = {
   category: "mobiliario",
   typeKey: "custom_glb",
   glbUrl: "/models/desk_workstation.glb",
+  pendingFile: null,
   fileNameLabel: "/models/desk_workstation.glb",
   widthM: 1.4,
   depthM: 0.75,
@@ -49,8 +54,9 @@ export function objectItemToFormState(
     category: item.category,
     typeKey: item.typeKey || "custom_glb",
     glbUrl: item.glbUrl,
+    pendingFile: null,
     fileNameLabel: item.glbUrl.startsWith("data:")
-      ? `${item.name}.glb (Embebido en MySQL)`
+      ? `${item.name}.glb (Embebido)`
       : item.glbUrl,
     widthM: item.widthM,
     depthM: item.depthM,
@@ -79,44 +85,102 @@ export const Object3DCatalogForm: React.FC<Props> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [inspectingGlb, setInspectingGlb] = useState(false);
+  const [lockAspectRatio, setLockAspectRatio] = useState(true);
+  const [naturalBbox, setNaturalBbox] = useState<GlbInspectionResult | null>(null);
 
-  const handleGlbFileUpload = (file: File) => {
-    if (!file.name.toLowerCase().endsWith(".glb")) {
-      onNotify("Por favor selecciona un archivo binario 3D con extensión .glb");
+  useEffect(() => {
+    if (!form.glbUrl) {
+      setNaturalBbox(null);
       return;
     }
-    setInspectingGlb(true);
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : "";
-      if (!dataUrl) {
-        setInspectingGlb(false);
-        return;
-      }
-      try {
-        const bbox = await glbFlyweightCache.inspectGlb(dataUrl);
-        const cleanName = file.name.replace(/\.glb$/i, "").replace(/[-_]+/g, " ");
-        onChange({
-          name: form.name.trim() || cleanName,
-          glbUrl: dataUrl,
-          fileNameLabel: `${file.name} (${(file.size / 1024).toFixed(0)} KB)`,
-          widthM: bbox.naturalWidth,
-          depthM: bbox.naturalDepth,
-          heightM: bbox.naturalHeight,
-        });
-        onNotify(
-          `Modelo .glb analizado: Bounding Box detectada (${bbox.naturalWidth}m × ${bbox.naturalDepth}m × ${bbox.naturalHeight}m).`
-        );
-      } catch {
-        onChange({
-          glbUrl: dataUrl,
-          fileNameLabel: file.name,
-        });
-      } finally {
-        setInspectingGlb(false);
-      }
+    let active = true;
+    glbFlyweightCache
+      .inspectGlb(form.glbUrl)
+      .then((bbox) => {
+        if (active) setNaturalBbox(bbox);
+      })
+      .catch(() => {
+        if (active) setNaturalBbox(null);
+      });
+    return () => {
+      active = false;
     };
-    reader.readAsDataURL(file);
+  }, [form.glbUrl]);
+
+  const handleDimensionChange = (
+    axis: "widthM" | "depthM" | "heightM",
+    rawValue: number
+  ) => {
+    const val = Math.max(0.1, rawValue);
+    if (!lockAspectRatio) {
+      onChange({ [axis]: val });
+      return;
+    }
+
+    // Usar la proporción natural real de la malla .glb (o la actual del formulario si aún no cargó)
+    const refW = naturalBbox ? naturalBbox.naturalWidth : Math.max(0.1, form.widthM);
+    const refD = naturalBbox ? naturalBbox.naturalDepth : Math.max(0.1, form.depthM);
+    const refH = naturalBbox ? naturalBbox.naturalHeight : Math.max(0.1, form.heightM);
+    const refAxis = axis === "widthM" ? refW : axis === "depthM" ? refD : refH;
+    const ratio = val / Math.max(0.01, refAxis);
+
+    onChange({
+      widthM: Number(Math.max(0.1, refW * ratio).toFixed(2)),
+      depthM: Number(Math.max(0.1, refD * ratio).toFixed(2)),
+      heightM: Number(Math.max(0.1, refH * ratio).toFixed(2)),
+    });
+  };
+
+  const handleGlbFileUpload = async (file: File) => {
+    if (!file.name.toLowerCase().endsWith(".glb")) {
+      onNotify("Error: por favor selecciona un archivo binario 3D con extensión .glb");
+      return;
+    }
+    const maxBytes = 250 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      onNotify(
+        `Error: el archivo ${file.name} supera el límite máximo permitido de 250 MB.`
+      );
+      return;
+    }
+
+    setInspectingGlb(true);
+    // Liberar URL blob previa si existía para evitar fuga de memoria
+    if (form.glbUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(form.glbUrl);
+    }
+
+    const previewBlobUrl = URL.createObjectURL(file);
+    const sizeLabel =
+      file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+        : `${(file.size / 1024).toFixed(0)} KB`;
+    const cleanName = file.name.replace(/\.glb$/i, "").replace(/[-_]+/g, " ");
+
+    try {
+      const bbox = await glbFlyweightCache.inspectGlb(previewBlobUrl);
+      onChange({
+        name: form.name.trim() || cleanName,
+        glbUrl: previewBlobUrl,
+        pendingFile: file,
+        fileNameLabel: `${file.name} (${sizeLabel})`,
+        widthM: bbox.naturalWidth,
+        depthM: bbox.naturalDepth,
+        heightM: bbox.naturalHeight,
+      });
+      onNotify(
+        `Modelo .glb analizado (${sizeLabel}): Bounding Box detectada (${bbox.naturalWidth}m × ${bbox.naturalDepth}m × ${bbox.naturalHeight}m).`
+      );
+    } catch {
+      onChange({
+        name: form.name.trim() || cleanName,
+        glbUrl: previewBlobUrl,
+        pendingFile: file,
+        fileNameLabel: `${file.name} (${sizeLabel})`,
+      });
+    } finally {
+      setInspectingGlb(false);
+    }
   };
 
   return (
@@ -208,40 +272,77 @@ export const Object3DCatalogForm: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <Input
-              label="Ancho X (m)"
-              type="number"
-              step="0.05"
-              min={0.1}
-              max={50}
-              value={form.widthM}
-              onChange={(e) =>
-                onChange({ widthM: parseFloat(e.target.value) || 1.0 })
-              }
-            />
-            <Input
-              label="Largo Z (m)"
-              type="number"
-              step="0.05"
-              min={0.1}
-              max={50}
-              value={form.depthM}
-              onChange={(e) =>
-                onChange({ depthM: parseFloat(e.target.value) || 1.0 })
-              }
-            />
-            <Input
-              label="Altura Y (m)"
-              type="number"
-              step="0.05"
-              min={0.1}
-              max={30}
-              value={form.heightM}
-              onChange={(e) =>
-                onChange({ heightM: parseFloat(e.target.value) || 1.75 })
-              }
-            />
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-slate-600">
+                Dimensiones físicas (m)
+              </span>
+              <Button
+                type="button"
+                variant={lockAspectRatio ? "primary" : "outline"}
+                size="xs"
+                onClick={() => setLockAspectRatio((prev) => !prev)}
+                icon={
+                  lockAspectRatio ? (
+                    <Link2 className="h-3 w-3" />
+                  ) : (
+                    <Unlink2 className="h-3 w-3" />
+                  )
+                }
+                title={
+                  lockAspectRatio
+                    ? "Al editar cualquier eje, los otros dos se ajustan proporcionalmente al modelo .glb"
+                    : "Edición libre por eje (puede quedar espacio vacío en el Bounding Box si un eje limita la escala)"
+                }
+              >
+                {lockAspectRatio ? "Proporción bloqueada" : "Proporción libre"}
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <Input
+                label="Ancho X (m)"
+                type="number"
+                step="0.05"
+                min={0.1}
+                max={50}
+                value={form.widthM}
+                onChange={(e) => {
+                  const parsed = parseFloat(e.target.value);
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    handleDimensionChange("widthM", parsed);
+                  }
+                }}
+              />
+              <Input
+                label="Largo Z (m)"
+                type="number"
+                step="0.05"
+                min={0.1}
+                max={50}
+                value={form.depthM}
+                onChange={(e) => {
+                  const parsed = parseFloat(e.target.value);
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    handleDimensionChange("depthM", parsed);
+                  }
+                }}
+              />
+              <Input
+                label="Altura Y (m)"
+                type="number"
+                step="0.05"
+                min={0.1}
+                max={30}
+                value={form.heightM}
+                onChange={(e) => {
+                  const parsed = parseFloat(e.target.value);
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    handleDimensionChange("heightM", parsed);
+                  }
+                }}
+              />
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">

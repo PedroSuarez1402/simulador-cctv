@@ -8,6 +8,7 @@ import {
   CatalogAuditActor,
   CctvSimulationFacade,
 } from "../../application/facades/CctvSimulationFacade";
+import { GlbAssetStorageAdapter } from "../../infrastructure/storage/GlbAssetStorageAdapter";
 import { AuthenticatedRequest } from "../middlewares/authMiddleware";
 
 export const catalogSchema = z.object({
@@ -210,6 +211,45 @@ export class CatalogController {
   public listObjects = async (_req: Request, res: Response): Promise<void> => {
     const items = await this.facade.listSceneObjectCatalog();
     res.json({ items });
+  };
+
+  public uploadObjectGlb = async (req: Request, res: Response): Promise<void> => {
+    const rawBuffer = req.body;
+    if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length === 0) {
+      res.status(400).json({
+        error: "No se recibió el contenido binario del archivo .glb.",
+      });
+      return;
+    }
+
+    const queryName =
+      typeof req.query.filename === "string" ? req.query.filename : undefined;
+    const headerName =
+      typeof req.headers["x-file-name"] === "string"
+        ? decodeURIComponent(req.headers["x-file-name"])
+        : undefined;
+
+    try {
+      const stored = GlbAssetStorageAdapter.saveGlbBuffer(
+        rawBuffer,
+        queryName || headerName || "modelo-3d.glb"
+      );
+      const host = req.get("host") || "127.0.0.1:4000";
+      const publicUrl = `${req.protocol}://${host}${stored.relativeUrl}`;
+      res.status(201).json({
+        glbUrl: publicUrl,
+        relativeUrl: stored.relativeUrl,
+        fileName: stored.fileName,
+        sizeBytes: stored.sizeBytes,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : "Error almacenando el archivo binario .glb.",
+      });
+    }
   };
 
   public createObject = async (req: Request, res: Response): Promise<void> => {

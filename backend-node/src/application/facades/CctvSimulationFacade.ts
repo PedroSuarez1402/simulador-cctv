@@ -13,6 +13,7 @@ import {
   sensorDimensionsFromLabel,
 } from "../../domain/entities/CameraCatalogItem";
 import { SceneObjectCatalogItem } from "../../domain/entities/SceneObjectCatalogItem";
+import { GlbAssetStorageAdapter } from "../../infrastructure/storage/GlbAssetStorageAdapter";
 import {
   CctvProject,
   PlacedCamera,
@@ -300,7 +301,12 @@ export class CctvSimulationFacade {
   }
 
   public async deleteSceneObjectCatalogItem(id: string): Promise<boolean> {
-    return this.sceneObjectCatalogRepo.deleteById(id);
+    const existing = await this.sceneObjectCatalogRepo.findById(id);
+    const deleted = await this.sceneObjectCatalogRepo.deleteById(id);
+    if (deleted && existing?.glbUrl) {
+      GlbAssetStorageAdapter.deleteByUrl(existing.glbUrl);
+    }
+    return deleted;
   }
 
   // --- Project Management (Aislado por Propiedad Multiusuario) ---
