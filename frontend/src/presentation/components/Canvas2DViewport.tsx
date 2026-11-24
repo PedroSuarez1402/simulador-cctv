@@ -233,11 +233,38 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
         captureFullPlanDataUrl: () => {
           const pw = scene.floorPlan.widthPx || 1200;
           const ph = scene.floorPlan.heightPx || 750;
+          const scale = scene.floorPlan.scalePxPerMeter || 25;
+
+          // Calcular bounding box extendido incluyendo todas las cámaras y sus etiquetas flotantes
+          let minX = 0;
+          let minY = 0;
+          let maxX = pw;
+          let maxY = ph;
+
+          for (const cam of scene.cameras) {
+            const cx = cam.xMeters * scale;
+            const cy = cam.yMeters * scale;
+            const estHalfLabelW = Math.max(48, (cam.name.length * 7.5 + 18) * 0.5);
+            minX = Math.min(minX, cx - estHalfLabelW - 14);
+            maxX = Math.max(maxX, cx + estHalfLabelW + 14);
+            minY = Math.min(minY, cy - 38);
+            maxY = Math.max(maxY, cy + 22);
+          }
+
+          // Margen de seguridad (6% del lado mayor, mínimo 56 px) para evitar recortes en el PDF
+          const pad = Math.max(56, Math.round(Math.max(pw, ph) * 0.06));
+          const outW = Math.ceil(maxX - minX + pad * 2);
+          const outH = Math.ceil(maxY - minY + pad * 2);
+
           const off = document.createElement("canvas");
-          off.width = pw;
-          off.height = ph;
+          off.width = outW;
+          off.height = outH;
           const ctx = off.getContext("2d");
           if (!ctx) return null;
+
+          ctx.fillStyle = "#f8fafc";
+          ctx.fillRect(0, 0, outW, outH);
+
           renderCompleteScene(
             ctx,
             scene,
@@ -246,7 +273,7 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
             null,
             true,
             1.0,
-            { x: 0, y: 0 },
+            { x: Math.round(pad - minX), y: Math.round(pad - minY) },
             null,
             [],
             DEFAULT_CANVAS_LAYERS,

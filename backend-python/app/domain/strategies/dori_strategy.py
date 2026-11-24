@@ -74,12 +74,12 @@ class Iec62676DoriStrategy(DoriCalculationStrategy):
         if (
             is_at_nominal_focal
             and cam.official_vfov_deg is not None
-            and 5.0 <= cam.official_vfov_deg <= 180.0
+            and 5.0 <= cam.official_vfov_deg <= 195.0
         ):
-            vfov_rad = math.radians(cam.official_vfov_deg)
+            vfov_rad = math.radians(min(180.0, cam.official_vfov_deg))
 
         hfov_deg = math.degrees(hfov_rad)
-        vfov_deg = math.degrees(vfov_rad)
+        vfov_deg = min(180.0, math.degrees(vfov_rad))
 
         tilt_rad = math.radians(max(0.0, min(89.5, cam.tilt_deg)))
         tan_h2 = math.tan(hfov_rad / 2.0)

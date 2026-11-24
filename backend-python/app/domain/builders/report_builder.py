@@ -35,6 +35,13 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+from app.domain.builders.report_formatting import (
+    clamp_physical_vfov_deg,
+    format_camera_display_name,
+    format_focal_length_mm,
+    safe_paragraph_text,
+    should_show_project_notes,
+)
 from app.infrastructure.adapters.image_adapter import ImageDocumentAdapter
 
 
@@ -156,8 +163,30 @@ class PdfReportBuilder(AbstractReportBuilder):
             parent=self._styles["Normal"],
             fontName="Helvetica",
             fontSize=9,
-            leading=12,
+            leading=12.5,
             textColor=colors.HexColor("#1e293b"),
+        )
+        self._table_header_style = ParagraphStyle(
+            "CCTVTableHeader",
+            parent=self._styles["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=7.8,
+            leading=9.6,
+            textColor=colors.white,
+        )
+        self._table_cell_style = ParagraphStyle(
+            "CCTVTableCell",
+            parent=self._styles["Normal"],
+            fontName="Helvetica",
+            fontSize=7.6,
+            leading=9.6,
+            textColor=colors.HexColor("#0f172a"),
+            wordWrap="CJK",
+        )
+        self._table_cell_bold_style = ParagraphStyle(
+            "CCTVTableCellBold",
+            parent=self._table_cell_style,
+            fontName="Helvetica-Bold",
         )
 
     def reset(self) -> None:
@@ -200,10 +229,13 @@ class PdfReportBuilder(AbstractReportBuilder):
             )
         )
         self._story.append(summary_table)
-        if payload.notes.strip():
+        if should_show_project_notes(payload.notes):
             self._story.append(Spacer(1, 0.25 * cm))
             self._story.append(
-                Paragraph(f"<b>Notas del proyecto:</b> {payload.notes}", self._body_style)
+                Paragraph(
+                    f"<b>Notas del proyecto:</b> {safe_paragraph_text(payload.notes.strip())}",
+                    self._body_style,
+                )
             )
 
     def build_dori_reference_legend(self) -> None:
@@ -257,31 +289,50 @@ class PdfReportBuilder(AbstractReportBuilder):
             Paragraph("3. Inventario Técnico y Cálculo Óptico de Cámaras", self._section_style)
         )
         headers = [
-            "Cámara",
-            "Modelo / Sensor",
-            "Óptica / MP",
-            "Altura / Tilt",
-            "HFOV / Ciego",
-            "DORI I / R / O / D (m)",
+            Paragraph("Cámara", self._table_header_style),
+            Paragraph("Modelo / Sensor", self._table_header_style),
+            Paragraph("Óptica / MP", self._table_header_style),
+            Paragraph("Altura / Tilt", self._table_header_style),
+            Paragraph("HFOV / Ciego", self._table_header_style),
+            Paragraph("DORI (m)<br/>I / R / O / D", self._table_header_style),
         ]
-        rows = [headers]
+        rows: list = [headers]
         for c in payload.cameras:
+            display_name = safe_paragraph_text(format_camera_display_name(c.brand, c.model))
+            focal_str = format_focal_length_mm(c.focal_length_mm)
             rows.append(
                 [
-                    c.name,
-                    f"{c.brand} {c.model}\n({c.sensor_width_mm:.2f}x{c.sensor_height_mm:.2f}mm)",
-                    f"{c.focal_length_mm:.1f} mm\n{c.megapixels:g} MP",
-                    f"H: {c.mount_height_m:.1f} m\nTilt: {c.tilt_deg:.0f}°",
-                    f"{c.hfov_deg:.1f}°\nCiego: {c.dead_zone_m:.2f} m",
-                    f"{c.identification_m:.1f} / {c.recognition_m:.1f} /\n{c.observation_m:.1f} / {c.detection_m:.1f}",
+                    Paragraph(safe_paragraph_text(c.name), self._table_cell_bold_style),
+                    Paragraph(
+                        f"<b>{display_name}</b><br/>"
+                        f"<font color='#475569'>({c.sensor_width_mm:.2f}×{c.sensor_height_mm:.2f} mm)</font>",
+                        self._table_cell_style,
+                    ),
+                    Paragraph(f"{focal_str}<br/>{c.megapixels:g} MP", self._table_cell_style),
+                    Paragraph(
+                        f"H: {c.mount_height_m:.1f} m<br/>Tilt: {c.tilt_deg:.0f}°",
+                        self._table_cell_style,
+                    ),
+                    Paragraph(
+                        f"{c.hfov_deg:.1f}°<br/>Ciego: {c.dead_zone_m:.2f} m",
+                        self._table_cell_style,
+                    ),
+                    Paragraph(
+                        f"{c.identification_m:.1f} / {c.recognition_m:.1f} /<br/>"
+                        f"{c.observation_m:.1f} / {c.detection_m:.1f}",
+                        self._table_cell_style,
+                    ),
                 ]
             )
         if len(rows) == 1:
-            rows.append(["Sin cámaras", "-", "-", "-", "-", "-"])
+            rows.append(
+                [Paragraph("Sin cámaras", self._table_cell_style)]
+                + [Paragraph("-", self._table_cell_style) for _ in range(5)]
+            )
 
         inv_table = Table(
             rows,
-            colWidths=[2.3 * cm, 3.8 * cm, 2.3 * cm, 2.3 * cm, 2.7 * cm, 4.1 * cm],
+            colWidths=[1.9 * cm, 5.4 * cm, 2.2 * cm, 2.1 * cm, 2.4 * cm, 3.5 * cm],
             repeatRows=1,
         )
         inv_table.setStyle(
@@ -289,12 +340,13 @@ class PdfReportBuilder(AbstractReportBuilder):
                 [
                     ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 7.8),
                     ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
                     ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                    ("PADDING", (0, 0), (-1, -1), 4),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                    ("TOPPADDING", (0, 0), (-1, -1), 5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
                 ]
             )
         )
@@ -318,12 +370,17 @@ class PdfReportBuilder(AbstractReportBuilder):
             ratio = min(max_w / max(1, w), max_h / max(1, h))
             pov_img = RLImage(buf, width=w * ratio, height=h * ratio)
 
+            focal_str = format_focal_length_mm(c.focal_length_mm)
+            vfov_clamped = clamp_physical_vfov_deg(c.vfov_deg)
             meta_text = (
-                f"<b>{idx}. {c.name}</b> — {c.brand} {c.model} | "
+                f"<b>{idx}. {safe_paragraph_text(c.name)}</b> | "
                 f"Posición: ({c.x_m:.2f} m, {c.y_m:.2f} m) | Altura: {c.mount_height_m:.2f} m | "
-                f"Pan: {c.pan_deg:.0f}° | Tilt: {c.tilt_deg:.0f}° | Lente: {c.focal_length_mm:.1f} mm | "
-                f"Resolución: {c.megapixels:g} MP | HFOV: {c.hfov_deg:.1f}° | VFOV: {c.vfov_deg:.1f}° | "
-                f"Punto Ciego Basal: {c.dead_zone_m:.2f} m | Sombra por Obstáculos: {c.occluded_pct:.1f}%"
+                f"Pan / Tilt: {c.pan_deg:.0f}° / {c.tilt_deg:.0f}° | "
+                f"Lente / Resolución: {focal_str} · {c.megapixels:g} MP | "
+                f"HFOV / VFOV: {c.hfov_deg:.1f}° / {vfov_clamped:.1f}° | "
+                f"Punto Ciego: {c.dead_zone_m:.2f} m | Sombra por Obstáculos: {c.occluded_pct:.1f}% | "
+                f"DORI (I/R/O/D): {c.identification_m:.1f} / {c.recognition_m:.1f} / "
+                f"{c.observation_m:.1f} / {c.detection_m:.1f} m"
             )
             card = KeepTogether(
                 [
@@ -399,11 +456,11 @@ class DocxReportBuilder(AbstractReportBuilder):
                     for run in cell.paragraphs[0].runs:
                         run.bold = True
 
-        if payload.notes.strip():
+        if should_show_project_notes(payload.notes):
             p = self._doc.add_paragraph()
             r1 = p.add_run("Notas del proyecto: ")
             r1.bold = True
-            p.add_run(payload.notes)
+            p.add_run(payload.notes.strip())
 
     def build_dori_reference_legend(self) -> None:
         self._doc.add_heading("1. Criterios Normativos DORI (IEC / EN 62676-4)", level=1)
@@ -466,10 +523,12 @@ class DocxReportBuilder(AbstractReportBuilder):
             return
 
         for idx, c in enumerate(payload.cameras, start=1):
+            display_name = format_camera_display_name(c.brand, c.model)
+            focal_str = format_focal_length_mm(c.focal_length_mm)
             vals = [
                 c.name,
-                f"{c.brand} {c.model}",
-                f"{c.sensor_width_mm:.2f}x{c.sensor_height_mm:.2f} mm | {c.focal_length_mm:.1f} mm | {c.megapixels:g} MP",
+                display_name,
+                f"{c.sensor_width_mm:.2f}×{c.sensor_height_mm:.2f} mm | {focal_str} | {c.megapixels:g} MP",
                 f"{c.mount_height_m:.1f} m | {c.tilt_deg:.0f}° | {c.pan_deg:.0f}°",
                 f"{c.hfov_deg:.1f}° | {c.dead_zone_m:.2f} m",
                 f"{c.identification_m:.1f} / {c.recognition_m:.1f} / {c.observation_m:.1f} / {c.detection_m:.1f}",
@@ -486,13 +545,17 @@ class DocxReportBuilder(AbstractReportBuilder):
         self._doc.add_page_break()
         self._doc.add_heading("4. Simulación 3D de Perspectiva Exacta por Cámara (POV)", level=1)
         for idx, c in enumerate(payload.cameras, start=1):
-            self._doc.add_heading(f"4.{idx} {c.name} — {c.brand} {c.model}", level=2)
+            focal_str = format_focal_length_mm(c.focal_length_mm)
+            vfov_clamped = clamp_physical_vfov_deg(c.vfov_deg)
+            self._doc.add_heading(f"4.{idx} {c.name}", level=2)
             spec_p = self._doc.add_paragraph(
-                f"Posición: ({c.x_m:.2f} m, {c.y_m:.2f} m) | Altura montaje: {c.mount_height_m:.2f} m | "
-                f"Orientación Pan/Tilt: {c.pan_deg:.0f}° / {c.tilt_deg:.0f}° | "
-                f"Lente: {c.focal_length_mm:.1f} mm | Sensor: {c.sensor_width_mm:.2f}x{c.sensor_height_mm:.2f} mm | "
-                f"Resolución: {c.megapixels:g} MP | HFOV: {c.hfov_deg:.1f}° | VFOV: {c.vfov_deg:.1f}° | "
-                f"Punto Ciego Basal: {c.dead_zone_m:.2f} m | Sombra por Obstáculos: {c.occluded_pct:.1f}%"
+                f"Posición: ({c.x_m:.2f} m, {c.y_m:.2f} m) | Altura: {c.mount_height_m:.2f} m | "
+                f"Pan / Tilt: {c.pan_deg:.0f}° / {c.tilt_deg:.0f}° | "
+                f"Lente / Resolución: {focal_str} · {c.megapixels:g} MP | "
+                f"HFOV / VFOV: {c.hfov_deg:.1f}° / {vfov_clamped:.1f}° | "
+                f"Punto Ciego: {c.dead_zone_m:.2f} m | Sombra por Obstáculos: {c.occluded_pct:.1f}% | "
+                f"DORI (I/R/O/D): {c.identification_m:.1f} / {c.recognition_m:.1f} / "
+                f"{c.observation_m:.1f} / {c.detection_m:.1f} m"
             )
             for run in spec_p.runs:
                 run.font.size = Pt(9)

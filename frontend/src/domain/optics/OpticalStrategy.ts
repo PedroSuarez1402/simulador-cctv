@@ -266,11 +266,11 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
       typeof cam.officialVfovDeg === "number" &&
       cam.officialVfovDeg >= 5 &&
       cam.officialVfovDeg <= 195
-        ? (cam.officialVfovDeg * Math.PI) / 180
-        : theoreticalVfovRad;
+        ? (Math.min(180, cam.officialVfovDeg) * Math.PI) / 180
+        : Math.min(Math.PI, theoreticalVfovRad);
 
     const hfovDeg = (hfovRad * 180) / Math.PI;
-    const vfovDeg = (vfovRad * 180) / Math.PI;
+    const vfovDeg = Math.min(180, (vfovRad * 180) / Math.PI);
 
     const tiltRad = (Math.max(0, Math.min(89.5, cam.tiltDeg)) * Math.PI) / 180;
     const isEquidistantWide = zenithalFisheye || wallFisheye || hfovRad >= (150 * Math.PI) / 180;

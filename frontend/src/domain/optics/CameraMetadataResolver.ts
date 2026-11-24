@@ -183,6 +183,30 @@ function inferSensorLabelFromMm(widthMm: number): string {
   return minDiff <= 0.35 ? best : `${widthMm.toFixed(2)} mm`;
 }
 
+export function formatCameraDisplayName(brand: string, model: string): string {
+  const cleanBrand = (brand || "").trim();
+  const cleanModel = (model || "").trim();
+
+  if (!cleanModel) return cleanBrand || "Cámara Genérica";
+  if (!cleanBrand || /^gen[eé]rica$/i.test(cleanBrand)) return cleanModel;
+
+  const brandLower = cleanBrand.toLowerCase();
+  const modelLower = cleanModel.toLowerCase();
+  if (modelLower === brandLower) return cleanModel;
+  if (modelLower.startsWith(brandLower)) {
+    const nextChar = modelLower.charAt(brandLower.length);
+    if (nextChar === "" || /[\s\-_/]/.test(nextChar)) {
+      return cleanModel;
+    }
+  }
+  return `${cleanBrand} ${cleanModel}`;
+}
+
+export function formatFocalLengthMm(focalMm: number): string {
+  const rounded = Number(Number(focalMm || 0).toFixed(2));
+  return `${rounded} mm`;
+}
+
 export function resolvePlacedCameraSpecs(
   camera: PlacedCamera,
   catalog?: CameraCatalogItem[]
