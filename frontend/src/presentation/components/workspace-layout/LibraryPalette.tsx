@@ -1,8 +1,8 @@
 /**
  * Capa de Presentación - Layout: LibraryPalette
- * Responsabilidad Única (SRP): Paleta lateral de librería para planos arquitectónicos,
- * cámaras de catálogo y objetos 3D (.glb) delegando los desplegables buscables a
- * SearchablePaletteDropdown y usando exclusivamente átomos UI de @/presentation/components/ui.
+ * Responsabilidad Única (SRP): Paleta lateral de librería para cámaras de catálogo
+ * y objetos 3D (.glb) delegando los desplegables buscables a SearchablePaletteDropdown
+ * y usando exclusivamente átomos UI de @/presentation/components/ui.
  */
 import React, { useMemo, useState } from "react";
 import {
@@ -21,7 +21,6 @@ import {
 } from "@/domain/types";
 import { ActiveToolMode } from "@/presentation/hooks/useCanvasDraw";
 import { Button } from "@/presentation/components/ui";
-import { FloorplanUploadCard } from "./FloorplanUploadCard";
 import { SearchablePaletteDropdown } from "./SearchablePaletteDropdown";
 
 export interface LibraryPaletteProps {
@@ -32,10 +31,6 @@ export interface LibraryPaletteProps {
   onSelectDemoProject: () => void;
   onQuickAddCamera?: (catalogId: string) => void;
   onQuickAddObject?: (presetOrCatalogId: string) => void;
-  onImportFloorplan?: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  hasFloorplan?: boolean;
-  onRemoveFloorplan?: () => void;
-  floorplanDimensions?: { width: number; height: number } | null;
 }
 
 export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
@@ -45,10 +40,6 @@ export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
   onSelectDemoProject,
   onQuickAddCamera,
   onQuickAddObject,
-  onImportFloorplan,
-  hasFloorplan = false,
-  onRemoveFloorplan,
-  floorplanDimensions,
 }) => {
   // Estado para el selector de Cámaras
   const [selectedCameraId, setSelectedCameraId] = useState<string>(catalog[0]?.id || "");
@@ -102,16 +93,6 @@ export const LibraryPalette: React.FC<LibraryPaletteProps> = ({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 0. PLANO ARQUITECTÓNICO DE FONDO (PDF, JPG, PNG, WEBP) */}
-      {onImportFloorplan && (
-        <FloorplanUploadCard
-          hasFloorplan={hasFloorplan}
-          floorplanDimensions={floorplanDimensions}
-          onImportFloorplan={onImportFloorplan}
-          onRemoveFloorplan={onRemoveFloorplan}
-        />
-      )}
-
       {/* 1. CÁMARAS DE SEGURIDAD (Desplegable con Buscador) */}
       <div>
         <div className="mb-1.5 flex items-center justify-between">

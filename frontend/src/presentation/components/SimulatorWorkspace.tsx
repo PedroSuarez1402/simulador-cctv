@@ -162,7 +162,6 @@ export function SimulatorWorkspace() {
         onRedo={workspaceState.handleRedo}
         canUndo={workspaceState.canUndo}
         canRedo={workspaceState.canRedo}
-        onOpenCatalog={handleNavigateToCatalog}
       />
 
       {/* 2B. Barra de estado cuando el Visor 3D está desacoplado */}
@@ -187,17 +186,6 @@ export function SimulatorWorkspace() {
           onChangeWallDrawShape={workspaceState.setWallDrawShape}
           onCustomGlbUpload={workspaceState.handleCustomGlbUpload}
           onSelectDemoProject={persistence.requestSelectDemoProject}
-          onImportFloorplan={persistence.handleImportFloorplan}
-          hasFloorplan={Boolean(workspaceState.scene.floorPlan.dataUrl)}
-          onRemoveFloorplan={persistence.handleRemoveFloorplan}
-          floorplanDimensions={
-            workspaceState.scene.floorPlan.dataUrl
-              ? {
-                  width: workspaceState.scene.floorPlan.widthPx,
-                  height: workspaceState.scene.floorPlan.heightPx,
-                }
-              : null
-          }
           onQuickAddCamera={(catId) => {
             const planWidthM =
               workspaceState.scene.floorPlan.widthPx / workspaceState.scene.floorPlan.scalePxPerMeter;

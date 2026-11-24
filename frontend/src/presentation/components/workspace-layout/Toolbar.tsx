@@ -1,7 +1,7 @@
 /**
  * Capa de Presentación - Layout: Toolbar
  * Barra de herramientas principal para selección de modos (selección, mover lienzo, muros, vidrio, calibrar),
- * historial de acciones (Deshacer/Rehacer), ajuste de zoom y catálogo de cámaras.
+ * historial de acciones (Deshacer/Rehacer), ajuste de zoom y visibilidad de conos DORI.
  * Implementa el componente atómico Button para consistencia visual y accesibilidad.
  */
 import React from "react";
@@ -15,7 +15,6 @@ import {
   Redo2,
   Maximize2,
   Layers,
-  Database,
 } from "lucide-react";
 import { ActiveToolMode } from "@/presentation/hooks/useCanvasDraw";
 import { Button } from "@/presentation/components/ui";
@@ -30,7 +29,6 @@ export interface ToolbarProps {
   onRedo: () => void;
   canUndo?: boolean;
   canRedo?: boolean;
-  onOpenCatalog: () => void;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -43,7 +41,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onRedo,
   canUndo = true,
   canRedo = true,
-  onOpenCatalog,
 }) => {
   return (
     <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-200 bg-white/95 px-3 py-1.5 text-xs select-none shadow-2xs text-slate-700">
@@ -141,18 +138,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           title="Alternar conos DORI de todas las cámaras"
         >
           Conos DORI
-        </Button>
-
-        <div className="h-4 w-[1px] bg-slate-200 mx-1" />
-
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onOpenCatalog}
-          icon={<Database className="h-3.5 w-3.5 text-sky-700" />}
-          title="Abrir Catálogo de Cámaras"
-        >
-          Catálogo
         </Button>
       </div>
     </div>

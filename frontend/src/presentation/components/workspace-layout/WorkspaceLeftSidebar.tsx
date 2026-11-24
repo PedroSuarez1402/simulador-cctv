@@ -32,10 +32,6 @@ export interface WorkspaceLeftSidebarProps {
   onSelectDemoProject: () => void;
   onQuickAddCamera?: (catalogId: string) => void;
   onQuickAddObject?: (presetOrCatalogId: string) => void;
-  onImportFloorplan?: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  hasFloorplan?: boolean;
-  onRemoveFloorplan?: () => void;
-  floorplanDimensions?: { width: number; height: number } | null;
   // Propiedades para PropertiesPanel
   toolMode: ActiveToolMode;
   wallDrawShape: WallShapeType;
@@ -70,10 +66,6 @@ export const WorkspaceLeftSidebar: React.FC<WorkspaceLeftSidebarProps> = ({
   onSelectDemoProject,
   onQuickAddCamera,
   onQuickAddObject,
-  onImportFloorplan,
-  hasFloorplan,
-  onRemoveFloorplan,
-  floorplanDimensions,
   toolMode,
   wallDrawShape,
   onChangeWallDrawShape,
@@ -138,10 +130,6 @@ export const WorkspaceLeftSidebar: React.FC<WorkspaceLeftSidebarProps> = ({
             onSelectDemoProject={onSelectDemoProject}
             onQuickAddCamera={onQuickAddCamera}
             onQuickAddObject={onQuickAddObject}
-            onImportFloorplan={onImportFloorplan}
-            hasFloorplan={hasFloorplan}
-            onRemoveFloorplan={onRemoveFloorplan}
-            floorplanDimensions={floorplanDimensions}
           />
         ) : (
           <PropertiesPanel
