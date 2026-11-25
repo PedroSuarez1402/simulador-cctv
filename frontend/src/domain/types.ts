@@ -180,6 +180,21 @@ export interface GlobalOffset3D {
   z: number;
 }
 
+export type VideoCodecType = "H.264" | "H.265" | "H.265+";
+
+export type SceneComplexityType = "low" | "medium" | "high";
+
+export interface ProjectNvrSizingConfig {
+  retentionDays: number;
+  codec: VideoCodecType;
+  fps: number;
+  hoursPerDay: number;
+  sceneComplexity: SceneComplexityType;
+  poeWattsOverrides?: Record<string, number>;
+}
+
+export type NvrSizingConfig = ProjectNvrSizingConfig;
+
 export interface ProjectSceneState {
   projectName: string;
   author: string;
@@ -187,6 +202,7 @@ export interface ProjectSceneState {
   notes: string;
   floorPlan: FloorPlanMetadata;
   globalOffset3D?: GlobalOffset3D;
+  nvrSizingConfig?: ProjectNvrSizingConfig;
   cameras: PlacedCamera[];
   walls: PlacedWall[];
   objects: PlacedSceneObject[];

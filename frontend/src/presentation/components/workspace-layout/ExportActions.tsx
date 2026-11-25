@@ -16,6 +16,7 @@ import {
   FileUp,
   FolderOpen,
   FolderPlus,
+  HardDrive,
   RotateCcw,
   Save,
 } from "lucide-react";
@@ -34,6 +35,7 @@ export interface ExportActionsProps {
   onRenameProject: (newName: string) => void;
   catalogCount: number;
   onOpenCatalog: () => void;
+  onOpenNvrSizing?: () => void;
   onSaveProject: () => void;
   onSaveAsProject?: () => void;
   isSavingProject?: boolean;
@@ -58,6 +60,7 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
   onRenameProject,
   catalogCount,
   onOpenCatalog,
+  onOpenNvrSizing,
   onSaveProject,
   onSaveAsProject,
   isSavingProject = false,
@@ -139,6 +142,18 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
         >
           Catálogo ({catalogCount})
         </Button>
+
+        {onOpenNvrSizing && (
+          <Button
+            variant="inverse"
+            size="sm"
+            onClick={onOpenNvrSizing}
+            icon={<HardDrive className="h-3.5 w-3.5 text-sky-200" />}
+            title="Dimensionamiento de almacenamiento NVR, ancho de banda y energía PoE"
+          >
+            NVR / PoE
+          </Button>
+        )}
 
         {/* Menú Desplegable de Archivos, Guardado y Reportes */}
         <div className="relative">

@@ -35,6 +35,12 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+from app.domain.builders.nvr_report_section import (
+    ReportNvrCameraEntry,
+    ReportNvrSizingPayload as NvrSizingReportEntry,
+    append_docx_nvr_sizing_section,
+    append_pdf_nvr_sizing_section,
+)
 from app.domain.builders.report_formatting import (
     clamp_physical_vfov_deg,
     format_camera_display_name,
@@ -82,6 +88,7 @@ class ProjectReportPayload:
     total_obstacles: int = 0
     plan_2d_data_url: Optional[str] = None
     cameras: List[ReportCameraEntry] = field(default_factory=list)
+    nvr_sizing: Optional[NvrSizingReportEntry] = None
     generated_at: str = field(
         default_factory=lambda: datetime.now().strftime("%Y-%m-%d %H:%M")
     )
@@ -108,6 +115,10 @@ class AbstractReportBuilder(ABC):
 
     @abstractmethod
     def build_camera_inventory_table(self, payload: ProjectReportPayload) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def build_nvr_sizing_section(self, payload: ProjectReportPayload) -> None:
         raise NotImplementedError
 
     @abstractmethod
@@ -352,12 +363,29 @@ class PdfReportBuilder(AbstractReportBuilder):
         )
         self._story.append(inv_table)
 
+    def build_nvr_sizing_section(self, payload: ProjectReportPayload) -> None:
+        if payload.nvr_sizing is None:
+            return
+        append_pdf_nvr_sizing_section(
+            story=self._story,
+            sizing=payload.nvr_sizing,
+            section_style=self._section_style,
+            body_style=self._body_style,
+            header_style=self._table_header_style,
+            cell_style=self._table_cell_style,
+            cell_bold_style=self._table_cell_bold_style,
+        )
+
     def build_camera_3d_pov_sheets(self, payload: ProjectReportPayload) -> None:
         if not payload.cameras:
             return
         self._story.append(PageBreak())
+        section_num = "5" if payload.nvr_sizing is not None else "4"
         self._story.append(
-            Paragraph("4. Simulación 3D de Perspectiva Exacta por Cámara (POV)", self._section_style)
+            Paragraph(
+                f"{section_num}. Simulación 3D de Perspectiva Exacta por Cámara (POV)",
+                self._section_style,
+            )
         )
         for idx, c in enumerate(payload.cameras, start=1):
             buf, w, h = ImageDocumentAdapter.decode_data_url_to_png(
@@ -539,11 +567,24 @@ class DocxReportBuilder(AbstractReportBuilder):
                 for run in cell.paragraphs[0].runs:
                     run.font.size = Pt(8.5)
 
+    def build_nvr_sizing_section(self, payload: ProjectReportPayload) -> None:
+        if payload.nvr_sizing is None:
+            return
+        append_docx_nvr_sizing_section(
+            doc=self._doc,
+            sizing=payload.nvr_sizing,
+            shade_cell_fn=self._shade_cell,
+        )
+
     def build_camera_3d_pov_sheets(self, payload: ProjectReportPayload) -> None:
         if not payload.cameras:
             return
         self._doc.add_page_break()
-        self._doc.add_heading("4. Simulación 3D de Perspectiva Exacta por Cámara (POV)", level=1)
+        section_num = "5" if payload.nvr_sizing is not None else "4"
+        self._doc.add_heading(
+            f"{section_num}. Simulación 3D de Perspectiva Exacta por Cámara (POV)",
+            level=1,
+        )
         for idx, c in enumerate(payload.cameras, start=1):
             focal_str = format_focal_length_mm(c.focal_length_mm)
             vfov_clamped = clamp_physical_vfov_deg(c.vfov_deg)
@@ -606,5 +647,6 @@ class ReportDirector:
         self._builder.build_dori_reference_legend()
         self._builder.build_general_2d_plan(payload)
         self._builder.build_camera_inventory_table(payload)
+        self._builder.build_nvr_sizing_section(payload)
         self._builder.build_camera_3d_pov_sheets(payload)
         return self._builder.get_result()

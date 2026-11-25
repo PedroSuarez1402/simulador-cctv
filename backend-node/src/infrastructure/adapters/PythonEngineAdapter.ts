@@ -42,6 +42,33 @@ export interface ExportCameraSnapshotInput {
   povSnapshotDataUrl?: string | null;
 }
 
+export interface ExportNvrCameraItemInput {
+  cameraName: string;
+  displayName: string;
+  resolutionLabel: string;
+  bitrateMbps: number;
+  storageGb: number;
+  effectivePowerWatts: number;
+}
+
+export interface ExportNvrSizingInput {
+  retentionDays: number;
+  codec: string;
+  fps: number;
+  hoursPerDay: number;
+  sceneComplexity?: string;
+  cameraCount: number;
+  totalBitrateMbps: number;
+  recommendedNvrBandwidthMbps: number;
+  totalStorageGb: number;
+  totalStorageTb: number;
+  recommendedDrivesLabel: string;
+  totalPoeWatts: number;
+  recommendedPoeBudgetWatts: number;
+  recommendedSwitchPorts: number;
+  cameras?: ExportNvrCameraItemInput[];
+}
+
 export interface ExportReportAdapterInput {
   format: "pdf" | "docx";
   projectName: string;
@@ -53,6 +80,7 @@ export interface ExportReportAdapterInput {
   totalObstacles: number;
   plan2dDataUrl?: string | null;
   cameras: ExportCameraSnapshotInput[];
+  nvrSizing?: ExportNvrSizingInput | null;
 }
 
 export interface PythonDatasheetCandidateDto {
@@ -231,6 +259,32 @@ export class PythonEngineAdapter {
       total_walls: input.totalWalls,
       total_obstacles: input.totalObstacles,
       plan_2d_data_url: input.plan2dDataUrl ?? null,
+      nvr_sizing: input.nvrSizing
+        ? {
+            retention_days: input.nvrSizing.retentionDays,
+            codec: input.nvrSizing.codec,
+            fps: input.nvrSizing.fps,
+            hours_per_day: input.nvrSizing.hoursPerDay,
+            scene_complexity: input.nvrSizing.sceneComplexity ?? "medium",
+            camera_count: input.nvrSizing.cameraCount,
+            total_bitrate_mbps: input.nvrSizing.totalBitrateMbps,
+            recommended_nvr_bandwidth_mbps: input.nvrSizing.recommendedNvrBandwidthMbps,
+            total_storage_gb: input.nvrSizing.totalStorageGb,
+            total_storage_tb: input.nvrSizing.totalStorageTb,
+            recommended_drives_label: input.nvrSizing.recommendedDrivesLabel,
+            total_poe_watts: input.nvrSizing.totalPoeWatts,
+            recommended_poe_budget_watts: input.nvrSizing.recommendedPoeBudgetWatts,
+            recommended_switch_ports: input.nvrSizing.recommendedSwitchPorts,
+            cameras: (input.nvrSizing.cameras ?? []).map((c) => ({
+              camera_name: c.cameraName,
+              display_name: c.displayName,
+              resolution_label: c.resolutionLabel,
+              bitrate_mbps: c.bitrateMbps,
+              storage_gb: c.storageGb,
+              effective_power_watts: c.effectivePowerWatts,
+            })),
+          }
+        : null,
       cameras: input.cameras.map((item) => ({
         id: item.camera.id,
         name: item.camera.name,

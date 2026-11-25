@@ -17,6 +17,7 @@ import {
   SceneObjectCatalogItem,
 } from "@/domain/types";
 import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
+import { NvrSizingSummary } from "@/domain/sizing/NvrSizingCalculator";
 import { getStoredAuthToken } from "@/infrastructure/auth/authClient";
 
 const NODE_API_BASE =
@@ -588,6 +589,7 @@ export class CctvApiFacade {
     scene: ProjectSceneState;
     plan2dDataUrl: string | null;
     cameraPayloads: ReportCameraSnapshotPayload[];
+    nvrSizing?: NvrSizingSummary | null;
   }): Promise<void> {
     const findBand = (a: CameraAnalysisResult, lvl: string) =>
       a.doriBands.find((b) => b.level === lvl)?.endM ?? 0;
@@ -602,6 +604,32 @@ export class CctvApiFacade {
       totalWalls: params.scene.walls.length,
       totalObstacles: params.scene.objects.length,
       plan2dDataUrl: params.plan2dDataUrl,
+      nvrSizing: params.nvrSizing
+        ? {
+            retentionDays: params.nvrSizing.config.retentionDays,
+            codec: params.nvrSizing.config.codec,
+            fps: params.nvrSizing.config.fps,
+            hoursPerDay: params.nvrSizing.config.hoursPerDay,
+            sceneComplexity: params.nvrSizing.config.sceneComplexity,
+            cameraCount: params.nvrSizing.cameraCount,
+            totalBitrateMbps: params.nvrSizing.totalBitrateMbps,
+            recommendedNvrBandwidthMbps: params.nvrSizing.recommendedNvrBandwidthMbps,
+            totalStorageGb: params.nvrSizing.totalStorageGb,
+            totalStorageTb: params.nvrSizing.totalStorageTb,
+            recommendedDrivesLabel: params.nvrSizing.driveRecommendation.label,
+            totalPoeWatts: params.nvrSizing.totalPoeWatts,
+            recommendedPoeBudgetWatts: params.nvrSizing.recommendedPoeBudgetWatts,
+            recommendedSwitchPorts: params.nvrSizing.recommendedSwitchPorts,
+            cameras: params.nvrSizing.cameras.map((c) => ({
+              cameraName: c.cameraName,
+              displayName: c.displayName,
+              resolutionLabel: c.resolutionLabel,
+              bitrateMbps: c.bitrateMbps,
+              storageGb: c.storageGb,
+              effectivePowerWatts: c.effectivePowerWatts,
+            })),
+          }
+        : null,
       cameras: params.cameraPayloads.map(({ camera, analysis, povSnapshotDataUrl }) => ({
         camera,
         hfovDeg: analysis.hfovDeg,

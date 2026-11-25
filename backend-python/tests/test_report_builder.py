@@ -1,5 +1,7 @@
 """Pruebas unitarias para formateo y generación de informes PDF/DOCX de ingeniería CCTV."""
 from app.domain.builders.report_builder import (
+    DocxReportBuilder,
+    NvrSizingReportEntry,
     PdfReportBuilder,
     ProjectReportPayload,
     ReportCameraEntry,
@@ -100,3 +102,100 @@ def test_pdf_report_builder_generates_valid_pdf_with_long_models_and_fisheye():
     assert ext == "pdf"
     assert pdf_bytes.startswith(b"%PDF")
     assert len(pdf_bytes) > 2000
+
+
+def test_pdf_and_docx_report_builder_includes_nvr_sizing_section_and_keeps_backwards_compat():
+    payload = ProjectReportPayload(
+        project_name="Sede Corporativa",
+        author="Ingeniero Prueba",
+        organization="Grupo ANS",
+        nvr_sizing=NvrSizingReportEntry(
+            retention_days=30,
+            codec="H.265",
+            fps=15,
+            hours_per_day=24,
+            scene_complexity="medium",
+            camera_count=2,
+            total_bitrate_mbps=7.82,
+            recommended_nvr_bandwidth_mbps=10.0,
+            total_storage_gb=2780.4,
+            total_storage_tb=2.72,
+            recommended_drives_label="1 × 4 TB",
+            total_poe_watts=18.0,
+            recommended_poe_budget_watts=22.0,
+            recommended_switch_ports=4,
+        ),
+        cameras=[
+            ReportCameraEntry(
+                id="cam-1",
+                name="CAM-01",
+                brand="Dahua",
+                model="DH-IPC-HDBW3649E-S-IL",
+                x_m=1.0,
+                y_m=2.0,
+                mount_height_m=3.0,
+                tilt_deg=25.0,
+                pan_deg=90.0,
+                focal_length_mm=2.8,
+                sensor_width_mm=5.37,
+                sensor_height_mm=3.04,
+                megapixels=6.0,
+                hfov_deg=104.0,
+                vfov_deg=55.0,
+                dead_zone_m=1.4,
+                identification_m=4.2,
+                recognition_m=8.4,
+                observation_m=16.8,
+                detection_m=25.0,
+                occluded_pct=5.0,
+            )
+        ],
+    )
+    pdf_bytes, pdf_mime, pdf_ext = ReportDirector(PdfReportBuilder()).construct_full_engineering_report(
+        payload
+    )
+    assert pdf_mime == "application/pdf"
+    assert pdf_ext == "pdf"
+    assert pdf_bytes.startswith(b"%PDF")
+
+    docx_bytes, docx_mime, docx_ext = ReportDirector(
+        DocxReportBuilder()
+    ).construct_full_engineering_report(payload)
+    assert docx_ext == "docx"
+    assert "wordprocessingml" in docx_mime
+    assert len(docx_bytes) > 5000
+
+
+
+def test_pdf_and_docx_report_builder_include_nvr_sizing_section():
+    payload = ProjectReportPayload(
+        project_name="Sede Principal",
+        author="Ingeniero Prueba",
+        organization="Grupo ANS",
+        notes="Proyecto con dimensionamiento NVR y PoE.",
+        nvr_sizing=NvrSizingReportEntry(
+            retention_days=30,
+            codec="H.265",
+            fps=15,
+            hours_per_day=24,
+            scene_complexity="medium",
+            camera_count=4,
+            total_bitrate_mbps=14.2,
+            recommended_nvr_bandwidth_mbps=18,
+            total_storage_gb=4950.0,
+            total_storage_tb=4.83,
+            recommended_drives_label="1 × 6 TB",
+            total_poe_watts=34.5,
+            recommended_poe_budget_watts=42,
+            recommended_switch_ports=4,
+        ),
+    )
+    pdf_bytes, pdf_mime, pdf_ext = ReportDirector(PdfReportBuilder()).construct_full_engineering_report(payload)
+    assert pdf_mime == "application/pdf"
+    assert pdf_ext == "pdf"
+    assert pdf_bytes.startswith(b"%PDF")
+
+    docx_bytes, docx_mime, docx_ext = ReportDirector(DocxReportBuilder()).construct_full_engineering_report(payload)
+    assert docx_ext == "docx"
+    assert "wordprocessingml" in docx_mime
+    assert len(docx_bytes) > 5000

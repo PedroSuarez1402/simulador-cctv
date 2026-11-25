@@ -32,6 +32,7 @@ import { SavedProjectsModal } from "./workspace-layout/SavedProjectsModal";
 import { SaveProjectModal } from "./workspace-layout/SaveProjectModal";
 import { UnsavedChangesModal } from "./workspace-layout/UnsavedChangesModal";
 import { CatalogManagerModal } from "./CatalogManagerModal";
+import { NvrSizingModal } from "./nvr-sizing/NvrSizingModal";
 
 export function SimulatorWorkspace() {
   const router = useRouter();
@@ -43,6 +44,7 @@ export function SimulatorWorkspace() {
 
   const [leftTab, setLeftTab] = useState<"palette" | "inspector">("palette");
   const [isLeftSidebarCollapsed, setIsLeftSidebarCollapsed] = useState(false);
+  const [isNvrSizingOpen, setIsNvrSizingOpen] = useState(false);
   const [catalogForOptics, setCatalogForOptics] = useState<CameraCatalogItem[] | undefined>(
     undefined
   );
@@ -145,6 +147,7 @@ export function SimulatorWorkspace() {
         onRenameProject={persistence.handleInlineRenameProject}
         catalogCount={persistence.catalog.length}
         onOpenCatalog={handleNavigateToCatalog}
+        onOpenNvrSizing={() => setIsNvrSizingOpen(true)}
         onSaveProject={persistence.handleSaveProject}
         onSaveAsProject={persistence.handleRequestSaveAs}
         isSavingProject={persistence.isSavingProject}
@@ -384,6 +387,16 @@ export function SimulatorWorkspace() {
         onSaveAndContinue={persistence.handleSaveAndContinue}
         onDiscardAndContinue={persistence.handleDiscardAndContinue}
         onCancel={persistence.handleCancelGuardedAction}
+      />
+
+      <NvrSizingModal
+        isOpen={isNvrSizingOpen}
+        projectName={workspaceState.scene.projectName}
+        cameras={workspaceState.scene.cameras}
+        catalog={persistence.catalog}
+        config={workspaceState.scene.nvrSizingConfig}
+        onChangeConfig={workspaceState.handleUpdateNvrSizingConfig}
+        onClose={() => setIsNvrSizingOpen(false)}
       />
 
       <WorkspaceToast message={toast} />

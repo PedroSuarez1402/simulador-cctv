@@ -5,7 +5,12 @@
  * proyectos del servidor y exportación/importación de informes PDF/DOCX y JSON.
  */
 import React, { useCallback, useState } from "react";
-import { CameraAnalysisResult, ProjectSceneState } from "@/domain/types";
+import {
+  CameraAnalysisResult,
+  CameraCatalogItem,
+  ProjectSceneState,
+} from "@/domain/types";
+import { calculateNvrSizing } from "@/domain/sizing/NvrSizingCalculator";
 import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
 import {
@@ -38,6 +43,7 @@ export interface UseProjectServerActionsOptions {
   setIsStartupModalOpen: (open: boolean) => void;
   setIsSavedProjectsModalOpen: (open: boolean) => void;
   onSelectDemoProjectImmediate: () => void;
+  catalog?: CameraCatalogItem[];
   activeAnalyses: Record<string, CameraAnalysisResult>;
   clientAnalyses: Record<string, CameraAnalysisResult>;
   canvas2dRef: React.RefObject<Canvas2DViewportHandle | null>;
@@ -67,6 +73,7 @@ export function useProjectServerActions({
   setIsStartupModalOpen,
   setIsSavedProjectsModalOpen,
   onSelectDemoProjectImmediate,
+  catalog,
   activeAnalyses,
   clientAnalyses,
   canvas2dRef,
@@ -277,6 +284,11 @@ export function useProjectServerActions({
           ...scene,
           author: isPlaceholderAuthor(scene.author) ? resolvedAuthor : scene.author,
         };
+        const nvrSizing = calculateNvrSizing(
+          reportScene.cameras,
+          reportScene.nvrSizingConfig,
+          catalog
+        );
         await CctvApiFacade.downloadEngineeringReport({
           format,
           scene: reportScene,
@@ -286,6 +298,7 @@ export function useProjectServerActions({
             analysis: activeAnalyses[cam.id] ?? clientAnalyses[cam.id],
             povSnapshotDataUrl: povMap[cam.id] ?? null,
           })),
+          nvrSizing,
         });
         notifyToast(`Informe ${format.toUpperCase()} descargado con éxito.`);
       } catch (err) {
@@ -294,7 +307,16 @@ export function useProjectServerActions({
         setExportingFormat(null);
       }
     },
-    [scene, resolvedAuthor, canvas2dRef, viewport3dRef, activeAnalyses, clientAnalyses, notifyToast]
+    [
+      scene,
+      resolvedAuthor,
+      catalog,
+      canvas2dRef,
+      viewport3dRef,
+      activeAnalyses,
+      clientAnalyses,
+      notifyToast,
+    ]
   );
 
   const handleExportJson = useCallback(() => {

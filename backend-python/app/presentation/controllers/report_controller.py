@@ -8,7 +8,12 @@ from fastapi.responses import Response
 
 from app.application.report_service import ReportApplicationService
 from app.core.exceptions import PdfProcessingError, ReportGenerationError
-from app.domain.builders.report_builder import ProjectReportPayload, ReportCameraEntry
+from app.domain.builders.report_builder import (
+    NvrSizingReportEntry,
+    ProjectReportPayload,
+    ReportCameraEntry,
+    ReportNvrCameraEntry,
+)
 from app.presentation.schemas.report_schemas import (
     PdfToPngRequest,
     PdfToPngResponse,
@@ -46,6 +51,37 @@ class ReportController:
             total_walls=req.total_walls,
             total_obstacles=req.total_obstacles,
             plan_2d_data_url=req.plan_2d_data_url,
+            nvr_sizing=(
+                NvrSizingReportEntry(
+                    retention_days=req.nvr_sizing.retention_days,
+                    codec=req.nvr_sizing.codec,
+                    fps=req.nvr_sizing.fps,
+                    hours_per_day=req.nvr_sizing.hours_per_day,
+                    scene_complexity=req.nvr_sizing.scene_complexity,
+                    camera_count=req.nvr_sizing.camera_count,
+                    total_bitrate_mbps=req.nvr_sizing.total_bitrate_mbps,
+                    recommended_nvr_bandwidth_mbps=req.nvr_sizing.recommended_nvr_bandwidth_mbps,
+                    total_storage_gb=req.nvr_sizing.total_storage_gb,
+                    total_storage_tb=req.nvr_sizing.total_storage_tb,
+                    recommended_drives_label=req.nvr_sizing.recommended_drives_label,
+                    total_poe_watts=req.nvr_sizing.total_poe_watts,
+                    recommended_poe_budget_watts=req.nvr_sizing.recommended_poe_budget_watts,
+                    recommended_switch_ports=req.nvr_sizing.recommended_switch_ports,
+                    cameras=[
+                        ReportNvrCameraEntry(
+                            camera_name=nc.camera_name,
+                            display_name=nc.display_name,
+                            resolution_label=nc.resolution_label,
+                            bitrate_mbps=nc.bitrate_mbps,
+                            storage_gb=nc.storage_gb,
+                            effective_power_watts=nc.effective_power_watts,
+                        )
+                        for nc in req.nvr_sizing.cameras
+                    ],
+                )
+                if req.nvr_sizing is not None
+                else None
+            ),
             cameras=[
                 ReportCameraEntry(
                     id=c.id,

@@ -187,6 +187,7 @@ export function useWorkspacePersistence({
     setIsStartupModalOpen,
     setIsSavedProjectsModalOpen,
     onSelectDemoProjectImmediate: handleSelectDemoProject,
+    catalog: catalogHooks.catalog,
     activeAnalyses,
     clientAnalyses,
     canvas2dRef,

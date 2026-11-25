@@ -44,6 +44,33 @@ class ReportCameraSchema(BaseModel):
     pov_snapshot_data_url: Optional[str] = None
 
 
+class NvrCameraItemSchema(BaseModel):
+    camera_name: str
+    display_name: str
+    resolution_label: str = ""
+    bitrate_mbps: float = 0.0
+    storage_gb: float = 0.0
+    effective_power_watts: float = 0.0
+
+
+class NvrSizingReportSchema(BaseModel):
+    retention_days: int = 30
+    codec: str = "H.265"
+    fps: int = 15
+    hours_per_day: int = 24
+    scene_complexity: str = "medium"
+    camera_count: int = 0
+    total_bitrate_mbps: float = 0.0
+    recommended_nvr_bandwidth_mbps: float = 0.0
+    total_storage_gb: float = 0.0
+    total_storage_tb: float = 0.0
+    recommended_drives_label: str = "-"
+    total_poe_watts: float = 0.0
+    recommended_poe_budget_watts: float = 0.0
+    recommended_switch_ports: int = 0
+    cameras: List[NvrCameraItemSchema] = Field(default_factory=list)
+
+
 class ReportExportRequest(BaseModel):
     format: Literal["pdf", "docx"] = "pdf"
     project_name: str = "Proyecto Simulador CCTV"
@@ -55,4 +82,5 @@ class ReportExportRequest(BaseModel):
     total_obstacles: int = 0
     plan_2d_data_url: Optional[str] = None
     cameras: List[ReportCameraSchema] = Field(default_factory=list)
+    nvr_sizing: Optional[NvrSizingReportSchema] = None
 

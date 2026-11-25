@@ -13,6 +13,7 @@ import {
   PlacedCamera,
   PlacedSceneObject,
   PlacedWall,
+  ProjectNvrSizingConfig,
   ProjectSceneState,
   SceneObjectCatalogItem,
   WallShapeType,
@@ -791,6 +792,16 @@ export function useWorkspaceState({
     setToolMode("select");
   }, []);
 
+  const handleUpdateNvrSizingConfig = useCallback(
+    (nextConfig: ProjectNvrSizingConfig) => {
+      applyMutation("Actualizar dimensionamiento NVR y PoE", (draft) => {
+        draft.nvrSizingConfig = structuredClone(nextConfig);
+        return draft;
+      });
+    },
+    [applyMutation]
+  );
+
   // Carga directa de proyecto (ej. nuevo limpio, demo o restauración)
   const loadSceneDirectly = useCallback(
     (newScene: ProjectSceneState, newActiveCameraId?: string | null, clearHistory = true) => {
@@ -862,6 +873,7 @@ export function useWorkspaceState({
     confirmScaleCalibration,
     cancelScaleCalibration,
     handleRealignShiftedElements,
+    handleUpdateNvrSizingConfig,
     loadSceneDirectly,
   };
 }
