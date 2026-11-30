@@ -52,3 +52,6 @@ lerna-debug.log*
 # Local engineering rules & agent guidelines
 /rules/
 /AGENTS.md
+
+# Uploaded 3D models & runtime user uploads
+backend-node/uploads/

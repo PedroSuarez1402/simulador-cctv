@@ -2,8 +2,8 @@
  * Patrón Estructural: Flyweight (refactoring.guru/design-patterns/flyweight)
  * Comparte en memoria los buffers intrínsecos de geometría y materiales glTF 3D (.glb) para cualquier cantidad
  * de objetos de escena y carcasas de cámaras, clonando transformaciones extrínsecas ligeras
- * y aplicando normalización matemática de Bounding Box para encajar exactamente en las dimensiones físicas
- * (Ancho, Largo y Alto) preservando su relación de aspecto (aspect ratio) sin deformación.
+ * y aplicando escalado exacto independiente por eje (X, Y, Z) y alineación milimétrica al centro y piso (Y = 0)
+ * para encajar al 100% en las dimensiones físicas reales (Ancho, Largo y Alto).
  */
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -25,17 +25,18 @@ export interface GlbInspectionResult {
 
 export interface FittedMeshMetrics {
   shouldRotate90: boolean;
-  uniformScale: number;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
   renderedWidthM: number;
   renderedHeightM: number;
   renderedDepthM: number;
-  limitingAxis: "width" | "height" | "depth" | null;
 }
 
 /**
- * Calcula las métricas reales de ajuste uniforme manteniendo la relación de aspecto
- * dentro del Bounding Box objetivo (widthM, heightM, depthM), indicando si algún eje
- * limita el crecimiento de la malla 3D.
+ * Calcula los factores de escala independientes por eje (X, Y, Z) para ajustar exactamente
+ * la malla 3D al Bounding Box físico objetivo (widthM, heightM, depthM), protegiendo contra
+ * división por cero y conservando la alineación automática del eje longitudinal.
  */
 export function computeFittedMeshMetrics(
   rawSize: { x: number; y: number; z: number },
@@ -43,37 +44,36 @@ export function computeFittedMeshMetrics(
   heightM: number,
   depthM: number
 ): FittedMeshMetrics {
-  const targetRatio = widthM / Math.max(0.01, depthM);
-  const rawRatio = rawSize.x / Math.max(0.01, rawSize.z);
+  const safeWidthM = Number.isFinite(widthM) && widthM > 0 ? widthM : 1;
+  const safeHeightM = Number.isFinite(heightM) && heightM > 0 ? heightM : 1;
+  const safeDepthM = Number.isFinite(depthM) && depthM > 0 ? depthM : 1;
 
-  const diffDirect = Math.abs(Math.log(rawRatio / targetRatio));
-  const diffRotated = Math.abs(Math.log((1 / rawRatio) / targetRatio));
-  const shouldRotate90 = diffRotated < diffDirect && diffDirect - diffRotated > 0.35;
+  const canCompareHoriz = rawSize.x > 1e-6 && rawSize.z > 1e-6;
+  let shouldRotate90 = false;
+  if (canCompareHoriz) {
+    const targetRatio = safeWidthM / Math.max(0.01, safeDepthM);
+    const rawRatio = rawSize.x / rawSize.z;
+    const diffDirect = Math.abs(Math.log(rawRatio / targetRatio));
+    const diffRotated = Math.abs(Math.log((1 / rawRatio) / targetRatio));
+    shouldRotate90 = diffRotated < diffDirect && diffDirect - diffRotated > 0.35;
+  }
 
   const effRawX = shouldRotate90 ? rawSize.z : rawSize.x;
   const effRawY = rawSize.y;
   const effRawZ = shouldRotate90 ? rawSize.x : rawSize.z;
 
-  const scaleX = widthM / Math.max(0.001, effRawX);
-  const scaleY = heightM / Math.max(0.001, effRawY);
-  const scaleZ = depthM / Math.max(0.001, effRawZ);
-  const uniformScale = Math.min(scaleX, scaleY, scaleZ);
-  const maxScale = Math.max(scaleX, scaleY, scaleZ);
-
-  let limitingAxis: "width" | "height" | "depth" | null = null;
-  if (maxScale > uniformScale * 1.12) {
-    if (uniformScale === scaleX) limitingAxis = "width";
-    else if (uniformScale === scaleZ) limitingAxis = "depth";
-    else limitingAxis = "height";
-  }
+  const scaleX = effRawX > 1e-6 ? safeWidthM / effRawX : 1;
+  const scaleY = effRawY > 1e-6 ? safeHeightM / effRawY : 1;
+  const scaleZ = effRawZ > 1e-6 ? safeDepthM / effRawZ : 1;
 
   return {
     shouldRotate90,
-    uniformScale,
-    renderedWidthM: Number((effRawX * uniformScale).toFixed(2)),
-    renderedHeightM: Number((effRawY * uniformScale).toFixed(2)),
-    renderedDepthM: Number((effRawZ * uniformScale).toFixed(2)),
-    limitingAxis,
+    scaleX,
+    scaleY,
+    scaleZ,
+    renderedWidthM: Number((effRawX > 1e-6 ? effRawX * scaleX : safeWidthM).toFixed(2)),
+    renderedHeightM: Number((effRawY > 1e-6 ? effRawY * scaleY : safeHeightM).toFixed(2)),
+    renderedDepthM: Number((effRawZ > 1e-6 ? effRawZ * scaleZ : safeDepthM).toFixed(2)),
   };
 }
 
@@ -115,9 +115,9 @@ class GlbModelFlyweightFactory {
     return {
       group: wrapper,
       rawSize: new THREE.Vector3(
-        Math.max(0.01, size.x),
-        Math.max(0.01, size.y),
-        Math.max(0.01, size.z)
+        Number.isFinite(size.x) && size.x > 0 ? size.x : 0,
+        Number.isFinite(size.y) && size.y > 0 ? size.y : 0,
+        Number.isFinite(size.z) && size.z > 0 ? size.z : 0
       ),
     };
   }
@@ -176,8 +176,9 @@ class GlbModelFlyweightFactory {
   }
 
   /**
-   * Instancia un modelo .glb escalado matemáticamente para encajar de forma exacta
-   * en las dimensiones físicas objetivo (widthM, heightM, depthM) manteniendo su aspect ratio.
+   * Instancia un modelo .glb aplicando escalado independiente por eje (X, Y, Z)
+   * y alineación exacta tras escalar al centro horizontal (X, Z) y piso (Y = 0)
+   * para encajar al 100% en las dimensiones físicas objetivo (widthM, heightM, depthM).
    */
   public async instantiateScaled(
     glbUrl: string,
@@ -186,18 +187,32 @@ class GlbModelFlyweightFactory {
     depthM: number
   ): Promise<THREE.Group> {
     const proto = await this.loadPrototype(glbUrl);
-
     const metrics = computeFittedMeshMetrics(proto.rawSize, widthM, heightM, depthM);
 
-    const container = new THREE.Group();
+    const alignedGroup = new THREE.Group();
     const instance = proto.group.clone(true);
 
     if (metrics.shouldRotate90) {
       instance.rotation.y = -Math.PI / 2;
     }
 
-    instance.scale.set(metrics.uniformScale, metrics.uniformScale, metrics.uniformScale);
-    container.add(instance);
+    alignedGroup.add(instance);
+    alignedGroup.scale.set(metrics.scaleX, metrics.scaleY, metrics.scaleZ);
+
+    const container = new THREE.Group();
+    container.add(alignedGroup);
+    container.updateMatrixWorld(true);
+
+    // Recalcular Box3 resultante tras escalar y alinear exactamente al centro (X, Z) y piso (Y = 0)
+    const scaledBox = new THREE.Box3().setFromObject(alignedGroup);
+    if (!scaledBox.isEmpty()) {
+      const scaledCenter = new THREE.Vector3();
+      scaledBox.getCenter(scaledCenter);
+      alignedGroup.position.x -= scaledCenter.x;
+      alignedGroup.position.y -= scaledBox.min.y;
+      alignedGroup.position.z -= scaledCenter.z;
+      container.updateMatrixWorld(true);
+    }
 
     return container;
   }
@@ -208,9 +223,9 @@ class GlbModelFlyweightFactory {
    */
   public async inspectGlb(glbUrl: string): Promise<GlbInspectionResult> {
     const proto = await this.loadPrototype(glbUrl);
-    const rx = proto.rawSize.x;
-    const ry = proto.rawSize.y;
-    const rz = proto.rawSize.z;
+    const rx = proto.rawSize.x > 1e-6 ? proto.rawSize.x : 1;
+    const ry = proto.rawSize.y > 1e-6 ? proto.rawSize.y : 1;
+    const rz = proto.rawSize.z > 1e-6 ? proto.rawSize.z : 1;
 
     // Detección y corrección de unidades métricas
     let normFactor = 1.0;

@@ -292,7 +292,7 @@ export const Object3DCatalogForm: React.FC<Props> = ({
                 title={
                   lockAspectRatio
                     ? "Al editar cualquier eje, los otros dos se ajustan proporcionalmente al modelo .glb"
-                    : "Edición libre por eje (puede quedar espacio vacío en el Bounding Box si un eje limita la escala)"
+                    : "Edición libre por eje (la malla 3D se ajusta exactamente a Ancho X, Largo Z y Altura Y)"
                 }
               >
                 {lockAspectRatio ? "Proporción bloqueada" : "Proporción libre"}
@@ -394,8 +394,8 @@ export const Object3DCatalogForm: React.FC<Props> = ({
         </div>
 
         {/* Visor 3D en vivo del modelo .glb */}
-        <div className="flex flex-col justify-between lg:col-span-5">
-          <div className="mb-1.5 flex items-center justify-between text-xs">
+        <div className="flex flex-col lg:col-span-5">
+          <div className="mb-2 shrink-0 flex items-center justify-between text-xs">
             <span className="flex items-center gap-1.5 font-bold text-slate-800">
               <Box className="h-3.5 w-3.5 text-[#005BAA]" />
               Previsualización 3D &amp; Bounding Box
@@ -408,6 +408,7 @@ export const Object3DCatalogForm: React.FC<Props> = ({
             depthM={form.depthM}
             heightM={form.heightM}
             accentHex={form.accentHex}
+            className="flex-1 min-h-[300px]"
           />
         </div>
       </div>
