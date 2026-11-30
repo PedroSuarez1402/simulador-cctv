@@ -174,7 +174,13 @@ export const WorkspaceLeftSidebar: React.FC<WorkspaceLeftSidebarProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 text-xs">
+      <div
+        className={
+          leftTab === "palette"
+            ? "flex flex-1 flex-col overflow-hidden p-3 text-xs"
+            : "flex-1 overflow-y-auto p-3 text-xs"
+        }
+      >
         {leftTab === "palette" ? (
           <LibraryPalette
             catalog={catalog}

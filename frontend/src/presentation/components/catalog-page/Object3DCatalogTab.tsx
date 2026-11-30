@@ -2,38 +2,32 @@
 
 /**
  * Capa de Presentación - Catálogo: Object3DCatalogTab
- * Responsabilidad Única (SRP): Gestionar el catálogo global de modelos 3D (.glb),
- * permitiendo filtrar por categoría, inspeccionar sus dimensiones métricas,
- * crear nuevos activos .glb compartidos y editar o eliminar modelos existentes.
+ * Responsabilidad Única (SRP): Gestionar el catálogo global de modelos 3D (.glb)
+ * organizado en pestañas por categoría con conteo en vivo, búsqueda transversal
+ * y tarjetas con vista previa miniatura 3D.
  */
-import React, { useMemo, useState } from "react";
-import { Box, Edit3, EyeOff, Search, ShieldCheck, Trash2 } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Box, Search, X } from "lucide-react";
 import { SceneObjectCatalogItem } from "@/domain/types";
+import {
+  SCENE_OBJECT_CATEGORIES,
+  SCENE_OBJECT_CATEGORY_LABELS,
+} from "@/domain/catalogCategories";
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
-import { Button, Input, Select } from "@/presentation/components/ui";
+import { Button, Input } from "@/presentation/components/ui";
 import {
   INITIAL_OBJECT_3D_FORM,
   Object3DCatalogForm,
   Object3DFormState,
   objectItemToFormState,
 } from "./Object3DCatalogForm";
+import { Object3DThumbnailCard } from "./Object3DThumbnailCard";
 
 interface Props {
   objectsCatalog: SceneObjectCatalogItem[];
   onObjectsCatalogChanged: (next: SceneObjectCatalogItem[]) => void;
   onNotify: (msg: string) => void;
 }
-
-const OBJECT_CATEGORY_LABELS: Record<string, string> = {
-  personas: "Personas / Objetivos",
-  vehiculos: "Vehículos",
-  mobiliario: "Mobiliario",
-  infraestructura: "Infraestructura CPD",
-  accesos: "Control de Accesos",
-  arquitectura: "Arquitectura",
-  vegetacion: "Vegetación",
-  personalizado: "Personalizado",
-};
 
 export const Object3DCatalogTab: React.FC<Props> = ({
   objectsCatalog,
@@ -43,22 +37,53 @@ export const Object3DCatalogTab: React.FC<Props> = ({
   const [form, setForm] = useState<Object3DFormState>(INITIAL_OBJECT_3D_FORM);
   const [isSaving, setIsSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [activeCategory, setActiveCategory] = useState<string>("personas");
+  const hasAutoSelectedRef = useRef(false);
 
-  const filteredObjects = useMemo(() => {
+  const countsByCategory = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of objectsCatalog) {
+      counts[item.category] = (counts[item.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [objectsCatalog]);
+
+  const availableTabs = useMemo(() => {
+    const knownKeys = new Set<string>(SCENE_OBJECT_CATEGORIES.map((c) => c.key));
+    const extras = Object.keys(countsByCategory)
+      .filter((k) => !knownKeys.has(k))
+      .map((k) => ({ key: k, label: SCENE_OBJECT_CATEGORY_LABELS[k] ?? k }));
+    return [...SCENE_OBJECT_CATEGORIES, ...extras];
+  }, [countsByCategory]);
+
+  useEffect(() => {
+    if (hasAutoSelectedRef.current || objectsCatalog.length === 0) return;
+    hasAutoSelectedRef.current = true;
+    const firstWithItems = availableTabs.find(
+      (tab) => (countsByCategory[tab.key] ?? 0) > 0
+    );
+    if (firstWithItems) {
+      setActiveCategory(firstWithItems.key);
+    }
+  }, [objectsCatalog.length, availableTabs, countsByCategory]);
+
+  const isSearching = searchQuery.trim().length > 0;
+
+  const displayedObjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return objectsCatalog.filter((item) => {
-      if (categoryFilter !== "ALL" && item.category !== categoryFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
+    if (!q) {
+      return objectsCatalog.filter((item) => item.category === activeCategory);
+    }
+    return objectsCatalog.filter(
+      (item) =>
         item.name.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q) ||
+        (SCENE_OBJECT_CATEGORY_LABELS[item.category] ?? "")
+          .toLowerCase()
+          .includes(q) ||
         item.typeKey.toLowerCase().includes(q)
-      );
-    });
-  }, [objectsCatalog, searchQuery, categoryFilter]);
+    );
+  }, [objectsCatalog, searchQuery, activeCategory]);
 
   const handleSave = async () => {
     if (!form.name.trim() || (!form.glbUrl && !form.pendingFile)) return;
@@ -101,6 +126,8 @@ export const Object3DCatalogTab: React.FC<Props> = ({
         : [...objectsCatalog, saved];
 
       onObjectsCatalogChanged(next);
+      setActiveCategory(saved.category);
+      setSearchQuery("");
       setForm(INITIAL_OBJECT_3D_FORM);
       onNotify(
         exists
@@ -127,6 +154,11 @@ export const Object3DCatalogTab: React.FC<Props> = ({
     }
   };
 
+  const handleEditItem = (item: SceneObjectCatalogItem) => {
+    setForm(objectItemToFormState(item));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   return (
     <div className="space-y-5">
       <Object3DCatalogForm
@@ -139,140 +171,120 @@ export const Object3DCatalogTab: React.FC<Props> = ({
       />
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">
-              Librería Global de Objetos 3D ({filteredObjects.length} de{" "}
-              {objectsCatalog.length})
+              Librería Global de Objetos 3D ({objectsCatalog.length})
             </h3>
             <p className="text-xs text-slate-500">
-              Todos los modelos .glb listados aquí aparecen automáticamente en el panel izquierdo del simulador.
+              Navega por categoría o busca cualquier modelo .glb; todos aparecen automáticamente en el simulador.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="w-56">
+          <div className="flex items-center gap-2">
+            <div className="w-64">
               <Input
                 inputSize="sm"
-                placeholder="Buscar objeto 3D..."
+                placeholder="Buscar en todas las categorías..."
                 leftIcon={<Search className="h-3.5 w-3.5" />}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
             </div>
-            <Select
-              selectSize="sm"
-              fullWidth={false}
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              options={[
-                { value: "ALL", label: "Todas las Categorías" },
-                { value: "personas", label: "Personas / Objetivos" },
-                { value: "vehiculos", label: "Vehículos" },
-                { value: "mobiliario", label: "Mobiliario" },
-                { value: "infraestructura", label: "Infraestructura CPD" },
-                { value: "accesos", label: "Control de Accesos" },
-                { value: "arquitectura", label: "Arquitectura" },
-                { value: "vegetacion", label: "Vegetación" },
-                { value: "personalizado", label: "Personalizado" },
-              ]}
-            />
+            {isSearching && (
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => setSearchQuery("")}
+                icon={<X className="h-3.5 w-3.5" />}
+                title="Limpiar búsqueda"
+              >
+                Limpiar
+              </Button>
+            )}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {filteredObjects.map((item) => {
-            const isEditing = form.id === item.id;
+        {/* Pestañas por categoría con conteo en vivo */}
+        <div className="mb-4 flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-3">
+          {availableTabs.map((tab) => {
+            const count = countsByCategory[tab.key] ?? 0;
+            const isActive = !isSearching && activeCategory === tab.key;
             return (
-              <div
-                key={item.id}
-                className={`flex flex-col justify-between rounded-xl border p-3.5 transition ${
-                  isEditing
-                    ? "border-[#005BAA] bg-sky-50/70 shadow-xs"
-                    : "border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-white"
-                }`}
+              <Button
+                key={tab.key}
+                type="button"
+                variant={isActive ? "primary" : "secondary"}
+                size="sm"
+                onClick={() => {
+                  setActiveCategory(tab.key);
+                  if (isSearching) setSearchQuery("");
+                }}
+                className={!isActive && count === 0 ? "opacity-60" : ""}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white shadow-2xs"
-                        style={{ backgroundColor: item.accentHex || "#005BAA" }}
-                      >
-                        <Box className="h-4 w-4" />
-                      </span>
-                      <div>
-                        <h4 className="text-xs font-bold text-slate-900">
-                          {item.name}
-                        </h4>
-                        <span className="text-[10.5px] font-medium text-slate-500">
-                          {OBJECT_CATEGORY_LABELS[item.category] ?? item.category}
-                        </span>
-                      </div>
-                    </div>
-                    {item.isBuiltIn && (
-                      <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-slate-600">
-                        Base
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="mt-3 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-700">
-                    <div>
-                      Dim:{" "}
-                      <strong>
-                        {item.widthM}×{item.depthM} m
-                      </strong>
-                    </div>
-                    <div>
-                      Altura: <strong>{item.heightM} m</strong>
-                    </div>
-                  </div>
-
-                  <div className="mt-2 flex items-center justify-between text-[10.5px]">
-                    {item.blocksVision ? (
-                      <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
-                        <EyeOff className="h-3 w-3" />
-                        Ocluye visión 2D
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                        <ShieldCheck className="h-3 w-3" />
-                        Objetivo / Permeable
-                      </span>
-                    )}
-                    {item.createdByName && (
-                      <span className="text-slate-400">
-                        Por {item.createdByName}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-slate-200/80 pt-2.5">
-                  <Button
-                    variant={isEditing ? "primary" : "outline"}
-                    size="xs"
-                    onClick={() => {
-                      setForm(objectItemToFormState(item));
-                      window.scrollTo({ top: 0, behavior: "smooth" });
-                    }}
-                    icon={<Edit3 className="h-3 w-3" />}
-                  >
-                    Editar / Ver 3D
-                  </Button>
-                  <Button
-                    variant="danger-soft"
-                    size="icon-xs"
-                    onClick={() => handleDelete(item)}
-                    icon={<Trash2 className="h-3 w-3" />}
-                    title="Eliminar objeto 3D"
-                  />
-                </div>
-              </div>
+                <span>{tab.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold ${
+                    isActive
+                      ? "bg-white/20 text-white"
+                      : "bg-slate-200/80 text-slate-700"
+                  }`}
+                >
+                  {count}
+                </span>
+              </Button>
             );
           })}
         </div>
+
+        {isSearching && (
+          <div className="mb-3 flex items-center justify-between rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-1.5 text-xs text-slate-700">
+            <span>
+              Resultados en todas las categorías para{" "}
+              <strong className="text-[#005BAA]">&ldquo;{searchQuery.trim()}&rdquo;</strong>:{" "}
+              <strong>{displayedObjects.length}</strong>
+            </span>
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => setSearchQuery("")}
+            >
+              Volver a pestaña
+            </Button>
+          </div>
+        )}
+
+        {displayedObjects.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 py-10 text-center">
+            <Box className="mb-2 h-7 w-7 text-slate-400" />
+            <p className="text-xs font-semibold text-slate-700">
+              {isSearching
+                ? "No se encontraron modelos 3D que coincidan con la búsqueda."
+                : `No hay objetos 3D registrados en "${SCENE_OBJECT_CATEGORY_LABELS[activeCategory] ?? activeCategory}".`}
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              {isSearching
+                ? "Prueba con otro nombre o limpia el buscador para navegar por pestañas."
+                : "Puedes subir un nuevo archivo .glb en el formulario superior asignándolo a esta categoría."}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            {displayedObjects.map((item) => (
+              <Object3DThumbnailCard
+                key={item.id}
+                item={item}
+                categoryLabel={
+                  SCENE_OBJECT_CATEGORY_LABELS[item.category] ?? item.category
+                }
+                isEditing={form.id === item.id}
+                showCategoryBadge={isSearching}
+                onEdit={handleEditItem}
+                onDelete={handleDelete}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
