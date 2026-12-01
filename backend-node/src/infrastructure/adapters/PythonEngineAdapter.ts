@@ -74,6 +74,7 @@ export interface ExportLprVehicleInput {
   vehicleLabel: string;
   distanceM: number;
   plateWidthPx: number;
+  charHeightPx?: number;
   verticalAngleDeg: number;
   horizontalAngleDeg: number;
   plateSide: "front" | "rear";
@@ -94,6 +95,16 @@ export interface ExportLprCameraValidationInput {
   maxDistM: number;
   hasValidWindow: boolean;
   warningMessage?: string | null;
+  speedScenarioLabel?: string;
+  designSpeedKmh?: number;
+  lightingLabel?: string;
+  capturedFrames?: number;
+  transitTimeSec?: number;
+  effectiveFps?: number;
+  requiredShutterLabel?: string;
+  blurDisplacementMm?: number;
+  hardwareStatus?: string;
+  hardwareWarnings?: string[];
   vehicles?: ExportLprVehicleInput[];
 }
 
@@ -350,11 +361,22 @@ export class PythonEngineAdapter {
         max_dist_m: v.maxDistM,
         has_valid_window: v.hasValidWindow,
         warning_message: v.warningMessage ?? null,
+        speed_scenario_label: v.speedScenarioLabel ?? "",
+        design_speed_kmh: v.designSpeedKmh ?? 0,
+        lighting_label: v.lightingLabel ?? "",
+        captured_frames: v.capturedFrames ?? 0,
+        transit_time_sec: v.transitTimeSec ?? 0,
+        effective_fps: v.effectiveFps ?? 0,
+        required_shutter_label: v.requiredShutterLabel ?? "",
+        blur_displacement_mm: v.blurDisplacementMm ?? 0,
+        hardware_status: v.hardwareStatus ?? "optimal",
+        hardware_warnings: v.hardwareWarnings ?? [],
         vehicles: (v.vehicles ?? []).map((veh) => ({
           vehicle_id: veh.vehicleId,
           vehicle_label: veh.vehicleLabel,
           distance_m: veh.distanceM,
           plate_width_px: veh.plateWidthPx,
+          char_height_px: veh.charHeightPx ?? 0,
           vertical_angle_deg: veh.verticalAngleDeg,
           horizontal_angle_deg: veh.horizontalAngleDeg,
           plate_side: veh.plateSide,

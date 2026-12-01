@@ -3,22 +3,25 @@
 /**
  * Capa de Presentación - Layout: CameraLprSection
  * Responsabilidad Única (SRP): Configurar el modo de validación LPR / ANPR de la
- * cámara seleccionada (estándar internacional o dimensiones personalizadas en mm)
- * y mostrar en vivo su ventana efectiva de lectura y alertas geométricas.
+ * cámara seleccionada (estándar internacional, dimensiones en mm, escenario de velocidad
+ * y condición de iluminación) y delegar la tarjeta de diagnóstico al subcomponente SRP.
  */
 import React, { useMemo } from "react";
-import { AlertTriangle, CarFront, CheckCircle2 } from "lucide-react";
+import { CarFront } from "lucide-react";
 import {
   CameraCatalogItem,
+  LprLightingCondition,
   LprPlateStandardId,
+  LprSpeedScenarioId,
   PlacedCamera,
 } from "@/domain/types";
 import {
-  LPR_MIN_PX_APTO,
   LPR_PLATE_STANDARDS,
+  LPR_SPEED_SCENARIOS,
   calculateCameraLprZone,
 } from "@/domain/optics/LprAnalysisEngine";
 import { Input, Select } from "@/presentation/components/ui";
+import { CameraLprDiagnosticsCard } from "./CameraLprDiagnosticsCard";
 
 export interface CameraLprSectionProps {
   camera: PlacedCamera;
@@ -34,6 +37,17 @@ const STANDARD_OPTIONS: Array<{ value: LprPlateStandardId; label: string }> = [
   { value: "custom", label: LPR_PLATE_STANDARDS.custom.label },
 ];
 
+const SPEED_SCENARIO_OPTIONS: Array<{ value: LprSpeedScenarioId; label: string }> = [
+  { value: "access_gate", label: LPR_SPEED_SCENARIOS.access_gate.label },
+  { value: "urban_lane", label: LPR_SPEED_SCENARIOS.urban_lane.label },
+  { value: "highway_toll", label: LPR_SPEED_SCENARIOS.highway_toll.label },
+];
+
+const LIGHTING_OPTIONS: Array<{ value: LprLightingCondition; label: string }> = [
+  { value: "day_night", label: "Día y Noche" },
+  { value: "day_only", label: "Solo Día" },
+];
+
 export const CameraLprSection: React.FC<CameraLprSectionProps> = ({
   camera,
   catalog,
@@ -41,6 +55,11 @@ export const CameraLprSection: React.FC<CameraLprSectionProps> = ({
 }) => {
   const isEnabled = Boolean(camera.lprEnabled);
   const standardId: LprPlateStandardId = camera.lprPlateStandard ?? "colombia";
+  const speedScenarioId: LprSpeedScenarioId = camera.lprSpeedScenario ?? "access_gate";
+  const lightingCondition: LprLightingCondition =
+    camera.lprLightingCondition === "day_only" ? "day_only" : "day_night";
+  const designSpeedKmh =
+    camera.lprDesignSpeedKmh ?? LPR_SPEED_SCENARIOS[speedScenarioId].defaultSpeedKmh;
 
   const zone = useMemo(
     () => (isEnabled ? calculateCameraLprZone(camera, catalog) : null),
@@ -57,13 +76,19 @@ export const CameraLprSection: React.FC<CameraLprSectionProps> = ({
         <input
           type="checkbox"
           checked={isEnabled}
-          onChange={(e) =>
+          onChange={(e) => {
+            const nextScenario = camera.lprSpeedScenario ?? "access_gate";
             onUpdateCamera({
               lprEnabled: e.target.checked,
               lprPlateStandard: camera.lprPlateStandard ?? "colombia",
               lprPlateHeightM: camera.lprPlateHeightM ?? 0.5,
-            })
-          }
+              lprSpeedScenario: nextScenario,
+              lprDesignSpeedKmh:
+                camera.lprDesignSpeedKmh ??
+                LPR_SPEED_SCENARIOS[nextScenario].defaultSpeedKmh,
+              lprLightingCondition: camera.lprLightingCondition ?? "day_night",
+            });
+          }}
           className="h-4 w-4 rounded accent-[#005BAA]"
         />
       </label>
@@ -148,43 +173,50 @@ export const CameraLprSection: React.FC<CameraLprSectionProps> = ({
             />
           )}
 
-          {/* Tarjeta compacta de resultados LPR */}
-          <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-[11px] space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-600">Ventana efectiva LPR:</span>
-              {zone.hasValidWindow ? (
-                <span className="inline-flex items-center gap-1 font-mono font-bold text-cyan-700">
-                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                  {zone.minDistM.toFixed(1)} m – {zone.maxDistM.toFixed(1)} m
-                </span>
-              ) : (
-                <span className="font-mono font-bold text-rose-600">
-                  Sin ventana válida
-                </span>
-              )}
-            </div>
+          <Select
+            label="Escenario de Velocidad"
+            selectSize="sm"
+            value={speedScenarioId}
+            onChange={(e) => {
+              const nextId = e.target.value as LprSpeedScenarioId;
+              onUpdateCamera({
+                lprSpeedScenario: nextId,
+                lprDesignSpeedKmh: LPR_SPEED_SCENARIOS[nextId].defaultSpeedKmh,
+              });
+            }}
+            options={SPEED_SCENARIO_OPTIONS}
+          />
 
-            <div className="flex items-center justify-between">
-              <span className="text-slate-600">Resolución requerida:</span>
-              <span className="font-mono font-semibold text-slate-900">
-                ≥ {LPR_MIN_PX_APTO} px ({zone.requiredPpm} PPM)
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between text-[10.5px]">
-              <span className="text-slate-500">Marginal (≥ 90 px):</span>
-              <span className="font-mono text-slate-600">
-                hasta {Math.min(zone.marginalMaxDistM, camera.maxReachM).toFixed(1)} m
-              </span>
-            </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <Input
+              label="Velocidad (km/h)"
+              inputSize="sm"
+              type="number"
+              min={5}
+              max={220}
+              step={5}
+              value={designSpeedKmh}
+              onChange={(e) => {
+                const val = parseFloat(e.target.value);
+                if (Number.isFinite(val)) {
+                  onUpdateCamera({ lprDesignSpeedKmh: val });
+                }
+              }}
+            />
+            <Select
+              label="Condición"
+              selectSize="sm"
+              value={lightingCondition}
+              onChange={(e) =>
+                onUpdateCamera({
+                  lprLightingCondition: e.target.value as LprLightingCondition,
+                })
+              }
+              options={LIGHTING_OPTIONS}
+            />
           </div>
 
-          {!zone.hasValidWindow && zone.warningMessage && (
-            <div className="flex items-start gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-[10.5px] font-medium text-rose-700">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-              <span>{zone.warningMessage}</span>
-            </div>
-          )}
+          <CameraLprDiagnosticsCard zone={zone} maxReachM={camera.maxReachM} />
         </div>
       )}
     </div>

@@ -76,6 +76,7 @@ class LprVehicleResultSchema(BaseModel):
     vehicle_label: str
     distance_m: float = 0.0
     plate_width_px: int = 0
+    char_height_px: int = 0
     vertical_angle_deg: float = 0.0
     horizontal_angle_deg: float = 0.0
     plate_side: str = "front"
@@ -96,6 +97,16 @@ class LprCameraReportSchema(BaseModel):
     max_dist_m: float = 0.0
     has_valid_window: bool = False
     warning_message: Optional[str] = None
+    speed_scenario_label: str = ""
+    design_speed_kmh: float = 0.0
+    lighting_label: str = ""
+    captured_frames: int = 0
+    transit_time_sec: float = 0.0
+    effective_fps: int = 0
+    required_shutter_label: str = ""
+    blur_displacement_mm: float = 0.0
+    hardware_status: str = "optimal"
+    hardware_warnings: List[str] = Field(default_factory=list)
     vehicles: List[LprVehicleResultSchema] = Field(default_factory=list)
 
 

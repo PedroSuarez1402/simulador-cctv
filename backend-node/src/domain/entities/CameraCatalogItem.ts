@@ -15,6 +15,8 @@ export type CameraCategoryType =
   | "multisensor"
   | "box";
 
+export type LprProcessingMode = "none" | "vms_server" | "edge_anpr";
+
 export interface ParsedLensSpec {
   kind: LensKind;
   defaultFocalMm: number;
@@ -45,6 +47,11 @@ export interface CameraCatalogItem {
   irRangeM: number;
   defaultReachM: number;
   wdrDb?: number | null;
+  maxFps?: number | null;
+  minShutterDenominator?: number | null;
+  supportsHlc?: boolean | null;
+  supportsSmartIr?: boolean | null;
+  lprProcessingMode?: LprProcessingMode | null;
   ipRating?: string | null;
   ikRating?: string | null;
   powerSpec?: string | null;

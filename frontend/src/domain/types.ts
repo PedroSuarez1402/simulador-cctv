@@ -97,6 +97,11 @@ export interface CameraCatalogItem {
   irRangeM?: number;
   defaultReachM: number;
   wdrDb?: number | null;
+  maxFps?: number | null;
+  minShutterDenominator?: number | null;
+  supportsHlc?: boolean | null;
+  supportsSmartIr?: boolean | null;
+  lprProcessingMode?: LprProcessingMode | null;
   ipRating?: string | null;
   ikRating?: string | null;
   powerSpec?: string | null;
@@ -112,6 +117,15 @@ export type LprPlateStandardId =
   | "europe"
   | "custom";
 
+export type LprSpeedScenarioId =
+  | "access_gate"
+  | "urban_lane"
+  | "highway_toll";
+
+export type LprLightingCondition = "day_night" | "day_only";
+
+export type LprProcessingMode = "none" | "vms_server" | "edge_anpr";
+
 export interface PlacedCamera {
   id: string;
   catalogId: string | null;
@@ -125,6 +139,11 @@ export interface PlacedCamera {
   minFocalMm?: number;
   maxFocalMm?: number;
   wdrDb?: number | null;
+  maxFps?: number | null;
+  minShutterDenominator?: number | null;
+  supportsHlc?: boolean | null;
+  supportsSmartIr?: boolean | null;
+  lprProcessingMode?: LprProcessingMode | null;
   ipRating?: string | null;
   ikRating?: string | null;
   powerSpec?: string | null;
@@ -150,6 +169,9 @@ export interface PlacedCamera {
   lprCustomPlateWidthMm?: number;
   lprCustomPlateHeightMm?: number;
   lprPlateHeightM?: number;
+  lprSpeedScenario?: LprSpeedScenarioId;
+  lprDesignSpeedKmh?: number;
+  lprLightingCondition?: LprLightingCondition;
 }
 
 export interface PlacedWall {
@@ -622,6 +644,11 @@ export const DEFAULT_LOCAL_CATALOG: CameraCatalogItem[] = [
     irRangeM: 80,
     defaultReachM: 60,
     wdrDb: 140,
+    maxFps: 60,
+    minShutterDenominator: 10000,
+    supportsHlc: true,
+    supportsSmartIr: true,
+    lprProcessingMode: "edge_anpr",
     ipRating: "IP67",
     ikRating: "IK10",
     powerSpec: "12VDC / PoE+",

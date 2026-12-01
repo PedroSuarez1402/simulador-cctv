@@ -259,3 +259,59 @@ def test_pdf_and_docx_report_builder_includes_lpr_validation_section():
     assert docx_ext == "docx"
     assert "wordprocessingml" in docx_mime
     assert len(docx_bytes) > 5000
+
+
+def test_pdf_and_docx_report_builder_includes_4_pillar_lpr_motion_and_hardware():
+    payload = ProjectReportPayload(
+        project_name="Peaje Autopista LPR",
+        author="Ingeniero Prueba",
+        organization="Grupo ANS",
+        lpr_validations=[
+            ReportLprCameraEntry(
+                camera_id="cam-lpr-4p",
+                camera_name="CAM-LPR-PEAJE",
+                standard_label="Colombia (330 × 160 mm)",
+                plate_dimensions_label="330 × 160 mm",
+                plate_height_m=0.5,
+                resolution_width_px=3840,
+                hfov_deg=22.0,
+                min_dist_m=6.0,
+                max_dist_m=18.5,
+                has_valid_window=True,
+                speed_scenario_label="Avenida / Peaje (> 60 km/h)",
+                design_speed_kmh=100.0,
+                lighting_label="Día y Noche",
+                captured_frames=22,
+                transit_time_sec=0.45,
+                effective_fps=50,
+                required_shutter_label="<= 1/2000 s",
+                blur_displacement_mm=13.9,
+                hardware_status="optimal",
+                hardware_warnings=[],
+                vehicles=[
+                    ReportLprVehicleEntry(
+                        vehicle_id="veh-1",
+                        vehicle_label="SEDAN BLANCO CON PLACA",
+                        distance_m=12.0,
+                        plate_width_px=265,
+                        char_height_px=41,
+                        vertical_angle_deg=11.2,
+                        horizontal_angle_deg=6.0,
+                        plate_side="front",
+                        verdict="APTO",
+                        reasons=[],
+                        short_reason="Cumple 4 pilares ANPR",
+                    )
+                ],
+            )
+        ],
+    )
+    pdf_bytes, pdf_mime, pdf_ext = ReportDirector(PdfReportBuilder()).construct_full_engineering_report(payload)
+    assert pdf_mime == "application/pdf"
+    assert pdf_ext == "pdf"
+    assert pdf_bytes.startswith(b"%PDF")
+
+    docx_bytes, docx_mime, docx_ext = ReportDirector(DocxReportBuilder()).construct_full_engineering_report(payload)
+    assert docx_ext == "docx"
+    assert "wordprocessingml" in docx_mime
+    assert len(docx_bytes) > 5000

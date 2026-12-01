@@ -1,16 +1,27 @@
 /**
  * Capa de Dominio - Estándares Internacionales de Placas LPR / ANPR
  * Define dimensiones estándar de matrículas (Colombia, Mercosur, Norteamérica,
- * Unión Europea y personalizada), umbrales normativos y resolución de configuración.
+ * Unión Europea y personalizada), escenarios de velocidad vehicular, umbrales
+ * normativos y resolución de configuración óptica/operativa.
  */
-import { LprPlateStandardId, PlacedCamera } from "../types";
+import {
+  LprLightingCondition,
+  LprPlateStandardId,
+  LprSpeedScenarioId,
+  PlacedCamera,
+} from "../types";
 
 export const LPR_MIN_PX_APTO = 130;
 export const LPR_MIN_PX_MARGINAL = 90;
+export const LPR_MIN_CHAR_HEIGHT_PX_APTO = 18;
+export const LPR_MIN_CHAR_HEIGHT_PX_MARGINAL = 14;
 export const LPR_MAX_VERT_APTO_DEG = 30;
 export const LPR_MAX_VERT_MARGINAL_DEG = 35;
 export const LPR_MAX_HORIZ_APTO_DEG = 30;
 export const LPR_MAX_HORIZ_MARGINAL_DEG = 35;
+export const LPR_MIN_FRAMES_APTO = 3;
+export const LPR_MIN_FRAMES_MARGINAL = 2;
+export const LPR_MAX_BLUR_MM = 20;
 
 export interface LprPlateStandard {
   id: LprPlateStandardId;
@@ -20,6 +31,42 @@ export interface LprPlateStandard {
   heightMm: number;
   defaultPlateHeightM: number;
 }
+
+export interface LprSpeedScenarioPreset {
+  id: LprSpeedScenarioId;
+  label: string;
+  shortLabel: string;
+  defaultSpeedKmh: number;
+  requiredShutterDenominator: number;
+  recommendedFps: number;
+}
+
+export const LPR_SPEED_SCENARIOS: Record<LprSpeedScenarioId, LprSpeedScenarioPreset> = {
+  access_gate: {
+    id: "access_gate",
+    label: "Acceso / Talanquera (0–20 km/h)",
+    shortLabel: "Talanquera",
+    defaultSpeedKmh: 20,
+    requiredShutterDenominator: 500,
+    recommendedFps: 25,
+  },
+  urban_lane: {
+    id: "urban_lane",
+    label: "Vía Interna / Urbana (30–60 km/h)",
+    shortLabel: "Vía Urbana",
+    defaultSpeedKmh: 60,
+    requiredShutterDenominator: 1000,
+    recommendedFps: 30,
+  },
+  highway_toll: {
+    id: "highway_toll",
+    label: "Avenida / Peaje (> 60 km/h)",
+    shortLabel: "Avenida / Peaje",
+    defaultSpeedKmh: 100,
+    requiredShutterDenominator: 2000,
+    recommendedFps: 50,
+  },
+};
 
 export const LPR_PLATE_STANDARDS: Record<LprPlateStandardId, LprPlateStandard> = {
   colombia: {
@@ -70,7 +117,16 @@ export interface ResolvedLprConfig {
   plateWidthMm: number;
   plateHeightMm: number;
   plateWidthM: number;
+  plateVerticalSizeM: number;
+  charHeightSizeM: number;
   plateHeightM: number;
+  speedScenarioId: LprSpeedScenarioId;
+  speedScenarioLabel: string;
+  designSpeedKmh: number;
+  requiredShutterDenominator: number;
+  recommendedFps: number;
+  lightingCondition: LprLightingCondition;
+  lightingLabel: string;
 }
 
 export function resolveCameraLprConfig(camera: PlacedCamera): ResolvedLprConfig {
@@ -90,27 +146,52 @@ export function resolveCameraLprConfig(camera: PlacedCamera): ResolvedLprConfig 
       : preset.heightMm;
   const rawMountH = Number(camera.lprPlateHeightM ?? preset.defaultPlateHeightM);
 
-  const plateWidthMm = Number.isFinite(rawW)
-    ? Math.max(80, Math.min(1200, rawW))
-    : preset.widthMm;
-  const plateHeightMm = Number.isFinite(rawH)
-    ? Math.max(50, Math.min(600, rawH))
-    : preset.heightMm;
-  const plateHeightM = Number.isFinite(rawMountH)
-    ? Math.max(0.15, Math.min(2.5, rawMountH))
-    : 0.5;
+  const plateWidthMm = Math.round(
+    Number.isFinite(rawW) ? Math.max(80, Math.min(1200, rawW)) : preset.widthMm
+  );
+  const plateHeightMm = Math.round(
+    Number.isFinite(rawH) ? Math.max(50, Math.min(600, rawH)) : preset.heightMm
+  );
+  const plateHeightM = Number(
+    (Number.isFinite(rawMountH) ? Math.max(0.15, Math.min(2.5, rawMountH)) : 0.5).toFixed(2)
+  );
+
+  const plateVerticalSizeM = plateHeightMm / 1000;
+  const charHeightSizeM = plateVerticalSizeM * (plateHeightMm <= 125 ? 0.64 : 0.5);
+
+  const speedScenarioId: LprSpeedScenarioId =
+    camera.lprSpeedScenario && camera.lprSpeedScenario in LPR_SPEED_SCENARIOS
+      ? camera.lprSpeedScenario
+      : "access_gate";
+  const scenario = LPR_SPEED_SCENARIOS[speedScenarioId];
+  const rawSpeed = Number(camera.lprDesignSpeedKmh ?? scenario.defaultSpeedKmh);
+  const designSpeedKmh = Number(
+    (Number.isFinite(rawSpeed) ? Math.max(5, Math.min(220, rawSpeed)) : scenario.defaultSpeedKmh).toFixed(1)
+  );
+
+  const lightingCondition: LprLightingCondition =
+    camera.lprLightingCondition === "day_only" ? "day_only" : "day_night";
 
   const standardLabel =
     stdId === "custom"
-      ? `Personalizada (${Math.round(plateWidthMm)} × ${Math.round(plateHeightMm)} mm)`
+      ? `Personalizada (${plateWidthMm} × ${plateHeightMm} mm)`
       : preset.label;
 
   return {
     standardId: stdId,
     standardLabel,
-    plateWidthMm: Math.round(plateWidthMm),
-    plateHeightMm: Math.round(plateHeightMm),
+    plateWidthMm,
+    plateHeightMm,
     plateWidthM: plateWidthMm / 1000,
-    plateHeightM: Number(plateHeightM.toFixed(2)),
+    plateVerticalSizeM,
+    charHeightSizeM,
+    plateHeightM,
+    speedScenarioId,
+    speedScenarioLabel: scenario.label,
+    designSpeedKmh,
+    requiredShutterDenominator: scenario.requiredShutterDenominator,
+    recommendedFps: scenario.recommendedFps,
+    lightingCondition,
+    lightingLabel: lightingCondition === "day_only" ? "Solo Día" : "Día y Noche",
   };
 }

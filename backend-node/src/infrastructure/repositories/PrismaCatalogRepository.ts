@@ -7,6 +7,7 @@ import {
   CameraCatalogItem,
   CameraCategoryType,
   CameraLensType,
+  LprProcessingMode,
   getResolutionPixelsFromMp,
   inferLensTypeFromSpec,
   parseLensSpecification,
@@ -55,6 +56,18 @@ export class PrismaCatalogRepository {
       irRangeM: r.irRangeM !== null && r.irRangeM !== undefined ? Number(r.irRangeM) : 30.0,
       defaultReachM: Number(r.defaultReachM),
       wdrDb: r.wdrDb !== null && r.wdrDb !== undefined ? Number(r.wdrDb) : null,
+      maxFps: r.maxFps !== null && r.maxFps !== undefined ? Number(r.maxFps) : null,
+      minShutterDenominator:
+        r.minShutterDenominator !== null && r.minShutterDenominator !== undefined
+          ? Number(r.minShutterDenominator)
+          : null,
+      supportsHlc:
+        r.supportsHlc !== null && r.supportsHlc !== undefined ? Boolean(r.supportsHlc) : null,
+      supportsSmartIr:
+        r.supportsSmartIr !== null && r.supportsSmartIr !== undefined
+          ? Boolean(r.supportsSmartIr)
+          : null,
+      lprProcessingMode: (r.lprProcessingMode ?? null) as LprProcessingMode | null,
       ipRating: r.ipRating ?? null,
       ikRating: r.ikRating ?? null,
       powerSpec: r.powerSpec ?? null,
@@ -125,6 +138,16 @@ export class PrismaCatalogRepository {
       irRangeM: item.irRangeM > 0 ? item.irRangeM : 30.0,
       defaultReachM: item.defaultReachM,
       wdrDb: typeof item.wdrDb === "number" && item.wdrDb > 0 ? Math.round(item.wdrDb) : null,
+      maxFps: typeof item.maxFps === "number" && item.maxFps > 0 ? Math.round(item.maxFps) : null,
+      minShutterDenominator:
+        typeof item.minShutterDenominator === "number" && item.minShutterDenominator > 0
+          ? Math.round(item.minShutterDenominator)
+          : null,
+      supportsHlc:
+        typeof item.supportsHlc === "boolean" ? item.supportsHlc : null,
+      supportsSmartIr:
+        typeof item.supportsSmartIr === "boolean" ? item.supportsSmartIr : null,
+      lprProcessingMode: item.lprProcessingMode ? item.lprProcessingMode.slice(0, 24) : null,
       ipRating: item.ipRating ? item.ipRating.trim().slice(0, 20) : null,
       ikRating: item.ikRating ? item.ikRating.trim().slice(0, 20) : null,
       powerSpec: item.powerSpec ? item.powerSpec.trim().slice(0, 120) : null,

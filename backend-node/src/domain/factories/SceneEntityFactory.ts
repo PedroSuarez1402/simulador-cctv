@@ -108,6 +108,11 @@ export class SceneEntityFactory {
       officialHfovDeg: spec.officialHfovDeg ?? null,
       officialVfovDeg: spec.officialVfovDeg ?? null,
       irRangeM: spec.irRangeM,
+      maxFps: spec.maxFps ?? null,
+      minShutterDenominator: spec.minShutterDenominator ?? null,
+      supportsHlc: spec.supportsHlc ?? null,
+      supportsSmartIr: spec.supportsSmartIr ?? null,
+      lprProcessingMode: spec.lprProcessingMode ?? null,
       maxReachM: spec.defaultReachM,
       colorHex: "#0ea5e9",
     };

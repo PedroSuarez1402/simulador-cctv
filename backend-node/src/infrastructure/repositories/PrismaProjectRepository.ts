@@ -252,6 +252,30 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
               typeof c.lprPlateHeightM === "number" && c.lprPlateHeightM > 0
                 ? c.lprPlateHeightM
                 : null,
+            lprSpeedScenario: c.lprSpeedScenario
+              ? safeStr(c.lprSpeedScenario, 30)
+              : null,
+            lprDesignSpeedKmh:
+              typeof c.lprDesignSpeedKmh === "number" && c.lprDesignSpeedKmh > 0
+                ? c.lprDesignSpeedKmh
+                : null,
+            lprLightingCondition: c.lprLightingCondition
+              ? safeStr(c.lprLightingCondition, 20)
+              : null,
+            maxFps:
+              typeof c.maxFps === "number" && c.maxFps > 0
+                ? Math.round(c.maxFps)
+                : null,
+            minShutterDenominator:
+              typeof c.minShutterDenominator === "number" && c.minShutterDenominator > 0
+                ? Math.round(c.minShutterDenominator)
+                : null,
+            supportsHlc: typeof c.supportsHlc === "boolean" ? c.supportsHlc : null,
+            supportsSmartIr:
+              typeof c.supportsSmartIr === "boolean" ? c.supportsSmartIr : null,
+            lprProcessingMode: c.lprProcessingMode
+              ? safeStr(c.lprProcessingMode, 24)
+              : null,
           })),
         });
       }
@@ -380,6 +404,27 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         c.lprPlateHeightM !== null && c.lprPlateHeightM !== undefined
           ? Number(c.lprPlateHeightM)
           : null,
+      lprSpeedScenario: c.lprSpeedScenario ?? null,
+      lprDesignSpeedKmh:
+        c.lprDesignSpeedKmh !== null && c.lprDesignSpeedKmh !== undefined
+          ? Number(c.lprDesignSpeedKmh)
+          : null,
+      lprLightingCondition: c.lprLightingCondition ?? null,
+      maxFps:
+        c.maxFps !== null && c.maxFps !== undefined ? Number(c.maxFps) : null,
+      minShutterDenominator:
+        c.minShutterDenominator !== null && c.minShutterDenominator !== undefined
+          ? Number(c.minShutterDenominator)
+          : null,
+      supportsHlc:
+        c.supportsHlc !== null && c.supportsHlc !== undefined
+          ? Boolean(c.supportsHlc)
+          : null,
+      supportsSmartIr:
+        c.supportsSmartIr !== null && c.supportsSmartIr !== undefined
+          ? Boolean(c.supportsSmartIr)
+          : null,
+      lprProcessingMode: c.lprProcessingMode ?? null,
     }));
 
     const walls: PlacedWall[] = (record.walls ?? []).map((w: any) => ({

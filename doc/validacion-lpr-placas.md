@@ -1,88 +1,72 @@
-# Módulo Internacional de Validación e Identificación de Placas (LPR / ANPR)
+# Módulo Internacional de Validación e Identificación de Placas (LPR / ANPR — 4 Pilares)
 
-Este documento explica en lenguaje natural cómo funciona el sistema de ingeniería LPR / ANPR (*License Plate Recognition / Automatic Number Plate Recognition*) dentro del simulador CCTV, desde la configuración óptica de la cámara hasta la verificación sobre vehículos 3D y la generación de informes PDF/DOCX.
-
----
-
-## 1. Objetivo de Ingeniería
-
-Antes de instalar físicamente una cámara en campo, el ingeniero necesita saber con certeza si la combinación de **altura de montaje, ángulo de visión (lente), resolución horizontal, distancia al carril y orientación del vehículo** permitirá que un software ANPR lea la matrícula de forma automática y confiable.
-
-El simulador resuelve esto en tiempo real sin limitarse a un único formato de país: permite activar la validación LPR por cámara, elegir un estándar internacional (o dimensiones libres en milímetros) y obtener un veredicto inmediato tanto en el **plano 2D**, como en el **visor 3D POV** y en el **informe técnico PDF/Word**.
+Este documento explica en lenguaje natural cómo funciona el sistema profesional de ingeniería LPR / ANPR (*License Plate Recognition / Automatic Number Plate Recognition*) de **4 pilares** dentro del simulador CCTV, desde la ficha técnica de la cámara hasta la validación 2D/3D y la generación de informes PDF/DOCX.
 
 ---
 
-## 2. Estándares Internacionales Soportados
+## 1. Los 4 Pilares Profesionales de Validación LPR / ANPR
 
-Cada país o región utiliza matrículas de tamaño físico distinto. Cuanto más angosta es la placa, más píxeles por metro exige la cámara para leer los caracteres. En `LprPlateStandards.ts` se encuentran definidos los estándares y una opción abierta:
+Un diseño LPR confiable en campo exige validar cuatro dimensiones en simultáneo para evitar que una cámara genérica o mal ubicada dé un "falso verde":
 
-| Estándar | Dimensiones de Placa | Altura de Montaje por Defecto |
+### Pilar 1 — Geometría 3D del Carril y Oclusión Real (`LprAnalysisEngine.ts` + `TargetVisibilityEvaluator.ts`)
+- **Ángulo vertical de picado (`V ≤ 30°` Apto, `≤ 35°` Marginal):** determina la distancia mínima `minDistM` desde la altura de montaje hasta la placa (`0.50 m` por defecto).
+- **Ángulo horizontal de incidencia (`H ≤ 30°` Apto, `≤ 35°` Marginal):** usa la rotación unificada 2D/3D (`SceneTransform3D.ts`) para evaluar la orientación real frente/trasera (`[0°, 90°]`), rechazando tomas laterales (`H ≈ 90°`).
+- **Oclusión física 3D:** antes de reportar vehículos visibles en el visor 3D o en el informe PDF/DOCX, se trazan rayos 3D verificando frustum horizontal/vertical y bloqueos contra muros opacos y otros vehículos sólidos.
+
+### Pilar 2 — Densidad de Píxeles sobre Placa y Carácter (`LprPlateStandards.ts`)
+- **Ancho total sobre la placa:** mínimo **`130 px`** horizontales (Apto ANPR) o **`90 px`** (Marginal humano), descontando perspectiva por coseno del ángulo horizontal (`cos θ_H`).
+- **Altura estimada por carácter:** mínimo **`18 px`** (Apto) o **`14 px`** (Marginal) calculados a partir de la altura física de la placa y la resolución vertical real del sensor. Esto protege diseños con placas muy alargadas (como las de la Unión Europea).
+
+| Estándar de Placa | Dimensiones | Altura de Montaje por Defecto |
 | :--- | :---: | :---: |
 | **Colombia** | `330 × 160 mm` | `0.50 m` |
 | **Mercosur** *(AR, BR, UY, PY)* | `400 × 130 mm` | `0.50 m` |
 | **Norteamérica** *(EE.UU., Canadá, México)* | `305 × 152 mm` | `0.50 m` |
 | **Unión Europea** | `520 × 110 mm` | `0.50 m` |
-| **Personalizada** | `Ancho × Alto` en mm libres (`80–1200 mm × 50–600 mm`) | Configurable (`0.15–2.50 m`) |
+| **Personalizada** | `80–1200 × 50–600 mm` | `0.15–2.50 m` |
+
+### Pilar 3 — Dinámica Vehicular: Escenario de Velocidad, Cuadros y Motion Blur (`LprHardwareAndMotionValidator.ts`)
+En `CameraLprSection.tsx`, el ingeniero selecciona el escenario operativo y la velocidad de diseño editable (`km/h`):
+
+| Escenario | Velocidad Típica | Shutter Máx. Recomendado | FPS Mín. Recomendados |
+| :--- | :---: | :---: | :---: |
+| **Acceso / Talanquera** | `0–20 km/h` *(base 20)* | `≤ 1/500 s` | `25 FPS` |
+| **Vía Interna / Urbana** | `30–60 km/h` *(base 60)* | `≤ 1/1000 s` | `30 FPS` |
+| **Avenida / Peaje** | `> 60 km/h` *(base 100)* | `≤ 1/2000 s` | `50 FPS` |
+
+- **Cuadros útiles en ventana:** calcula cuánto tarda el vehículo en cruzar `windowLengthM = maxDistM - minDistM` y cuántos cuadros captura la cámara (`⌊tiempoCruce × FPS⌋`). Exige **`≥ 3 cuadros`** para `APTO` (`2` marginal; `≤ 1` incompatible/`NO_APTO`).
+- **Desenfoque por movimiento (*Motion Blur*):** verifica el desplazamiento físico durante la exposición del obturador; si supera **`20 mm`** con el shutter máximo soportado por la cámara, marca riesgo crítico de *Motion Blur*.
+
+### Pilar 4 — Validación del Datasheet Hardware Día y Noche (`LprHardwareAndMotionValidator.ts`)
+En `/catalogo` (`CameraCatalogLprSpecsFields.tsx`) y en MySQL se almacenan las capacidades reales del equipo para evitar falsos verdes en modo **`Día y Noche`** o **`Solo Día`**:
+- **Incompatibilidad directa (`NO_APTO`):** cámaras `Fisheye` (distorsión hemisférica), ventana insuficiente (`≤ 1` cuadro) o obturador insuficiente (*Motion Blur* > `20 mm`).
+- **Observaciones de Datasheet (degrada `APTO` óptico a `MARGINAL`):** lente gran angular (`< 5 mm`), FPS por debajo del escenario, y en operación **Día y Noche**: sensor pequeño (`< 1/1.8"`), ausencia de **HLC** (encandilamiento de faros), **WDR < 120 dB**, **IR < distancia máxima LPR**, o ausencia de **Smart IR** (quemado blanco en placas retrorreflectivas).
+- **Modo de analítica:** distingue si el reconocimiento ocurre en borde (**ANPR Edge en cámara**) o requiere servidor (**VMS / NVR Externo**).
 
 ---
 
-## 3. Los 3 Criterios Físicos de Validación (`LprAnalysisEngine.ts`)
-
-Cuando una cámara tiene activa la opción **Validación LPR / Placas**, el motor matemático puro evalúa tres condiciones simultáneas:
-
-### A. Resolución Horizontal Efectiva sobre la Placa (`plateWidthPx`)
-- **Apto ANPR automático:** `≥ 130 px` horizontales cubriendo el ancho real de la matrícula.
-- **Marginal (lectura humana posible):** `≥ 90 px`, pero con riesgo de fallos para motores OCR/ANPR automáticos.
-- **Descuento por ángulo de perspectiva (`cos θ_H`):** si el vehículo no está completamente de frente o de espalda respecto a la cámara, el ancho aparente de la placa en la imagen se reduce proporcionalmente al coseno del ángulo horizontal de incidencia.
-
-### B. Ángulo Vertical de Picado (`verticalAngleDeg ≤ 30°`) y Ventana Efectiva LPR
-- Si la cámara está muy alta y el vehículo pasa demasiado cerca, la placa se ve aplastada desde arriba (*efecto picado*).
-- El motor exige que el ángulo vertical desde la altura de la cámara (`mountHeightM`) hasta la altura de la placa (`plateHeightM`, por defecto `0.50 m`) sea **`≤ 30°`** (`≤ 35°` en rango marginal).
-- A partir de ese límite calcula la **distancia mínima** (`minDistM = |H_cam - H_placa| / tan(30°)`) y, usando los `130 px` mínimos y el `HFOV` activo, calcula la **distancia máxima** (`maxDistM`).
-- Esa franja **`minDistM – maxDistM`** se dibuja automáticamente sobre el plano 2D (`LprZoneCanvasOverlay.ts`) como una zona discontinua cian recortada contra muros y obstáculos reales. Si `minDistM >= maxDistM`, el panel alerta que la cámara es demasiado alta o su lente demasiado abierto para LPR.
-
-### C. Ángulo Horizontal de Incidencia (`horizontalAngleDeg ≤ 30°`) y Unificación 2D/3D
-- Las matrículas están montadas en los **extremos longitudinales (frente y trasera)** del vehículo, nunca en sus costados laterales.
-- Para garantizar coherencia milimétrica entre lo que el ingeniero gira en el plano 2D y lo que observa en Three.js, `SceneTransform3D.ts` centraliza una convención única de rotación (`toCanvasRotationRad`, `toThreeRotationYRad` y `resolveObjectLongitudinalAxis2D`) que además contempla modelos cuyas dimensiones tengan el ancho mayor que el fondo.
-- En el plano 2D (`SceneObjects2DRenderer.ts`), cada vehículo muestra una barra y un chevrón sutil en su extremo frontal corto para identificar de un vistazo hacia dónde apunta la matrícula.
-- `evaluateVehicleLpr` proyecta el rayo cámara → vehículo sobre ese eje longitudinal evaluando tanto la placa frontal (`0°`) como la trasera (`180°`) en el rango `[0°, 90°]`:
-  - **De frente o por detrás:** `H ≈ 0°` → **LPR Apto** (si cumple píxeles y ángulo vertical).
-  - **De costado lateral:** `H ≈ 90°` → `plateWidthPx ≈ 0 px` → **LPR No Apto** con diagnóstico explícito (`"Ángulo horizontal XX° (máx. 30°)"`).
-
----
-
-## 4. Visibilidad Real y Oclusión 3D (`TargetVisibilityEvaluator.ts`)
-
-En escenarios arquitectónicos con múltiples habitaciones, pasillos y otros automóviles estacionados, estar dentro del cono geométrico de la cámara no significa que la cámara realmente vea el vehículo:
-
-- Antes de listar objetivos visibles en el visor **POV 3D** (`Viewport3DFrameHelper.ts`) o incluir vehículos en el **informe PDF/Word** (`buildProjectLprReportSummary`), `isTargetVisibleFromCamera` traza rayos 3D desde la lente hacia 6 puntos de muestreo (centro y perímetro) del objeto evaluado.
-- Se verifican tanto el **frustum horizontal y vertical** de la cámara como las intersecciones contra **muros opacos** (`wallType !== "vidrio"`) y **otros volúmenes 3D sólidos** (por ejemplo, otro carro parado delante bloqueando el paso visual), comparando en cada cruce la altura real del rayo visual frente a la altura del obstáculo (`blocker.heightM >= rayHeightAtT`).
-- Así se eliminan por completo los falsos positivos de muebles detrás de paredes o vehículos/personas tapados físicamente por otro vehículo.
-
----
-
-## 5. Flujo Completo de Extremo a Extremo
+## 2. Flujo Completo de Extremo a Extremo
 
 ```mermaid
 flowchart LR
-    A["Propiedades de Cámara (CameraLprSection)"] --> B["Estándar + Altura de placa (LprPlateStandards)"]
-    B --> C["Cálculo de Zona LPR (LprAnalysisEngine)"]
-    C --> D["Franja cian recortada en Plano 2D (LprZoneCanvasOverlay)"]
-    C --> E["Filtro de oclusión 3D real (TargetVisibilityEvaluator)"]
-    E --> F["Listado desplegable + Veredicto POV 3D (Viewport3DHud)"]
-    E --> G["Resumen en Backend + Tabla PDF/DOCX (lpr_report_section.py)"]
+    A["Catálogo (/catalogo): Datasheet + FPS + Shutter + HLC + Smart IR"] --> B["Propiedades Cámara (CameraLprSection): Estándar + Velocidad + Día/Noche"]
+    B --> C["Motor 4 Pilares (LprAnalysisEngine + LprHardwareAndMotionValidator)"]
+    C --> D["Plano 2D (LprZoneCanvasOverlay): Franja efectiva cian recortada"]
+    C --> E["Oclusión 3D (TargetVisibilityEvaluator) + Tarjeta Diagnóstico + Visor POV"]
+    E --> F["Persistencia MySQL + Reporte PDF/DOCX (lpr_report_section.py)"]
 ```
 
-### Archivos Clave del Módulo
+---
+
+## 3. Archivos Clave del Módulo
 
 | Capa | Archivo | Responsabilidad |
 | :--- | :--- | :--- |
-| **Dominio** | `frontend/src/domain/optics/LprPlateStandards.ts` | Estándares internacionales, umbrales (`130 px`, `30°`) y configuración resuelta |
-| **Dominio** | `frontend/src/domain/optics/LprAnalysisEngine.ts` | Cálculo de ventana efectiva LPR, veredicto por vehículo y resumen para reporte |
-| **Dominio** | `frontend/src/domain/optics/TargetVisibilityEvaluator.ts` | Verificación de frustum 3D y oclusión contra muros y objetos sólidos |
-| **Dominio** | `frontend/src/domain/geometry/SceneTransform3D.ts` | Unificación exacta de rotación 2D/3D y eje longitudinal del vehículo |
-| **Presentación 2D** | `frontend/src/presentation/components/2d-workspace/LprZoneCanvasOverlay.ts` | Dibujo de zona efectiva LPR sobre el plano 2D con recorte de oclusión |
-| **Presentación 2D** | `frontend/src/presentation/components/2d-workspace/SceneObjects2DRenderer.ts` | Huella 2D e indicador visual frontal de matrícula en vehículos |
-| **Presentación UI/3D** | `frontend/src/presentation/components/workspace-layout/CameraLprSection.tsx` | Controles de activación, estándar internacional y alertas ópticas |
-| **Presentación UI/3D** | `frontend/src/presentation/components/3d-workspace/Viewport3DHud.tsx` | Panel desplegable de detecciones visibles y dictamen LPR bajo el visor 3D |
-| **Reportes Python** | `backend-python/app/domain/builders/lpr_report_section.py` | Renderizado automático de la tabla de validación LPR en informes PDF y DOCX |
+| **Base de Datos** | `backend-node/prisma/schema.prisma` | Columnas de velocidad/iluminación y datasheet LPR (`maxFps`, `minShutterDenominator`, `supportsHlc`, `supportsSmartIr`, `lprProcessingMode`) |
+| **Dominio** | `frontend/src/domain/optics/LprPlateStandards.ts` | Estándares de placa, escenarios de velocidad y umbrales (`130 px`, `18 px car.`, `3 cuadros`, `20 mm` blur) |
+| **Dominio** | `frontend/src/domain/optics/LprHardwareAndMotionValidator.ts` | Validación de tránsito, cuadros capturados, shutter/blur y compatibilidad hardware día/noche |
+| **Dominio** | `frontend/src/domain/optics/LprAnalysisEngine.ts` | Orquestación de los 4 pilares, veredicto por vehículo visible y resumen para informe |
+| **Dominio** | `frontend/src/domain/optics/TargetVisibilityEvaluator.ts` | Visibilidad real 3D y oclusión contra muros opacos y otros vehículos |
+| **Presentación UI** | `frontend/src/presentation/components/workspace-layout/CameraLprSection.tsx` y `CameraLprDiagnosticsCard.tsx` | Configuración LPR y diagnóstico ejecutivo en vivo de los 4 pilares |
+| **Catálogo UI** | `frontend/src/presentation/components/catalog-page/CameraCatalogLprSpecsFields.tsx` | Edición de FPS, obturador mínimo, HLC, Smart IR y analítica ANPR Edge/VMS |
+| **Reportes Python** | `backend-python/app/domain/builders/lpr_report_section.py` | Sección LPR de 4 pilares en informes PDF y DOCX |

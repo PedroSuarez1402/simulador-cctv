@@ -3,17 +3,10 @@
 /**
  * Capa de Presentación - Catálogo: CameraCatalogTab
  * Responsabilidad Única (SRP): Orquestar la pestaña de Cámaras CCTV en /catalogo,
- * coordinando los 3 canales de ingreso (Formulario Técnico, Plantilla Excel .xlsx y
- * Extractor Inteligente de Datasheets PDF) con CameraCatalogTable y los modales de revisión.
+ * coordinando los canales de ingesta (CameraIngestionToolbar, CameraCatalogForm)
+ * con CameraCatalogTable y los modales de revisión Excel/Datasheet PDF.
  */
 import React, { useRef, useState } from "react";
-import {
-  Camera,
-  Download,
-  FileSpreadsheet,
-  FileText,
-  Upload,
-} from "lucide-react";
 import { CameraCatalogItem } from "@/domain/types";
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
 import {
@@ -22,7 +15,6 @@ import {
   DatasheetParseSummary,
   ExcelCatalogImportSummary,
 } from "@/infrastructure/api/CctvApiFacade";
-import { Button } from "@/presentation/components/ui";
 import {
   CameraCatalogForm,
   CameraFormState,
@@ -30,16 +22,23 @@ import {
   INITIAL_CAMERA_FORM_STATE,
 } from "./CameraCatalogForm";
 import { CameraCatalogTable } from "./CameraCatalogTable";
+import { CameraIngestionToolbar } from "./CameraIngestionToolbar";
 import { ExcelImportResultModal } from "./ExcelImportResultModal";
 import { DatasheetPreviewModal } from "./DatasheetPreviewModal";
 
 interface Props {
   catalog: CameraCatalogItem[];
-  onCatalogChanged: (
-    nextCatalog: CameraCatalogItem[],
-    updatedItem?: CameraCatalogItem
-  ) => void;
+  onCatalogChanged: (nextCatalog: CameraCatalogItem[], updatedItem?: CameraCatalogItem) => void;
   onNotify: (msg: string) => void;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(new Error("No se pudo leer el archivo seleccionado."));
+    reader.readAsDataURL(file);
+  });
 }
 
 export const CameraCatalogTab: React.FC<Props> = ({
@@ -54,32 +53,28 @@ export const CameraCatalogTab: React.FC<Props> = ({
     'Dahua, DH-IPC-HDBW3649E-S-IL, 6, 2.8, 1/2.7", 30\nHikvision, DS-2CD2143G2-I, 4, 2.8, 1/3", 30'
   );
 
-  // Estados Canal 2 (Excel .xlsx) y Canal 3 (Datasheet PDF)
   const excelInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const [isDownloadingExcel, setIsDownloadingExcel] = useState(false);
   const [isImportingExcel, setIsImportingExcel] = useState(false);
-  const [excelImportSummary, setExcelImportSummary] =
-    useState<ExcelCatalogImportSummary | null>(null);
-
+  const [excelImportSummary, setExcelImportSummary] = useState<ExcelCatalogImportSummary | null>(null);
   const [isParsingPdf, setIsParsingPdf] = useState(false);
   const [isConfirmingPdf, setIsConfirmingPdf] = useState(false);
   const [datasheetFilename, setDatasheetFilename] = useState("");
-  const [datasheetResult, setDatasheetResult] =
-    useState<DatasheetParseSummary | null>(null);
+  const [datasheetResult, setDatasheetResult] = useState<DatasheetParseSummary | null>(null);
 
   const handleSave = async () => {
     if (!form.brand.trim() || !form.model.trim()) return;
     setIsSaving(true);
     try {
       const parsedLens = parseLensSpec(form.lensSpec);
-      const offH = form.officialHfovDeg.trim()
-        ? parseFloat(form.officialHfovDeg)
-        : null;
-      const offV = form.officialVfovDeg.trim()
-        ? parseFloat(form.officialVfovDeg)
-        : null;
+      const offH = form.officialHfovDeg.trim() ? parseFloat(form.officialHfovDeg) : null;
+      const offV = form.officialVfovDeg.trim() ? parseFloat(form.officialVfovDeg) : null;
       const wdr = form.wdrDb.trim() ? parseInt(form.wdrDb, 10) : null;
+      const maxFps = form.maxFps.trim() ? parseInt(form.maxFps, 10) : null;
+      const shutterDenom = form.minShutterDenominator.trim()
+        ? parseInt(form.minShutterDenominator, 10)
+        : null;
 
       const { item, syncedCameras } = await CctvApiFacade.saveCatalogItem({
         id: form.id,
@@ -103,16 +98,19 @@ export const CameraCatalogTab: React.FC<Props> = ({
         irRangeM: form.irRangeM,
         defaultReachM: form.defaultReachM,
         wdrDb: Number.isFinite(wdr) ? wdr : null,
+        maxFps: typeof maxFps === "number" && Number.isFinite(maxFps) ? maxFps : null,
+        minShutterDenominator:
+          typeof shutterDenom === "number" && Number.isFinite(shutterDenom) ? shutterDenom : null,
+        supportsHlc: form.supportsHlc,
+        supportsSmartIr: form.supportsSmartIr,
+        lprProcessingMode: form.lprProcessingMode,
         ipRating: form.ipRating.trim() || null,
         ikRating: form.ikRating.trim() || null,
         powerSpec: form.powerSpec.trim() || null,
       });
 
       const exists = catalog.some((c) => c.id === item.id);
-      const next = exists
-        ? catalog.map((c) => (c.id === item.id ? item : c))
-        : [...catalog, item];
-
+      const next = exists ? catalog.map((c) => (c.id === item.id ? item : c)) : [...catalog, item];
       onCatalogChanged(next, item);
       setForm(INITIAL_CAMERA_FORM_STATE);
       onNotify(
@@ -131,9 +129,7 @@ export const CameraCatalogTab: React.FC<Props> = ({
     try {
       await CctvApiFacade.deleteCatalogItem(item.id);
       onCatalogChanged(catalog.filter((c) => c.id !== item.id));
-      if (form.id === item.id) {
-        setForm(INITIAL_CAMERA_FORM_STATE);
-      }
+      if (form.id === item.id) setForm(INITIAL_CAMERA_FORM_STATE);
       onNotify(`Cámara ${item.brand} ${item.model} eliminada del catálogo.`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "No se pudo eliminar el modelo");
@@ -146,10 +142,8 @@ export const CameraCatalogTab: React.FC<Props> = ({
       await handleDelete(items[0]);
       return;
     }
-
     const deletedIds = new Set<string>();
     let failedCount = 0;
-
     for (const item of items) {
       try {
         await CctvApiFacade.deleteCatalogItem(item.id);
@@ -158,21 +152,15 @@ export const CameraCatalogTab: React.FC<Props> = ({
         failedCount++;
       }
     }
-
     if (deletedIds.size > 0) {
       onCatalogChanged(catalog.filter((c) => !deletedIds.has(c.id)));
-      if (form.id && deletedIds.has(form.id)) {
-        setForm(INITIAL_CAMERA_FORM_STATE);
-      }
+      if (form.id && deletedIds.has(form.id)) setForm(INITIAL_CAMERA_FORM_STATE);
     }
-
-    if (failedCount === 0) {
-      onNotify(`${deletedIds.size} cámaras eliminadas del catálogo.`);
-    } else {
-      onNotify(
-        `Se eliminaron ${deletedIds.size} cámaras; ${failedCount} no pudieron eliminarse.`
-      );
-    }
+    onNotify(
+      failedCount === 0
+        ? `${deletedIds.size} cámaras eliminadas del catálogo.`
+        : `Se eliminaron ${deletedIds.size} cámaras; ${failedCount} no pudieron eliminarse.`
+    );
   };
 
   const handleImportCsv = async () => {
@@ -180,8 +168,7 @@ export const CameraCatalogTab: React.FC<Props> = ({
     setIsSaving(true);
     try {
       const imported = await CctvApiFacade.importCatalogCsv(csvText);
-      const refreshed = await CctvApiFacade.fetchCatalog();
-      onCatalogChanged(refreshed);
+      onCatalogChanged(await CctvApiFacade.fetchCatalog());
       setShowCsvPanel(false);
       onNotify(`Se importaron ${imported.length} modelos de cámaras al catálogo global.`);
     } catch (err) {
@@ -197,97 +184,61 @@ export const CameraCatalogTab: React.FC<Props> = ({
       await CctvApiFacade.downloadCatalogExcelTemplate();
       onNotify("Plantilla Excel (.xlsx) descargada con éxito.");
     } catch (err) {
-      onNotify(
-        err instanceof Error
-          ? err.message
-          : "No se pudo descargar la plantilla Excel"
-      );
+      onNotify(err instanceof Error ? err.message : "No se pudo descargar la plantilla Excel");
     } finally {
       setIsDownloadingExcel(false);
     }
   };
 
-  const handleExcelFileSelected = (file: File) => {
+  const handleExcelFileSelected = async (file: File) => {
     if (!file.name.toLowerCase().endsWith(".xlsx")) {
       onNotify("Por favor selecciona un archivo Excel con extensión .xlsx");
       return;
     }
     setIsImportingExcel(true);
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const base64 = typeof reader.result === "string" ? reader.result : "";
-      if (!base64) {
-        setIsImportingExcel(false);
-        return;
-      }
-      try {
-        const summary = await CctvApiFacade.importCatalogExcel(base64);
-        const refreshed = await CctvApiFacade.fetchCatalog();
-        onCatalogChanged(refreshed);
-        setExcelImportSummary(summary);
-        onNotify(
-          `Excel procesado: ${summary.createdCount} creadas, ${summary.updatedCount} actualizadas, ${summary.errorCount} con error.`
-        );
-      } catch (err) {
-        onNotify(
-          err instanceof Error ? err.message : "Error importando archivo Excel"
-        );
-      } finally {
-        setIsImportingExcel(false);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const base64 = await readFileAsDataUrl(file);
+      if (!base64) return;
+      const summary = await CctvApiFacade.importCatalogExcel(base64);
+      onCatalogChanged(await CctvApiFacade.fetchCatalog());
+      setExcelImportSummary(summary);
+      onNotify(
+        `Excel procesado: ${summary.createdCount} creadas, ${summary.updatedCount} actualizadas, ${summary.errorCount} con error.`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Error importando archivo Excel");
+    } finally {
+      setIsImportingExcel(false);
+    }
   };
 
-  const handlePdfDatasheetSelected = (file: File) => {
+  const handlePdfDatasheetSelected = async (file: File) => {
     if (!file.name.toLowerCase().endsWith(".pdf")) {
       onNotify("Por favor selecciona una hoja de datos en formato .pdf");
       return;
     }
     setIsParsingPdf(true);
     setDatasheetFilename(file.name);
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const base64 = typeof reader.result === "string" ? reader.result : "";
-      if (!base64) {
-        setIsParsingPdf(false);
-        return;
-      }
-      try {
-        const parsed = await CctvApiFacade.parseCatalogDatasheetPdf(
-          base64,
-          file.name
-        );
-        setDatasheetResult(parsed);
-      } catch (err) {
-        onNotify(
-          err instanceof Error
-            ? err.message
-            : "Error analizando Datasheet PDF en el motor Python"
-        );
-      } finally {
-        setIsParsingPdf(false);
-      }
-    };
-    reader.readAsDataURL(file);
+    try {
+      const base64 = await readFileAsDataUrl(file);
+      if (!base64) return;
+      setDatasheetResult(await CctvApiFacade.parseCatalogDatasheetPdf(base64, file.name));
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Error analizando Datasheet PDF en el motor Python");
+    } finally {
+      setIsParsingPdf(false);
+    }
   };
 
-  const handleConfirmDatasheetCandidates = async (
-    selectedCandidates: DatasheetCandidateDto[]
-  ) => {
+  const handleConfirmDatasheetCandidates = async (selectedCandidates: DatasheetCandidateDto[]) => {
     if (selectedCandidates.length === 0) return;
     setIsConfirmingPdf(true);
     try {
       let lastSaved: CameraCatalogItem | undefined;
       for (const cand of selectedCandidates) {
         const existing = catalog.find((item) => {
-          if (
-            cand.partNumber &&
-            item.partNumber &&
-            item.partNumber.trim().toLowerCase() ===
-              cand.partNumber.trim().toLowerCase()
-          ) {
-            return true;
+          if (cand.partNumber && item.partNumber) {
+            return item.partNumber.trim().toLowerCase() === cand.partNumber.trim().toLowerCase();
           }
           return (
             item.brand.trim().toLowerCase() === cand.brand.trim().toLowerCase() &&
@@ -295,7 +246,6 @@ export const CameraCatalogTab: React.FC<Props> = ({
             Math.abs(item.defaultFocalMm - cand.defaultFocalMm) < 0.08
           );
         });
-
         const { item } = await CctvApiFacade.saveCatalogItem({
           id: existing?.id,
           brand: cand.brand,
@@ -324,19 +274,11 @@ export const CameraCatalogTab: React.FC<Props> = ({
         });
         lastSaved = item;
       }
-
-      const refreshed = await CctvApiFacade.fetchCatalog();
-      onCatalogChanged(refreshed, lastSaved);
+      onCatalogChanged(await CctvApiFacade.fetchCatalog(), lastSaved);
       setDatasheetResult(null);
-      onNotify(
-        `Se guardaron ${selectedCandidates.length} variante(s) desde el Datasheet PDF en el catálogo global.`
-      );
+      onNotify(`Se guardaron ${selectedCandidates.length} variante(s) desde el Datasheet PDF en el catálogo global.`);
     } catch (err) {
-      onNotify(
-        err instanceof Error
-          ? err.message
-          : "Error guardando variantes del Datasheet PDF"
-      );
+      onNotify(err instanceof Error ? err.message : "Error guardando variantes del Datasheet PDF");
     } finally {
       setIsConfirmingPdf(false);
     }
@@ -345,138 +287,44 @@ export const CameraCatalogTab: React.FC<Props> = ({
   return (
     <>
       <div className="space-y-5">
-      {/* Barra de Acciones de Ingesta (3 Canales Activos: Manual/CSV, Plantilla Excel .xlsx y Datasheet PDF) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-2xs">
-        <div className="flex items-center gap-2 text-xs text-slate-600">
-          <Camera className="h-4 w-4 text-[#005BAA]" />
-          <span className="font-semibold text-slate-800">
-            Canales de Ingesta Profesional:
-          </span>
-          <span>
-            Formulario Técnico · Plantilla Excel (.xlsx) · Extractor Inteligente de Datasheets PDF
-          </span>
-        </div>
+        <CameraIngestionToolbar
+          excelInputRef={excelInputRef}
+          pdfInputRef={pdfInputRef}
+          isDownloadingExcel={isDownloadingExcel}
+          isImportingExcel={isImportingExcel}
+          isParsingPdf={isParsingPdf}
+          isSavingCsv={isSaving}
+          showCsvPanel={showCsvPanel}
+          csvText={csvText}
+          onDownloadExcelTemplate={handleDownloadExcelTemplate}
+          onExcelFileSelected={(file) => void handleExcelFileSelected(file)}
+          onPdfDatasheetSelected={(file) => void handlePdfDatasheetSelected(file)}
+          onToggleCsvPanel={() => setShowCsvPanel((v) => !v)}
+          onChangeCsvText={setCsvText}
+          onImportCsv={() => void handleImportCsv()}
+        />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={excelInputRef}
-            type="file"
-            accept=".xlsx"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) handleExcelFileSelected(file);
-              e.target.value = "";
-            }}
-          />
-          <input
-            ref={pdfInputRef}
-            type="file"
-            accept=".pdf,application/pdf"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) handlePdfDatasheetSelected(file);
-              e.target.value = "";
-            }}
-          />
+        <CameraCatalogForm
+          form={form}
+          isSaving={isSaving}
+          onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+          onSubmit={() => void handleSave()}
+          onReset={() => setForm(INITIAL_CAMERA_FORM_STATE)}
+        />
 
-          <Button
-            variant="outline"
-            size="sm"
-            isLoading={isDownloadingExcel}
-            onClick={handleDownloadExcelTemplate}
-            icon={<Download className="h-3.5 w-3.5 text-emerald-700" />}
-          >
-            Descargar Plantilla Excel
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            isLoading={isImportingExcel}
-            onClick={() => excelInputRef.current?.click()}
-            icon={<FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />}
-          >
-            Importar Excel (.xlsx)
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            isLoading={isParsingPdf}
-            onClick={() => pdfInputRef.current?.click()}
-            icon={<FileText className="h-3.5 w-3.5" />}
-          >
-            Extraer de Datasheet PDF
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowCsvPanel((v) => !v)}
-            icon={<Upload className="h-3.5 w-3.5 text-slate-600" />}
-          >
-            CSV
-          </Button>
-        </div>
+        <CameraCatalogTable
+          catalog={catalog}
+          editingCameraId={form.id}
+          onEditCamera={(item) => {
+            setForm(cameraItemToFormState(item));
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onDeleteCamera={handleDelete}
+          onDeleteManyCameras={handleDeleteMany}
+        />
       </div>
 
-      {showCsvPanel && (
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 shadow-2xs">
-          <div className="mb-2 flex items-center justify-between text-xs">
-            <span className="font-bold text-slate-800">
-              Importación Masiva CSV (Formato: Marca, Modelo, Megapixeles, Lente_mm, Sensor, Alcance_m)
-            </span>
-            <Button variant="ghost" size="xs" onClick={() => setShowCsvPanel(false)}>
-              Cerrar
-            </Button>
-          </div>
-          <textarea
-            rows={3}
-            value={csvText}
-            onChange={(e) => setCsvText(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white p-2.5 font-mono text-xs text-slate-800 focus:border-[#005BAA] focus:outline-none"
-          />
-          <div className="mt-2 flex justify-end">
-            <Button
-              variant="primary"
-              size="sm"
-              isLoading={isSaving}
-              onClick={handleImportCsv}
-            >
-              Procesar y Guardar Lote CSV
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Formulario Técnico con Simulación Óptica en Vivo */}
-      <CameraCatalogForm
-        form={form}
-        isSaving={isSaving}
-        onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
-        onSubmit={handleSave}
-        onReset={() => setForm(INITIAL_CAMERA_FORM_STATE)}
-      />
-
-      {/* Tabla Filtrable de Cámaras (Subcomponente SRP) */}
-      <CameraCatalogTable
-        catalog={catalog}
-        editingCameraId={form.id}
-        onEditCamera={(item) => {
-          setForm(cameraItemToFormState(item));
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }}
-        onDeleteCamera={handleDelete}
-        onDeleteManyCameras={handleDeleteMany}
-      />
-      </div>
-
-      {/* Modal de Resultados de Importación Excel (.xlsx) */}
-      <ExcelImportResultModal
-        summary={excelImportSummary}
-        onClose={() => setExcelImportSummary(null)}
-      />
-
-      {/* Modal de Revisión Obligatoria de Variantes extraídas de Datasheet PDF */}
+      <ExcelImportResultModal summary={excelImportSummary} onClose={() => setExcelImportSummary(null)} />
       <DatasheetPreviewModal
         isOpen={datasheetResult !== null}
         filename={datasheetFilename}

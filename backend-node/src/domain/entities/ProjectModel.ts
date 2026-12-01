@@ -26,6 +26,14 @@ export interface PlacedCamera {
   lprCustomPlateWidthMm?: number | null;
   lprCustomPlateHeightMm?: number | null;
   lprPlateHeightM?: number | null;
+  lprSpeedScenario?: string | null;
+  lprDesignSpeedKmh?: number | null;
+  lprLightingCondition?: string | null;
+  maxFps?: number | null;
+  minShutterDenominator?: number | null;
+  supportsHlc?: boolean | null;
+  supportsSmartIr?: boolean | null;
+  lprProcessingMode?: string | null;
 }
 
 export type WallShapeType = "line" | "rect" | "cyl" | "poly";

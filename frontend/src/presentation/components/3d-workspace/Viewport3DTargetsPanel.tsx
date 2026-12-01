@@ -142,7 +142,7 @@ export const Viewport3DTargetsPanel: React.FC<Viewport3DTargetsPanelProps> = ({
                       <span className="font-normal">
                         {lpr.verdict === "NO_APTO"
                           ? lpr.shortReason
-                          : `${lpr.plateWidthPx} px en placa • V: ${lpr.verticalAngleDeg}° • H: ${lpr.horizontalAngleDeg}°`}
+                          : `${lpr.plateWidthPx}×${lpr.charHeightPx}px • V:${lpr.verticalAngleDeg}° • H:${lpr.horizontalAngleDeg}°`}
                       </span>
                     </span>
                   )}

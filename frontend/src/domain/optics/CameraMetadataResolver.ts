@@ -10,6 +10,7 @@ import {
   CameraCategoryType,
   CameraLensType,
   DEFAULT_LOCAL_CATALOG,
+  LprProcessingMode,
   PlacedCamera,
 } from "../types";
 import {
@@ -57,6 +58,11 @@ export interface ResolvedCameraSpecs {
   officialVfovDeg: number | null;
   irRangeM: number | null;
   wdrDb: number | null;
+  maxFps: number;
+  minShutterDenominator: number;
+  supportsHlc: boolean;
+  supportsSmartIr: boolean;
+  lprProcessingMode: LprProcessingMode;
   ipRating: string | null;
   ikRating: string | null;
   powerSpec: string | null;
@@ -243,6 +249,34 @@ export function resolvePlacedCameraSpecs(
     inferSensorLabelFromMm(camera.sensorWidthMm);
 
   const irVal = camera.irRangeM ?? ref?.irRangeM ?? null;
+  const isDedicatedLprModel =
+    category === "box" ||
+    /\b(lpr|anpr|itc\d|deepinview|ids-2cd7|telelpr)\b/i.test(`${brand} ${model}`);
+
+  const maxFpsRaw = camera.maxFps ?? ref?.maxFps ?? null;
+  const maxFps =
+    typeof maxFpsRaw === "number" && maxFpsRaw > 0
+      ? Math.round(maxFpsRaw)
+      : isDedicatedLprModel
+        ? 60
+        : 25;
+
+  const shutterRaw = camera.minShutterDenominator ?? ref?.minShutterDenominator ?? null;
+  const minShutterDenominator =
+    typeof shutterRaw === "number" && shutterRaw > 0
+      ? Math.round(shutterRaw)
+      : isDedicatedLprModel
+        ? 10000
+        : 1000;
+
+  const supportsHlc =
+    camera.supportsHlc ?? ref?.supportsHlc ?? isDedicatedLprModel;
+  const supportsSmartIr =
+    camera.supportsSmartIr ?? ref?.supportsSmartIr ?? isDedicatedLprModel;
+  const lprProcessingMode: LprProcessingMode =
+    camera.lprProcessingMode ??
+    ref?.lprProcessingMode ??
+    (isDedicatedLprModel ? "edge_anpr" : "vms_server");
 
   return {
     brand,
@@ -266,6 +300,11 @@ export function resolvePlacedCameraSpecs(
     officialVfovDeg: camera.officialVfovDeg ?? ref?.officialVfovDeg ?? null,
     irRangeM: typeof irVal === "number" && irVal > 0 ? irVal : null,
     wdrDb: camera.wdrDb ?? ref?.wdrDb ?? null,
+    maxFps,
+    minShutterDenominator,
+    supportsHlc: Boolean(supportsHlc),
+    supportsSmartIr: Boolean(supportsSmartIr),
+    lprProcessingMode,
     ipRating: camera.ipRating ?? ref?.ipRating ?? null,
     ikRating: camera.ikRating ?? ref?.ikRating ?? null,
     powerSpec: camera.powerSpec ?? ref?.powerSpec ?? null,

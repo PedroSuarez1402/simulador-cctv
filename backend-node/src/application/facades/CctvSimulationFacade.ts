@@ -162,6 +162,16 @@ export class CctvSimulationFacade {
         irRangeM: payload.irRangeM ?? payload.defaultReachM ?? 30,
         defaultReachM: payload.defaultReachM ?? 25,
         wdrDb: typeof payload.wdrDb === "number" ? payload.wdrDb : null,
+        maxFps: typeof payload.maxFps === "number" ? payload.maxFps : null,
+        minShutterDenominator:
+          typeof payload.minShutterDenominator === "number"
+            ? payload.minShutterDenominator
+            : null,
+        supportsHlc:
+          typeof payload.supportsHlc === "boolean" ? payload.supportsHlc : null,
+        supportsSmartIr:
+          typeof payload.supportsSmartIr === "boolean" ? payload.supportsSmartIr : null,
+        lprProcessingMode: payload.lprProcessingMode ?? null,
         ipRating: payload.ipRating?.trim() || null,
         ikRating: payload.ikRating?.trim() || null,
         powerSpec: payload.powerSpec?.trim() || null,

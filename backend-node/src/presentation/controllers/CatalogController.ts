@@ -39,6 +39,14 @@ export const catalogSchema = z.object({
   irRangeM: z.number().min(0).max(1000).optional(),
   defaultReachM: z.number().min(2).max(500).default(25),
   wdrDb: z.number().int().min(0).max(200).nullable().optional(),
+  maxFps: z.number().int().min(1).max(240).nullable().optional(),
+  minShutterDenominator: z.number().int().min(30).max(100000).nullable().optional(),
+  supportsHlc: z.boolean().nullable().optional(),
+  supportsSmartIr: z.boolean().nullable().optional(),
+  lprProcessingMode: z
+    .enum(["none", "vms_server", "edge_anpr"])
+    .nullable()
+    .optional(),
   ipRating: z.string().nullable().optional(),
   ikRating: z.string().nullable().optional(),
   powerSpec: z.string().nullable().optional(),
