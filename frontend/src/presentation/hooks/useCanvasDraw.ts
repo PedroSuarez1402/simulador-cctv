@@ -46,6 +46,7 @@ export type ActiveToolMode =
 
 export interface CanvasLayerVisibility {
   doriCones: boolean;
+  occlusionShadows: boolean;
   lprZones: boolean;
   cameraLabels: boolean;
   objectLabels: boolean;
@@ -55,6 +56,7 @@ export interface CanvasLayerVisibility {
 
 export const DEFAULT_CANVAS_LAYERS: CanvasLayerVisibility = {
   doriCones: true,
+  occlusionShadows: false,
   lprZones: true,
   cameraLabels: true,
   objectLabels: false,
@@ -222,6 +224,7 @@ export function renderCompleteScene2D(
     analyses,
     selected,
     showAllDoriCones: layers.doriCones && showAllDoriCones,
+    showOcclusionShadows: layers.occlusionShadows,
     showCameraLabels: layers.cameraLabels,
     scale,
     zoom,

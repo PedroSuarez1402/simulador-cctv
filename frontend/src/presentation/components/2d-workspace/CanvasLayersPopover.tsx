@@ -12,6 +12,7 @@ import {
   Box,
   Camera,
   ExternalLink,
+  EyeOff,
   Layers,
   Minimize2,
   Monitor,
@@ -39,7 +40,14 @@ const LAYER_ITEMS: Array<{
   {
     key: "doriCones",
     label: "Conos DORI",
+    hint: "Oculto: muestra solo cámara activa",
     icon: <Radar className="h-3.5 w-3.5 text-sky-600" />,
+  },
+  {
+    key: "occlusionShadows",
+    label: "Sombras de oclusión",
+    hint: "Solo cámara seleccionada (área tras muros)",
+    icon: <EyeOff className="h-3.5 w-3.5 text-slate-500" />,
   },
   {
     key: "lprZones",

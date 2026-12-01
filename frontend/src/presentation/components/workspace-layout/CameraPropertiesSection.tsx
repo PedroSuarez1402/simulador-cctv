@@ -296,8 +296,10 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = (
       <CameraSpecsModal
         isOpen={isSpecsModalOpen}
         camera={camera}
+        catalog={catalog}
         specs={resolvedSpecs}
         analysis={cameraAnalysis}
+        onUpdateCamera={onUpdateCamera}
         onClose={() => setIsSpecsModalOpen(false)}
       />
     </div>

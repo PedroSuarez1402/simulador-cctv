@@ -1,19 +1,19 @@
 /**
  * Capa de Presentación - Espacio 2D: CameraMarkers
- * Responsabilidad Única (SRP): Renderizar conos ópticos y anillos circulares 360° (Fisheye cenital),
- * sectores concéntricos DORI, sombras de oclusión, zonas ciegas, iconos 2D diferenciados por
- * categoría (`dome | bullet | turret | ptz | fisheye | multisensor | box`) y asas de puntería.
+ * Responsabilidad Única (SRP): Renderizar en pasadas ordenadas las sombras de oclusión
+ * opcionales (solo cámara activa), los polígonos visibles DORI sin interferencia mutua,
+ * los glifos 2D de cámara por categoría y el asa de puntería de la cámara seleccionada.
  */
 import {
   CameraAnalysisResult,
   CameraCatalogItem,
-  CameraCategoryType,
   PlacedCamera,
 } from "@/domain/types";
 import {
   getFisheyeCoverageMode,
   resolvePlacedCameraSpecs,
 } from "@/domain/optics/CameraMetadataResolver";
+import { drawCategoryCameraGlyph2D } from "./CameraGlyph2DRenderer";
 
 export interface SelectedCameraEntityRef {
   kind: "camera" | "wall" | "object";
@@ -26,12 +26,13 @@ export interface DrawCameraMarkersOptions {
   analyses: Record<string, CameraAnalysisResult>;
   selected: SelectedCameraEntityRef | null;
   showAllDoriCones: boolean;
+  showOcclusionShadows?: boolean;
   showCameraLabels?: boolean;
   scale: number;
   zoom: number;
   planW: number;
   planH: number;
-  bgImage: HTMLImageElement | null;
+  bgImage?: HTMLImageElement | null;
 }
 
 function createLocalHatchPattern(
@@ -56,84 +57,19 @@ function createLocalHatchPattern(
   return ctx.createPattern(tile, "repeat");
 }
 
-function drawCategoryCameraGlyph2D(
+function tracePolygonPath(
   ctx: CanvasRenderingContext2D,
-  category: CameraCategoryType,
-  zenithal360: boolean,
-  isSelected: boolean,
-  zoom: number
+  points: Array<[number, number]>,
+  m2px: (m: number) => number
 ): void {
-  const fillPrimary = isSelected ? "#0284c7" : "#0f172a";
-
-  if (category === "fisheye") {
-    ctx.fillStyle = fillPrimary;
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 2 / zoom;
-    ctx.beginPath();
-    ctx.arc(0, 0, 8.5 / zoom, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#38bdf8";
-    ctx.beginPath();
-    ctx.arc(0, 0, 4.2 / zoom, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (!zenithal360) {
-      ctx.fillStyle = "#e0f2fe";
-      ctx.beginPath();
-      ctx.arc(5.5 / zoom, 0, 1.8 / zoom, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    return;
-  }
-
-  if (category === "dome" || category === "turret" || category === "ptz") {
-    ctx.fillStyle = fillPrimary;
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 2 / zoom;
-    ctx.beginPath();
-    ctx.arc(0, 0, 8 / zoom, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = category === "ptz" ? "#f59e0b" : "#38bdf8";
-    ctx.beginPath();
-    ctx.arc(3.5 / zoom, 0, 3.2 / zoom, -Math.PI * 0.45, Math.PI * 0.45);
-    ctx.closePath();
-    ctx.fill();
-    return;
-  }
-
-  if (category === "multisensor") {
-    ctx.fillStyle = fillPrimary;
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 2 / zoom;
-    ctx.beginPath();
-    ctx.roundRect(-7 / zoom, -9.5 / zoom, 13 / zoom, 19 / zoom, 6 / zoom);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#38bdf8";
-    for (const offsetY of [-5, 0, 5]) {
-      ctx.beginPath();
-      ctx.arc(4.2 / zoom, offsetY / zoom, 1.8 / zoom, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    return;
-  }
-
-  // bullet | box
-  ctx.fillStyle = fillPrimary;
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 2 / zoom;
-  ctx.beginPath();
-  ctx.roundRect(-9 / zoom, -6.5 / zoom, 15 / zoom, 13 / zoom, 3 / zoom);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = "#38bdf8";
-  ctx.fillRect(6 / zoom, -4 / zoom, 5 / zoom, 8 / zoom);
+  if (points.length === 0) return;
+  points.forEach(([mx, my], idx) => {
+    const px = m2px(mx);
+    const py = m2px(my);
+    if (idx === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
 }
 
 export function drawCameraMarkers(
@@ -146,32 +82,75 @@ export function drawCameraMarkers(
     analyses,
     selected,
     showAllDoriCones,
+    showOcclusionShadows = false,
     scale,
     zoom,
     planW,
     planH,
-    bgImage,
   } = opts;
   const m2px = (m: number) => m * scale;
 
-  const shadowHatch = createLocalHatchPattern(
-    ctx,
-    "rgba(15, 23, 42, 0.32)",
-    "rgba(15, 23, 42, 0.10)"
-  );
+  const selectedCameraId = selected?.kind === "camera" ? selected.id : null;
+
   const deadZoneHatch = createLocalHatchPattern(
     ctx,
     "rgba(185, 28, 28, 0.42)",
     "rgba(239, 68, 68, 0.12)"
   );
 
-  // 1. Zonas DORI (abanico direccional o círculo 360° Fisheye cenital), sombras y puntos ciegos
-  for (const cam of cameras) {
-    const isCamSelected = selected?.kind === "camera" && selected.id === cam.id;
+  // Pasada 1: Sombra de oclusión opcional (exclusivamente para la cámara seleccionada,
+  // usando fill "evenodd" recortado al plano para no invadir otras habitaciones ni borrar conos).
+  if (showOcclusionShadows && selectedCameraId) {
+    const selectedCam = cameras.find((c) => c.id === selectedCameraId);
+    const selectedAnalysis = selectedCam ? analyses[selectedCam.id] : undefined;
+    if (
+      selectedCam &&
+      selectedAnalysis &&
+      selectedAnalysis.occludedAreaRatio > 0.005 &&
+      selectedAnalysis.unoccludedConeM.length >= 3
+    ) {
+      const shadowHatch = createLocalHatchPattern(
+        ctx,
+        "rgba(15, 23, 42, 0.22)",
+        "rgba(15, 23, 42, 0.06)"
+      );
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, planW, planH);
+      ctx.clip();
+
+      ctx.beginPath();
+      tracePolygonPath(ctx, selectedAnalysis.unoccludedConeM, m2px);
+      if (selectedAnalysis.visibilityPolygonM.length >= 3) {
+        tracePolygonPath(ctx, selectedAnalysis.visibilityPolygonM, m2px);
+      }
+      ctx.fillStyle = shadowHatch ?? "rgba(15, 23, 42, 0.10)";
+      ctx.fill("evenodd");
+
+      ctx.beginPath();
+      tracePolygonPath(ctx, selectedAnalysis.unoccludedConeM, m2px);
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.20)";
+      ctx.setLineDash([5 / zoom, 4 / zoom]);
+      ctx.lineWidth = 1.1 / zoom;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Pasada 2: Conos DORI estrictamente recortados por `visibilityPolygonM` (muros opacos).
+  // Se dibujan primero las cámaras secundarias y al final la seleccionada, sin repintar fondo.
+  const orderedCameras = [...cameras].sort((a, b) => {
+    if (a.id === selectedCameraId) return 1;
+    if (b.id === selectedCameraId) return -1;
+    return 0;
+  });
+
+  for (const cam of orderedCameras) {
+    const isCamSelected = selectedCameraId === cam.id;
     if (!showAllDoriCones && !isCamSelected) continue;
 
     const analysis = analyses[cam.id];
-    if (!analysis) continue;
+    if (!analysis || analysis.visibilityPolygonM.length < 3) continue;
 
     const specs = resolvePlacedCameraSpecs(cam, catalog);
     const fisheyeMode = getFisheyeCoverageMode(cam, specs.category, catalog);
@@ -184,117 +163,87 @@ export function drawCameraMarkers(
     const halfFov = wall180 ? Math.PI / 2 : ((analysis.hfovDeg * Math.PI) / 180) * 0.5;
     const startAng = panRad - halfFov;
     const endAng = panRad + halfFov;
-    const alphaMul = isCamSelected ? 1.0 : 0.65;
+    const alphaMul = selectedCameraId ? (isCamSelected ? 1.0 : 0.45) : 0.72;
 
-    if (analysis.occludedAreaRatio > 0.005 && analysis.unoccludedConeM.length >= 3) {
-      ctx.save();
-      ctx.beginPath();
-      analysis.unoccludedConeM.forEach(([mx, my], idx) => {
-        if (idx === 0) ctx.moveTo(m2px(mx), m2px(my));
-        else ctx.lineTo(m2px(mx), m2px(my));
-      });
-      ctx.closePath();
-      ctx.fillStyle = shadowHatch ?? "rgba(15, 23, 42, 0.14)";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(15, 23, 42, 0.24)";
-      ctx.setLineDash([5 / zoom, 4 / zoom]);
-      ctx.lineWidth = 1.2 / zoom;
-      ctx.stroke();
-      ctx.restore();
-    }
+    ctx.save();
+    ctx.beginPath();
+    tracePolygonPath(ctx, analysis.visibilityPolygonM, m2px);
+    ctx.clip();
 
-    if (analysis.visibilityPolygonM.length >= 3) {
-      ctx.save();
-      ctx.beginPath();
-      analysis.visibilityPolygonM.forEach(([mx, my], idx) => {
-        if (idx === 0) ctx.moveTo(m2px(mx), m2px(my));
-        else ctx.lineTo(m2px(mx), m2px(my));
-      });
-      ctx.closePath();
-      ctx.clip();
+    const doriRgba: Record<string, string> = {
+      detection: `rgba(59, 130, 246, ${0.13 * alphaMul})`,
+      observation: `rgba(16, 185, 129, ${0.16 * alphaMul})`,
+      recognition: `rgba(245, 158, 11, ${0.19 * alphaMul})`,
+      identification: `rgba(239, 68, 68, ${0.22 * alphaMul})`,
+    };
 
-      if (bgImage && bgImage.complete && bgImage.naturalWidth > 0) {
-        ctx.drawImage(bgImage, 0, 0, planW, planH);
-      } else {
-        ctx.fillStyle = "#f8fafc";
-        ctx.fillRect(0, 0, planW, planH);
-      }
+    const orderedBands = [...analysis.doriBands].reverse();
+    for (const band of orderedBands) {
+      if (band.endM <= band.startM + 0.01) continue;
+      const rInner = m2px(band.startM);
+      const rOuter = m2px(band.endM);
 
-      const doriRgba: Record<string, string> = {
-        detection: `rgba(59, 130, 246, ${0.13 * alphaMul})`,
-        observation: `rgba(16, 185, 129, ${0.16 * alphaMul})`,
-        recognition: `rgba(245, 158, 11, ${0.19 * alphaMul})`,
-        identification: `rgba(239, 68, 68, ${0.22 * alphaMul})`,
-      };
-
-      const ordered = [...analysis.doriBands].reverse();
-      for (const band of ordered) {
-        if (band.endM <= band.startM + 0.01) continue;
-        const rInner = m2px(band.startM);
-        const rOuter = m2px(band.endM);
-
-        if (zenithal360) {
-          ctx.beginPath();
-          ctx.arc(cx, cy, rOuter, 0, Math.PI * 2, false);
-          if (rInner > 0.5) {
-            ctx.moveTo(cx + rInner, cy);
-            ctx.arc(cx, cy, rInner, 0, Math.PI * 2, true);
-          }
-          ctx.fillStyle = doriRgba[band.level] ?? "rgba(59, 130, 246, 0.12)";
-          ctx.fill("evenodd");
-
-          ctx.beginPath();
-          ctx.arc(cx, cy, rOuter, 0, Math.PI * 2, false);
-          ctx.strokeStyle = band.colorHex;
-          ctx.lineWidth = (isCamSelected ? 1.6 : 1.0) / zoom;
-          ctx.stroke();
-        } else {
-          ctx.beginPath();
-          ctx.arc(cx, cy, rOuter, startAng, endAng, false);
-          ctx.arc(cx, cy, rInner, endAng, startAng, true);
-          ctx.closePath();
-          ctx.fillStyle = doriRgba[band.level] ?? "rgba(59, 130, 246, 0.12)";
-          ctx.fill();
-
-          ctx.beginPath();
-          ctx.arc(cx, cy, rOuter, startAng, endAng, false);
-          ctx.strokeStyle = band.colorHex;
-          ctx.lineWidth = (isCamSelected ? 1.6 : 1.0) / zoom;
-          ctx.stroke();
-        }
-      }
-
-      if (!zenithal360 && !wall180 && analysis.deadZoneM > 0.05) {
+      if (zenithal360) {
         ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.arc(cx, cy, m2px(analysis.deadZoneM), startAng, endAng, false);
-        ctx.closePath();
-        ctx.fillStyle = deadZoneHatch ?? "rgba(185, 28, 28, 0.18)";
-        ctx.fill();
-        ctx.strokeStyle = "#b91c1c";
-        ctx.lineWidth = 1.4 / zoom;
+        ctx.arc(cx, cy, rOuter, 0, Math.PI * 2, false);
+        if (rInner > 0.5) {
+          ctx.moveTo(cx + rInner, cy);
+          ctx.arc(cx, cy, rInner, 0, Math.PI * 2, true);
+        }
+        ctx.fillStyle = doriRgba[band.level] ?? "rgba(59, 130, 246, 0.12)";
+        ctx.fill("evenodd");
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, rOuter, 0, Math.PI * 2, false);
+        ctx.strokeStyle = band.colorHex;
+        ctx.globalAlpha = isCamSelected ? 1 : 0.55;
+        ctx.lineWidth = (isCamSelected ? 1.5 : 0.9) / zoom;
         ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, rOuter, startAng, endAng, false);
+        ctx.arc(cx, cy, rInner, endAng, startAng, true);
+        ctx.closePath();
+        ctx.fillStyle = doriRgba[band.level] ?? "rgba(59, 130, 246, 0.12)";
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, rOuter, startAng, endAng, false);
+        ctx.strokeStyle = band.colorHex;
+        ctx.globalAlpha = isCamSelected ? 1 : 0.55;
+        ctx.lineWidth = (isCamSelected ? 1.5 : 0.9) / zoom;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
       }
-
-      ctx.restore();
-
-      ctx.save();
-      ctx.beginPath();
-      analysis.visibilityPolygonM.forEach(([mx, my], idx) => {
-        if (idx === 0) ctx.moveTo(m2px(mx), m2px(my));
-        else ctx.lineTo(m2px(mx), m2px(my));
-      });
-      ctx.closePath();
-      ctx.strokeStyle = isCamSelected ? "#0284c7" : "rgba(15, 23, 42, 0.45)";
-      ctx.lineWidth = (isCamSelected ? 2.0 : 1.1) / zoom;
-      ctx.stroke();
-      ctx.restore();
     }
+
+    if (!zenithal360 && !wall180 && analysis.deadZoneM > 0.05) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, m2px(analysis.deadZoneM), startAng, endAng, false);
+      ctx.closePath();
+      ctx.fillStyle = deadZoneHatch ?? "rgba(185, 28, 28, 0.18)";
+      ctx.fill();
+      ctx.strokeStyle = isCamSelected ? "#b91c1c" : "rgba(185, 28, 28, 0.5)";
+      ctx.lineWidth = (isCamSelected ? 1.4 : 0.9) / zoom;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    tracePolygonPath(ctx, analysis.visibilityPolygonM, m2px);
+    ctx.strokeStyle = isCamSelected ? "#0284c7" : "rgba(15, 23, 42, 0.28)";
+    ctx.lineWidth = (isCamSelected ? 1.9 : 1.0) / zoom;
+    ctx.stroke();
+    ctx.restore();
   }
 
-  // 2. Iconos e indicadores visuales de cámara en capa superior
+  // Pasada 3: Iconos e indicadores visuales de cámara en capa superior
   for (const cam of cameras) {
-    const isCamSelected = selected?.kind === "camera" && selected.id === cam.id;
+    const isCamSelected = selectedCameraId === cam.id;
     const specs = resolvePlacedCameraSpecs(cam, catalog);
     const fisheyeMode = getFisheyeCoverageMode(cam, specs.category, catalog);
     const zenithal360 = fisheyeMode === "circle_360";
@@ -341,9 +290,9 @@ export function drawCameraMarkers(
     }
   }
 
-  // 3. Asa interactiva de puntería / radio máximo en capa superior
-  if (selected?.kind === "camera") {
-    const selectedCam = cameras.find((c) => c.id === selected.id);
+  // Pasada 4: Asa interactiva de puntería / radio máximo de la cámara seleccionada
+  if (selectedCameraId) {
+    const selectedCam = cameras.find((c) => c.id === selectedCameraId);
     if (selectedCam) {
       const cx = m2px(selectedCam.xMeters);
       const cy = m2px(selectedCam.yMeters);
