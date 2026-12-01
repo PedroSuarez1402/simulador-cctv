@@ -7,7 +7,6 @@ import { useCallback } from "react";
 import {
   CameraAnalysisResult,
   CameraCatalogItem,
-  GLB_OBJECT_PRESETS,
   PlacedSceneObject,
   PlacedWall,
   ProjectSceneState,
@@ -16,16 +15,20 @@ import {
   DrawCameraMarkersOptions,
   drawCameraMarkers,
 } from "@/presentation/components/2d-workspace/CameraMarkers";
+import { drawLprZonesOverlay } from "@/presentation/components/2d-workspace/LprZoneCanvasOverlay";
+import {
+  drawSceneObjects2D,
+  getObjectRotationHandlePx,
+} from "@/presentation/components/2d-workspace/SceneObjects2DRenderer";
 import {
   DraftWallState,
   renderDraftWallPreview,
   renderWallEntity,
 } from "@/presentation/components/2d-workspace/WallCanvasRenderer";
 import {
-  DEFAULT_SCALE_PX_PER_METER,
-  computePixelDistance,
-  formatMeasuredMeters,
-} from "@/domain/geometry/ScaleCalibration";
+  DrawCalibrationOverlayOptions,
+  drawCalibrationOverlay,
+} from "@/presentation/components/2d-workspace/CalibrationOverlayRenderer";
 
 export type { DraftWallState };
 
@@ -43,6 +46,7 @@ export type ActiveToolMode =
 
 export interface CanvasLayerVisibility {
   doriCones: boolean;
+  lprZones: boolean;
   cameraLabels: boolean;
   objectLabels: boolean;
   wallsAndGlass: boolean;
@@ -51,6 +55,7 @@ export interface CanvasLayerVisibility {
 
 export const DEFAULT_CANVAS_LAYERS: CanvasLayerVisibility = {
   doriCones: true,
+  lprZones: true,
   cameraLabels: true,
   objectLabels: false,
   wallsAndGlass: true,
@@ -84,14 +89,8 @@ export interface DrawObjectsOptions {
   zoom: number;
 }
 
-export type { DrawCameraMarkersOptions };
-export { drawCameraMarkers };
-
-export interface DrawCalibrationOverlayOptions {
-  calibPtsPx: Array<{ x: number; y: number }>;
-  scale: number;
-  zoom: number;
-}
+export type { DrawCalibrationOverlayOptions, DrawCameraMarkersOptions };
+export { drawCalibrationOverlay, drawCameraMarkers, getObjectRotationHandlePx };
 
 /**
  * Crea un patrón de rayas diagonales para zonas de sombra u oclusión.
@@ -152,34 +151,12 @@ export function drawFloorplanBackground(
   ctx.strokeRect(0, 0, planW, planH);
 }
 
-export function getObjectRotationHandlePx(
-  obj: PlacedSceneObject,
-  scale: number,
-  zoom: number
-): { ox: number; oy: number; ow: number; od: number; hx: number; hy: number } {
-  const ox = obj.xMeters * scale;
-  const oy = obj.yMeters * scale;
-  const ow = Math.max(16 / zoom, obj.widthM * scale);
-  const od = Math.max(16 / zoom, obj.depthM * scale);
-  const handleDistPx = od / 2 + 18 / zoom;
-  const rad = (obj.rotationDeg * Math.PI) / 180;
-  return {
-    ox,
-    oy,
-    ow,
-    od,
-    hx: ox - handleDistPx * Math.sin(rad),
-    hy: oy + handleDistPx * Math.cos(rad),
-  };
-}
-
 export function drawWallsAndObstacles(
   ctx: CanvasRenderingContext2D,
   wallOpts: DrawWallsOptions,
   objOpts: DrawObjectsOptions
 ): void {
   const { walls, selected, draftWall, scale, zoom } = wallOpts;
-  const m2px = (m: number) => m * scale;
 
   // 1. Muros arquitectónicos y volúmenes geométricos
   if (wallOpts.visible !== false) {
@@ -198,145 +175,15 @@ export function drawWallsAndObstacles(
     return;
   }
 
-  // 3. Obstáculos 3D (bounding box proyectada 2D)
-  for (const obj of objOpts.objects) {
-    const isObjSelected = selected?.kind === "object" && selected.id === obj.id;
-    const isObjHovered = objOpts.hoveredObjectId === obj.id;
-    const preset = GLB_OBJECT_PRESETS.find((p) => p.type === obj.type);
-    const accent = preset?.accentHex ?? "#38bdf8";
-
-    const ox = m2px(obj.xMeters);
-    const oy = m2px(obj.yMeters);
-    const ow = Math.max(12 / zoom, m2px(obj.widthM));
-    const od = Math.max(12 / zoom, m2px(obj.depthM));
-
-    ctx.save();
-    ctx.translate(ox, oy);
-    ctx.rotate((obj.rotationDeg * Math.PI) / 180);
-
-    ctx.fillStyle = obj.blocksVision ? "rgba(15, 23, 42, 0.78)" : "rgba(30, 41, 59, 0.68)";
-    ctx.strokeStyle = isObjSelected ? "#f59e0b" : isObjHovered ? "#0284c7" : accent;
-    ctx.lineWidth = (isObjSelected ? 2.6 : isObjHovered ? 2.2 : 1.8) / zoom;
-    ctx.beginPath();
-    ctx.roundRect(-ow / 2, -od / 2, ow, od, 3 / zoom);
-    ctx.fill();
-    ctx.stroke();
-
-    // Flecha de orientación hacia el frente
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1.6 / zoom;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(0, od / 2 + 5 / zoom);
-    ctx.stroke();
-    ctx.restore();
-
-    // Etiqueta limpia: oculta por defecto, visible al hacer hover, seleccionar o activar capa explícita
-    const shouldRenderObjLabel =
-      Boolean(objOpts.showAllObjectLabels) || isObjSelected || isObjHovered;
-
-    if (shouldRenderObjLabel) {
-      ctx.save();
-      const fontSize = Math.max(9.5, Math.round(10.5 / zoom));
-      ctx.font = `700 ${fontSize}px sans-serif`;
-      const tw = ctx.measureText(obj.label).width;
-      const padX = 5.5 / zoom;
-      const pillH = 15 / zoom;
-      const pillW = tw + padX * 2;
-      const px = ox - pillW / 2;
-      const py = oy - od / 2 - pillH - 5 / zoom;
-      ctx.fillStyle = isObjSelected
-        ? "#005BAA"
-        : isObjHovered
-          ? "rgba(2, 132, 199, 0.94)"
-          : "rgba(15, 23, 42, 0.88)";
-      ctx.beginPath();
-      ctx.roundRect(px, py, pillW, pillH, 4 / zoom);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(obj.label, ox, py + pillH / 2 + 0.5 / zoom);
-      ctx.restore();
-    }
-  }
-
-  // 4. Manija amarilla de rotación para el objeto 3D seleccionado (capa superior)
-  if (selected?.kind === "object") {
-    const selectedObj = objOpts.objects.find((o) => o.id === selected.id);
-    if (selectedObj) {
-      const { ox, oy, hx, hy } = getObjectRotationHandlePx(
-        selectedObj,
-        scale,
-        zoom
-      );
-      ctx.save();
-      ctx.setLineDash([4 / zoom, 4 / zoom]);
-      ctx.strokeStyle = "#0284c7";
-      ctx.lineWidth = 1.4 / zoom;
-      ctx.beginPath();
-      ctx.moveTo(ox, oy);
-      ctx.lineTo(hx, hy);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.fillStyle = "#f59e0b";
-      ctx.strokeStyle = "#0f172a";
-      ctx.lineWidth = 2 / zoom;
-      ctx.beginPath();
-      ctx.arc(hx, hy, 7 / zoom, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-}
-
-export function drawCalibrationOverlay(
-  ctx: CanvasRenderingContext2D,
-  opts: DrawCalibrationOverlayOptions
-): void {
-  const { calibPtsPx, scale, zoom } = opts;
-  if (calibPtsPx.length === 0) return;
-
-  ctx.save();
-  ctx.strokeStyle = "#059669";
-  ctx.fillStyle = "#10b981";
-  ctx.lineWidth = 2.5 / zoom;
-  for (const pt of calibPtsPx) {
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 6 / zoom, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-  if (calibPtsPx.length === 2) {
-    const [p1, p2] = calibPtsPx;
-    const distPx = computePixelDistance(p1, p2);
-    const measuredMeters = formatMeasuredMeters(distPx, scale || DEFAULT_SCALE_PX_PER_METER);
-    ctx.setLineDash([7 / zoom, 4 / zoom]);
-    ctx.beginPath();
-    ctx.moveTo(p1.x, p1.y);
-    ctx.lineTo(p2.x, p2.y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    const midX = (p1.x + p2.x) / 2;
-    const midY = (p1.y + p2.y) / 2;
-    const label = `${measuredMeters} m (${distPx.toFixed(0)} px)`;
-    const fontSize = Math.max(10, Math.round(12 / zoom));
-    ctx.font = `bold ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-    const padX = 6 / zoom;
-    const padY = 4 / zoom;
-    const textWidth = ctx.measureText(label).width;
-    const boxX = midX + 8 / zoom;
-    const boxY = midY - fontSize - padY * 2 - 4 / zoom;
-    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
-    ctx.beginPath();
-    ctx.roundRect(boxX, boxY, textWidth + padX * 2, fontSize + padY * 2, 4 / zoom);
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(label, boxX + padX, boxY + fontSize + padY * 0.6);
-  }
-  ctx.restore();
+  // 3. Obstáculos y vehículos 3D proyectados en 2D
+  drawSceneObjects2D(ctx, {
+    objects: objOpts.objects,
+    selected,
+    hoveredObjectId: objOpts.hoveredObjectId,
+    showAllObjectLabels: objOpts.showAllObjectLabels,
+    scale: objOpts.scale,
+    zoom: objOpts.zoom,
+  });
 }
 
 /**
@@ -381,6 +228,17 @@ export function renderCompleteScene2D(
     planW,
     planH,
     bgImage,
+  });
+
+  // Capa 2b: Franjas efectivas de validación LPR/ANPR
+  drawLprZonesOverlay(ctx, {
+    cameras: scene.cameras,
+    catalog,
+    analyses,
+    selectedCameraId: selected?.kind === "camera" ? selected.id : null,
+    visible: layers.lprZones,
+    scale,
+    zoom,
   });
 
   // Capa 3: Muros arquitectónicos y obstáculos 3D

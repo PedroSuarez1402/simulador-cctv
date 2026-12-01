@@ -6,6 +6,8 @@ from app.domain.builders.report_builder import (
     ProjectReportPayload,
     ReportCameraEntry,
     ReportDirector,
+    ReportLprCameraEntry,
+    ReportLprVehicleEntry,
 )
 from app.domain.builders.report_formatting import (
     clamp_physical_vfov_deg,
@@ -194,6 +196,64 @@ def test_pdf_and_docx_report_builder_include_nvr_sizing_section():
     assert pdf_mime == "application/pdf"
     assert pdf_ext == "pdf"
     assert pdf_bytes.startswith(b"%PDF")
+
+    docx_bytes, docx_mime, docx_ext = ReportDirector(DocxReportBuilder()).construct_full_engineering_report(payload)
+    assert docx_ext == "docx"
+    assert "wordprocessingml" in docx_mime
+    assert len(docx_bytes) > 5000
+
+
+def test_pdf_and_docx_report_builder_includes_lpr_validation_section():
+    payload = ProjectReportPayload(
+        project_name="Acceso Vehicular LPR",
+        author="Ingeniero Prueba",
+        organization="Grupo ANS",
+        lpr_validations=[
+            ReportLprCameraEntry(
+                camera_id="cam-lpr",
+                camera_name="CAM-LPR-01",
+                standard_label="Colombia (330 × 160 mm)",
+                plate_dimensions_label="330 × 160 mm",
+                plate_height_m=0.5,
+                resolution_width_px=2688,
+                hfov_deg=42.0,
+                min_dist_m=4.33,
+                max_dist_m=8.95,
+                has_valid_window=True,
+                vehicles=[
+                    ReportLprVehicleEntry(
+                        vehicle_id="obj-car-1",
+                        vehicle_label="Vehículo Sedán",
+                        distance_m=6.5,
+                        plate_width_px=178,
+                        vertical_angle_deg=21.0,
+                        horizontal_angle_deg=8.5,
+                        plate_side="front",
+                        verdict="APTO",
+                        reasons=[],
+                        short_reason="Cumple criterios ANPR",
+                    ),
+                    ReportLprVehicleEntry(
+                        vehicle_id="obj-car-2",
+                        vehicle_label="Camioneta / Furgón",
+                        distance_m=12.4,
+                        plate_width_px=88,
+                        vertical_angle_deg=11.4,
+                        horizontal_angle_deg=34.0,
+                        plate_side="rear",
+                        verdict="NO_APTO",
+                        reasons=["Ancho en placa 88 px (mín. 130 px)", "Ángulo horizontal 34.0° (máx. 30°)"],
+                        short_reason="H: 34.0° > 30°",
+                    ),
+                ],
+            )
+        ],
+    )
+    pdf_bytes, pdf_mime, pdf_ext = ReportDirector(PdfReportBuilder()).construct_full_engineering_report(payload)
+    assert pdf_mime == "application/pdf"
+    assert pdf_ext == "pdf"
+    assert pdf_bytes.startswith(b"%PDF")
+    assert len(pdf_bytes) > 2000
 
     docx_bytes, docx_mime, docx_ext = ReportDirector(DocxReportBuilder()).construct_full_engineering_report(payload)
     assert docx_ext == "docx"

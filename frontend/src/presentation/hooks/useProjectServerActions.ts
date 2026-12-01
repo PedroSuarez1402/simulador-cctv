@@ -9,7 +9,9 @@ import {
   CameraAnalysisResult,
   CameraCatalogItem,
   ProjectSceneState,
+  SceneObjectCatalogItem,
 } from "@/domain/types";
+import { buildProjectLprReportSummary } from "@/domain/optics/LprAnalysisEngine";
 import { calculateNvrSizing } from "@/domain/sizing/NvrSizingCalculator";
 import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
@@ -44,6 +46,7 @@ export interface UseProjectServerActionsOptions {
   setIsSavedProjectsModalOpen: (open: boolean) => void;
   onSelectDemoProjectImmediate: () => void;
   catalog?: CameraCatalogItem[];
+  objectsCatalog?: SceneObjectCatalogItem[];
   activeAnalyses: Record<string, CameraAnalysisResult>;
   clientAnalyses: Record<string, CameraAnalysisResult>;
   canvas2dRef: React.RefObject<Canvas2DViewportHandle | null>;
@@ -74,6 +77,7 @@ export function useProjectServerActions({
   setIsSavedProjectsModalOpen,
   onSelectDemoProjectImmediate,
   catalog,
+  objectsCatalog,
   activeAnalyses,
   clientAnalyses,
   canvas2dRef,
@@ -289,6 +293,11 @@ export function useProjectServerActions({
           reportScene.nvrSizingConfig,
           catalog
         );
+        const lprValidations = buildProjectLprReportSummary(
+          reportScene,
+          catalog,
+          objectsCatalog
+        );
         await CctvApiFacade.downloadEngineeringReport({
           format,
           scene: reportScene,
@@ -299,6 +308,7 @@ export function useProjectServerActions({
             povSnapshotDataUrl: povMap[cam.id] ?? null,
           })),
           nvrSizing,
+          lprValidations,
         });
         notifyToast(`Informe ${format.toUpperCase()} descargado con éxito.`);
       } catch (err) {
@@ -311,6 +321,7 @@ export function useProjectServerActions({
       scene,
       resolvedAuthor,
       catalog,
+      objectsCatalog,
       canvas2dRef,
       viewport3dRef,
       activeAnalyses,

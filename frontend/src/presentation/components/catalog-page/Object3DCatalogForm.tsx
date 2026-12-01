@@ -145,8 +145,9 @@ export const Object3DCatalogForm: React.FC<Props> = ({
     }
 
     setInspectingGlb(true);
-    // Liberar URL blob previa si existía para evitar fuga de memoria
+    // Liberar URL blob y caché Flyweight previa si existía para evitar fuga de memoria
     if (form.glbUrl.startsWith("blob:")) {
+      glbFlyweightCache.evict(form.glbUrl);
       URL.revokeObjectURL(form.glbUrl);
     }
 

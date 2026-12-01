@@ -12,6 +12,7 @@ import {
   GlobalOffset3D,
   PlacedCamera,
   ProjectSceneState,
+  SceneObjectCatalogItem,
 } from "@/domain/types";
 import { Viewport3DPov, Viewport3DPovHandle } from "@/presentation/components/Viewport3DPov";
 import { SideElevationCanvas } from "@/presentation/components/SideElevationCanvas";
@@ -21,6 +22,7 @@ export interface WorkspaceRightSidebarProps {
   viewport3dRef: React.RefObject<Viewport3DPovHandle | null>;
   scene: ProjectSceneState;
   catalog?: CameraCatalogItem[];
+  objectsCatalog?: SceneObjectCatalogItem[];
   activeCamera: PlacedCamera | null;
   analyses: Record<string, CameraAnalysisResult>;
   activeAnalysis: CameraAnalysisResult | null;
@@ -34,6 +36,7 @@ export const WorkspaceRightSidebar: React.FC<WorkspaceRightSidebarProps> = ({
   viewport3dRef,
   scene,
   catalog,
+  objectsCatalog,
   activeCamera,
   analyses,
   activeAnalysis,
@@ -64,11 +67,12 @@ export const WorkspaceRightSidebar: React.FC<WorkspaceRightSidebarProps> = ({
 
       <div className="flex min-h-0 flex-1 flex-col">
         {/* Visor 3D POV Exacto de Cámara y Entorno Global Three.js */}
-        <div className="min-h-0 flex-[1.8_1_0%] border-b border-slate-200">
+        <div className="min-h-0 flex-[2.2_1_0%] border-b border-slate-200">
           <Viewport3DPov
             ref={viewport3dRef}
             scene={scene}
             catalog={catalog}
+            objectsCatalog={objectsCatalog}
             activeCameraId={activeCamera?.id ?? null}
             analyses={analyses}
             onSelectCamera={onSelectCamera}

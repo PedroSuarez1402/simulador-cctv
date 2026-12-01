@@ -1,26 +1,24 @@
 /**
  * Capa de Presentación - Espacio 3D: Viewport3DHud
- * Responsabilidad Única (SRP): Renderizar la barra superior de selección de modo/cámara
- * y las superposiciones HUD flotantes del visor 3D (Marca + Categoría, badges de modo
- * Fisheye / Multisensor, objetivos DORI visibles y controles de sensor / IR / zoom).
+ * Responsabilidad Única (SRP): Renderizar la barra superior de selección de modo/cámara,
+ * la barra sólida de telemetría óptica encima del canvas WebGL, el listado desplazable
+ * de detecciones DORI/LPR debajo del canvas y la barra inferior de controles del sensor.
  */
 import React from "react";
-import { Eye, EyeOff } from "lucide-react";
 import { CameraCatalogItem, PlacedCamera } from "@/domain/types";
 import {
   ResolvedCameraSpecs,
   resolvePlacedCameraSpecs,
 } from "@/domain/optics/CameraMetadataResolver";
 import { Button, Select } from "@/presentation/components/ui";
+import {
+  Viewport3DTargetsPanel,
+  type Viewport3DTargetsPanelProps,
+  type VisibleTargetHudItem,
+} from "./Viewport3DTargetsPanel";
 
-export interface VisibleTargetHudItem {
-  id: string;
-  label: string;
-  distanceM: number;
-  ppm: number;
-  doriLabel: string;
-  doriColor: string;
-}
+export { Viewport3DTargetsPanel };
+export type { Viewport3DTargetsPanelProps, VisibleTargetHudItem };
 
 export interface Viewport3DToolbarProps {
   viewMode: "pov" | "orbit";
@@ -29,8 +27,6 @@ export interface Viewport3DToolbarProps {
   catalog?: CameraCatalogItem[];
   activeCameraId: string | null;
   onSelectCamera: (cameraId: string) => void;
-  showPovHud: boolean;
-  onTogglePovHud: () => void;
 }
 
 export const Viewport3DToolbar: React.FC<Viewport3DToolbarProps> = ({
@@ -40,70 +36,41 @@ export const Viewport3DToolbar: React.FC<Viewport3DToolbarProps> = ({
   catalog,
   activeCameraId,
   onSelectCamera,
-  showPovHud,
-  onTogglePovHud,
 }) => {
   return (
-    <div className="flex flex-col gap-1.5 border-b border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 shadow-2xs">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <Button
-            variant={viewMode === "pov" ? "primary" : "secondary"}
-            size="sm"
-            onClick={() => onChangeViewMode("pov")}
-          >
-            POV Exacto Cámara
-          </Button>
-          <Button
-            variant={viewMode === "orbit" ? "primary" : "secondary"}
-            size="sm"
-            onClick={() => onChangeViewMode("orbit")}
-          >
-            Entorno 3D Global
-          </Button>
-        </div>
-
-        {viewMode === "pov" && (
-          <Button
-            type="button"
-            variant={showPovHud ? "outline" : "primary"}
-            size="icon-sm"
-            onClick={onTogglePovHud}
-            aria-pressed={!showPovHud}
-            aria-label={
-              showPovHud
-                ? "Ocultar información de reconocimiento y controles sobre el 3D"
-                : "Mostrar información de reconocimiento y controles sobre el 3D"
-            }
-            title={
-              showPovHud
-                ? "Ocultar información de reconocimiento (vista limpia 3D)"
-                : "Mostrar información de reconocimiento y controles"
-            }
-            icon={
-              showPovHud ? (
-                <Eye className="h-3.5 w-3.5" />
-              ) : (
-                <EyeOff className="h-3.5 w-3.5" />
-              )
-            }
-          />
-        )}
+    <div className="flex shrink-0 items-center gap-1.5 border-b border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 shadow-2xs">
+      <div className="flex shrink-0 items-center gap-1">
+        <Button
+          variant={viewMode === "pov" ? "primary" : "secondary"}
+          size="xs"
+          onClick={() => onChangeViewMode("pov")}
+          title="Vista POV exacta de la cámara"
+        >
+          POV
+        </Button>
+        <Button
+          variant={viewMode === "orbit" ? "primary" : "secondary"}
+          size="xs"
+          onClick={() => onChangeViewMode("orbit")}
+          title="Entorno 3D global interactivo"
+        >
+          3D Global
+        </Button>
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <span className="shrink-0 text-[11px] font-medium text-slate-500">Cámara POV:</span>
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        <span className="shrink-0 text-[11px] font-semibold text-slate-500">Cam:</span>
         <Select
           value={activeCameraId ?? ""}
           onChange={(e) => onSelectCamera(e.target.value)}
           selectSize="sm"
-          fullWidth={false}
-          className="max-w-full font-semibold"
+          fullWidth
+          className="h-7 py-0 text-[11px] font-semibold"
           options={cameras.map((c) => {
             const specs = resolvePlacedCameraSpecs(c, catalog);
             return {
               value: c.id,
-              label: `${c.name} • ${specs.brand} • ${specs.categoryLabel} (${c.megapixels}MP)`,
+              label: `${c.name} · ${specs.brand} (${c.megapixels}MP)`,
             };
           })}
         />
@@ -112,11 +79,50 @@ export const Viewport3DToolbar: React.FC<Viewport3DToolbarProps> = ({
   );
 };
 
-export interface Viewport3DPovOverlayProps {
-  activeCamera: PlacedCamera | null;
-  activeSpecs: ResolvedCameraSpecs | null;
+export interface Viewport3DTelemetryBarProps {
+  activeCamera: PlacedCamera;
+  activeSpecs: ResolvedCameraSpecs;
   sensorBadge: string;
-  visibleTargetsHud: VisibleTargetHudItem[];
+}
+
+export const Viewport3DTelemetryBar: React.FC<Viewport3DTelemetryBarProps> = ({
+  activeCamera,
+  activeSpecs,
+  sensorBadge,
+}) => {
+  const modePillLabel =
+    activeSpecs.category === "fisheye"
+      ? "Fisheye"
+      : activeSpecs.category === "multisensor"
+        ? "Multisensor"
+        : null;
+
+  return (
+    <div
+      className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-b border-slate-800 bg-slate-900 px-2.5 py-1 text-[10.5px] text-white"
+      title={`${sensorBadge} · ${activeSpecs.categoryLabel}`}
+    >
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate font-bold text-sky-300">
+          {activeCamera.name} · {activeSpecs.brand} · {activeSpecs.categoryLabel}
+        </span>
+        {modePillLabel && (
+          <span className="rounded border border-sky-400/40 bg-sky-500/20 px-1 py-0.2 text-[9.5px] font-semibold text-sky-200">
+            {modePillLabel}
+          </span>
+        )}
+      </div>
+      <div className="font-mono text-[10px] text-slate-200">
+        H:{activeCamera.mountHeightM.toFixed(1)}m · T:{activeCamera.tiltDeg}° · P:
+        {activeCamera.panDeg}° · {activeCamera.focalLengthMm}mm ·{" "}
+        {activeSpecs.resolutionWidthPx}×{activeSpecs.resolutionHeightPx}
+        {activeSpecs.irRangeM ? ` · IR:${activeSpecs.irRangeM}m` : ""}
+      </div>
+    </div>
+  );
+};
+
+export interface Viewport3DControlsBarProps {
   simulateResolution: boolean;
   onToggleSimulateResolution: (checked: boolean) => void;
   nightIrMode: boolean;
@@ -125,11 +131,7 @@ export interface Viewport3DPovOverlayProps {
   onChangeDigitalZoom: (zoom: number) => void;
 }
 
-export const Viewport3DPovOverlay: React.FC<Viewport3DPovOverlayProps> = ({
-  activeCamera,
-  activeSpecs,
-  sensorBadge,
-  visibleTargetsHud,
+export const Viewport3DControlsBar: React.FC<Viewport3DControlsBarProps> = ({
   simulateResolution,
   onToggleSimulateResolution,
   nightIrMode,
@@ -137,100 +139,97 @@ export const Viewport3DPovOverlay: React.FC<Viewport3DPovOverlayProps> = ({
   digitalZoom,
   onChangeDigitalZoom,
 }) => {
-  const modePillLabel =
-    activeSpecs?.category === "fisheye"
-      ? "Modo Fisheye 360°/180°"
-      : activeSpecs?.category === "multisensor"
-        ? "Vista Panorámica Multisensor"
-        : null;
-
   return (
-    <>
-      {activeCamera && activeSpecs && (
-        <>
-          <div className="pointer-events-none absolute left-3 top-3 max-w-[calc(100%-1.5rem)] rounded-xl border border-slate-200/90 bg-white/92 backdrop-blur-xs px-3 py-1.5 text-[11px] text-slate-700 shadow-md">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-bold text-[#005BAA]">
-                {activeCamera.name} • {activeSpecs.brand} • {activeSpecs.categoryLabel}
-              </span>
-              {modePillLabel && (
-                <span className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-[#005BAA]">
-                  {modePillLabel}
-                </span>
-              )}
-            </div>
-            <div className="mt-0.5 text-[10.5px] font-medium text-slate-600">
-              {sensorBadge} ·{" "}
-              <span className="font-mono">
-                {activeSpecs.resolutionWidthPx}×{activeSpecs.resolutionHeightPx}
-              </span>
-            </div>
-            <div className="mt-0.5 font-mono text-[10.5px] text-slate-500">
-              H: {activeCamera.mountHeightM.toFixed(1)}m · Tilt: {activeCamera.tiltDeg}° · Pan:{" "}
-              {activeCamera.panDeg}° · Lente: {activeCamera.focalLengthMm}mm
-              {activeSpecs.irRangeM ? ` · IR: ${activeSpecs.irRangeM}m` : ""}
-            </div>
-          </div>
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-3 py-1.5 text-[11px] text-slate-700">
+      <label className="flex cursor-pointer items-center gap-1.5 font-medium">
+        <input
+          type="checkbox"
+          checked={simulateResolution}
+          onChange={(e) => onToggleSimulateResolution(e.target.checked)}
+          className="rounded accent-[#005BAA]"
+        />
+        <span>Degradación real MP</span>
+      </label>
 
-          {visibleTargetsHud.length > 0 && (
-            <div className="pointer-events-none absolute bottom-12 left-3 flex flex-col gap-1">
-              {visibleTargetsHud.map((t) => (
-                <div
-                  key={t.id}
-                  className="flex items-center gap-2 rounded-lg border border-slate-200/90 bg-white/95 backdrop-blur-xs px-2.5 py-1 text-[10.5px] text-slate-700 shadow-sm"
-                >
-                  <span
-                    className="inline-block h-2 w-2 rounded-full"
-                    style={{ backgroundColor: t.doriColor }}
-                  />
-                  <span className="font-semibold text-slate-800">{t.label}:</span>
-                  <span className="font-mono">{t.distanceM}m</span>
-                  <span className="font-mono font-bold text-slate-900">{t.ppm} PPM</span>
-                  <span className="font-medium text-slate-500">
-                    ({t.doriLabel.split(" ")[0]})
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
-      )}
+      <label className="flex cursor-pointer items-center gap-1.5 font-medium">
+        <input
+          type="checkbox"
+          checked={nightIrMode}
+          onChange={(e) => onToggleNightIrMode(e.target.checked)}
+          className="rounded accent-emerald-600"
+        />
+        <span>Modo IR Nocturno</span>
+      </label>
 
-      {/* Barra inferior de controles de sensor y zoom digital */}
-      <div className="absolute bottom-2.5 left-3 right-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-xs px-3 py-1.5 text-[11px] text-slate-700 shadow-md">
-        <label className="flex cursor-pointer items-center gap-1.5 font-medium">
-          <input
-            type="checkbox"
-            checked={simulateResolution}
-            onChange={(e) => onToggleSimulateResolution(e.target.checked)}
-            className="rounded accent-[#005BAA]"
-          />
-          <span>Degradación real MP</span>
-        </label>
-
-        <label className="flex cursor-pointer items-center gap-1.5 font-medium">
-          <input
-            type="checkbox"
-            checked={nightIrMode}
-            onChange={(e) => onToggleNightIrMode(e.target.checked)}
-            className="rounded accent-emerald-600"
-          />
-          <span>Modo IR Nocturno</span>
-        </label>
-
-        <div className="flex items-center gap-1.5 font-medium">
-          <span className="font-mono">Zoom Dig: {digitalZoom.toFixed(1)}x</span>
-          <input
-            type="range"
-            min={1}
-            max={4}
-            step={0.5}
-            value={digitalZoom}
-            onChange={(e) => onChangeDigitalZoom(parseFloat(e.target.value))}
-            className="w-16 accent-[#005BAA]"
-          />
-        </div>
+      <div className="flex items-center gap-1.5 font-medium">
+        <span className="font-mono">Zoom Dig: {digitalZoom.toFixed(1)}x</span>
+        <input
+          type="range"
+          min={1}
+          max={4}
+          step={0.5}
+          value={digitalZoom}
+          onChange={(e) => onChangeDigitalZoom(parseFloat(e.target.value))}
+          className="w-16 accent-[#005BAA]"
+        />
       </div>
-    </>
+    </div>
+  );
+};
+
+export interface Viewport3DOpticalStageProps {
+  mountRef: React.RefObject<HTMLDivElement | null>;
+  isFisheyePov: boolean;
+  isMultisensorPov: boolean;
+  nightIrMode: boolean;
+  frameStyle: React.CSSProperties;
+}
+
+export const Viewport3DOpticalStage: React.FC<Viewport3DOpticalStageProps> = ({
+  mountRef,
+  isFisheyePov,
+  isMultisensorPov,
+  nightIrMode,
+  frameStyle,
+}) => {
+  return (
+    <div
+      style={{ containerType: "size" }}
+      className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-slate-950"
+    >
+      <div
+        className={`relative flex items-center justify-center ${
+          isFisheyePov
+            ? "overflow-hidden rounded-full ring-2 ring-sky-400/50 shadow-[0_0_45px_rgba(0,0,0,0.9)]"
+            : isMultisensorPov
+              ? "overflow-hidden rounded-md border-y border-sky-400/40 shadow-2xl"
+              : "overflow-hidden"
+        }`}
+        style={frameStyle}
+      >
+        <div
+          ref={mountRef}
+          className={`h-full w-full ${nightIrMode ? "saturate-50 contrast-125" : ""}`}
+        />
+
+        {isFisheyePov && (
+          <div
+            className="pointer-events-none absolute inset-0 rounded-full"
+            style={{
+              background:
+                "radial-gradient(circle, rgba(0,0,0,0) 56%, rgba(2,6,23,0.42) 82%, rgba(2,6,23,0.88) 100%)",
+            }}
+          />
+        )}
+
+        {isMultisensorPov && (
+          <div className="pointer-events-none absolute inset-0 flex justify-evenly">
+            <span className="h-full w-px bg-sky-300/18" />
+            <span className="h-full w-px bg-sky-300/18" />
+            <span className="h-full w-px bg-sky-300/18" />
+          </div>
+        )}
+      </div>
+    </div>
   );
 };

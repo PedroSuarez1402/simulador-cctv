@@ -4,7 +4,67 @@
  * del plano 2D respecto al origen global (0,0,0) de Three.js y la aplicación segura
  * del desfase manual (`globalOffset3D`) manteniendo intactas las coordenadas 2D/ópticas.
  */
-import type { FloorPlanMetadata, GlobalOffset3D } from "../types";
+import type {
+  FloorPlanMetadata,
+  GlobalOffset3D,
+  PlacedSceneObject,
+} from "../types";
+
+export interface ObjectLongitudinalAxis2D {
+  x: number;
+  y: number;
+  isLongAlongLocalX: boolean;
+}
+
+/**
+ * Normaliza un ángulo de rotación al rango [0, 360).
+ */
+export function normalizeRotationDeg(rotationDeg?: number): number {
+  const safe =
+    typeof rotationDeg === "number" && Number.isFinite(rotationDeg)
+      ? rotationDeg
+      : 0;
+  return ((safe % 360) + 360) % 360;
+}
+
+/**
+ * Convierte rotación en grados al ángulo usado por Canvas 2D (`ctx.rotate`).
+ */
+export function toCanvasRotationRad(rotationDeg?: number): number {
+  return (normalizeRotationDeg(rotationDeg) * Math.PI) / 180;
+}
+
+/**
+ * Convierte rotación en grados al ángulo Y en Three.js para que el plano XZ
+ * gire exactamente igual que el plano XY de Canvas 2D:
+ * local (0, +1) -> (-sin(rad), cos(rad)) y (+1, 0) -> (cos(rad), sin(rad)).
+ */
+export function toThreeRotationYRad(rotationDeg?: number): number {
+  return -toCanvasRotationRad(rotationDeg);
+}
+
+/**
+ * Resuelve el vector unitario del eje longitudinal (frente/trasera) de un objeto 3D
+ * en el plano 2D a partir de sus dimensiones y `rotationDeg`.
+ */
+export function resolveObjectLongitudinalAxis2D(
+  obj: Pick<PlacedSceneObject, "widthM" | "depthM" | "rotationDeg">
+): ObjectLongitudinalAxis2D {
+  const rad = toCanvasRotationRad(obj.rotationDeg);
+  const isLongAlongLocalX = obj.widthM > obj.depthM * 1.01;
+  if (!isLongAlongLocalX) {
+    return {
+      x: -Math.sin(rad),
+      y: Math.cos(rad),
+      isLongAlongLocalX: false,
+    };
+  }
+  return {
+    x: Math.cos(rad),
+    y: Math.sin(rad),
+    isLongAlongLocalX: true,
+  };
+}
 
 export interface FloorplanCenter3D {
   centerX: number;

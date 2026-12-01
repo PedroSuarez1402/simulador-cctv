@@ -20,6 +20,7 @@ export interface SceneObjectCatalogItem {
   category: SceneObjectCategory;
   typeKey: string;
   glbUrl: string;
+  thumbnailUrl?: string | null;
   widthM: number;
   depthM: number;
   heightM: number;

@@ -17,6 +17,7 @@ import {
   SceneObjectCatalogItem,
 } from "@/domain/types";
 import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
+import { LprCameraReportPayload } from "@/domain/optics/LprAnalysisEngine";
 import { NvrSizingSummary } from "@/domain/sizing/NvrSizingCalculator";
 import { getStoredAuthToken } from "@/infrastructure/auth/authClient";
 
@@ -315,6 +316,11 @@ export class CctvApiFacade {
     relativeUrl: string;
     fileName: string;
     sizeBytes: number;
+    wasOptimized?: boolean;
+    originalSizeBytes?: number;
+    savedPercent?: number;
+    originalTriangles?: number;
+    optimizedTriangles?: number;
   }> {
     const authHeaders = CctvApiFacade.getAuthHeaders(false);
     const res = await fetch(
@@ -337,6 +343,53 @@ export class CctvApiFacade {
       throw new Error(msg);
     }
     return res.json();
+  }
+
+  public static async uploadSceneObjectThumbnail(
+    dataUrl: string,
+    filename?: string
+  ): Promise<{
+    thumbnailUrl: string;
+    relativeUrl: string;
+    fileName: string;
+    sizeBytes: number;
+  }> {
+    const res = await fetch(`${NODE_API_BASE}/catalog/objects/upload-thumbnail`, {
+      method: "POST",
+      headers: CctvApiFacade.getAuthHeaders(true),
+      body: JSON.stringify({ dataUrl, filename }),
+    });
+    if (!res.ok) {
+      const msg = await CctvApiFacade.extractBackendError(
+        res,
+        "Error subiendo miniatura de objeto 3D"
+      );
+      throw new Error(msg);
+    }
+    return res.json();
+  }
+
+  public static async persistSceneObjectThumbnail(
+    objectId: string,
+    dataUrl: string
+  ): Promise<{ item: SceneObjectCatalogItem; thumbnailUrl: string } | null> {
+    try {
+      const res = await fetch(
+        `${NODE_API_BASE}/catalog/objects/${encodeURIComponent(objectId)}/thumbnail`,
+        {
+          method: "PATCH",
+          headers: CctvApiFacade.getAuthHeaders(true),
+          body: JSON.stringify({ dataUrl }),
+        }
+      );
+      if (!res.ok) return null;
+      return (await res.json()) as {
+        item: SceneObjectCatalogItem;
+        thumbnailUrl: string;
+      };
+    } catch {
+      return null;
+    }
   }
 
   public static async saveSceneObjectCatalogItem(
@@ -590,6 +643,7 @@ export class CctvApiFacade {
     plan2dDataUrl: string | null;
     cameraPayloads: ReportCameraSnapshotPayload[];
     nvrSizing?: NvrSizingSummary | null;
+    lprValidations?: LprCameraReportPayload[];
   }): Promise<void> {
     const findBand = (a: CameraAnalysisResult, lvl: string) =>
       a.doriBands.find((b) => b.level === lvl)?.endM ?? 0;
@@ -641,6 +695,31 @@ export class CctvApiFacade {
         detectionM: findBand(analysis, "detection"),
         occludedPct: Number((analysis.occludedAreaRatio * 100).toFixed(1)),
         povSnapshotDataUrl,
+      })),
+      lprValidations: (params.lprValidations ?? []).map((v) => ({
+        cameraId: v.cameraId,
+        cameraName: v.cameraName,
+        standardLabel: v.standardLabel,
+        plateDimensionsLabel: v.plateDimensionsLabel,
+        plateHeightM: v.plateHeightM,
+        resolutionWidthPx: v.resolutionWidthPx,
+        hfovDeg: v.hfovDeg,
+        minDistM: v.minDistM,
+        maxDistM: v.maxDistM,
+        hasValidWindow: v.hasValidWindow,
+        warningMessage: v.warningMessage,
+        vehicles: v.vehicles.map((veh) => ({
+          vehicleId: veh.vehicleId,
+          vehicleLabel: veh.vehicleLabel,
+          distanceM: veh.distanceM,
+          plateWidthPx: veh.plateWidthPx,
+          verticalAngleDeg: veh.verticalAngleDeg,
+          horizontalAngleDeg: veh.horizontalAngleDeg,
+          plateSide: veh.plateSide,
+          verdict: veh.verdict,
+          reasons: veh.reasons,
+          shortReason: veh.shortReason,
+        })),
       })),
     };
 

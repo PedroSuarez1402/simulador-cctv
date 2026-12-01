@@ -71,6 +71,34 @@ class NvrSizingReportSchema(BaseModel):
     cameras: List[NvrCameraItemSchema] = Field(default_factory=list)
 
 
+class LprVehicleResultSchema(BaseModel):
+    vehicle_id: str
+    vehicle_label: str
+    distance_m: float = 0.0
+    plate_width_px: int = 0
+    vertical_angle_deg: float = 0.0
+    horizontal_angle_deg: float = 0.0
+    plate_side: str = "front"
+    verdict: str = "NO_APTO"
+    reasons: List[str] = Field(default_factory=list)
+    short_reason: str = ""
+
+
+class LprCameraReportSchema(BaseModel):
+    camera_id: str
+    camera_name: str
+    standard_label: str
+    plate_dimensions_label: str
+    plate_height_m: float = 0.5
+    resolution_width_px: int = 1920
+    hfov_deg: float = 90.0
+    min_dist_m: float = 0.0
+    max_dist_m: float = 0.0
+    has_valid_window: bool = False
+    warning_message: Optional[str] = None
+    vehicles: List[LprVehicleResultSchema] = Field(default_factory=list)
+
+
 class ReportExportRequest(BaseModel):
     format: Literal["pdf", "docx"] = "pdf"
     project_name: str = "Proyecto Simulador CCTV"
@@ -83,4 +111,5 @@ class ReportExportRequest(BaseModel):
     plan_2d_data_url: Optional[str] = None
     cameras: List[ReportCameraSchema] = Field(default_factory=list)
     nvr_sizing: Optional[NvrSizingReportSchema] = None
+    lpr_validations: List[LprCameraReportSchema] = Field(default_factory=list)
 

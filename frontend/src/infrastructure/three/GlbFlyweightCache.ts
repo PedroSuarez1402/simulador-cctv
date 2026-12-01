@@ -7,7 +7,9 @@
  */
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { glbAssetStorage } from "./GlbAssetStorage";
+import { disposeObject3D } from "./ThreeDisposeHelper";
 
 export interface NormalizedPrototype {
   group: THREE.Group;
@@ -81,9 +83,15 @@ class GlbModelFlyweightFactory {
   private loader: GLTFLoader | null = null;
   private cache = new Map<string, Promise<NormalizedPrototype>>();
 
+  private createConfiguredLoader(): GLTFLoader {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    return loader;
+  }
+
   private getLoader(): GLTFLoader {
     if (!this.loader) {
-      this.loader = new GLTFLoader();
+      this.loader = this.createConfiguredLoader();
     }
     return this.loader;
   }
@@ -141,56 +149,46 @@ class GlbModelFlyweightFactory {
     };
   }
 
-  public loadPrototype(glbUrl: string): Promise<NormalizedPrototype> {
-    const existing = this.cache.get(glbUrl);
-    if (existing) return existing;
-
-    const promise = (async (): Promise<NormalizedPrototype> => {
-      if (glbAssetStorage.isIdbUri(glbUrl)) {
-        const buffer = await glbAssetStorage.getGlbArrayBuffer(glbUrl);
-        if (!buffer) {
-          return this.createFallbackPrototype();
-        }
-        return new Promise<NormalizedPrototype>((resolve) => {
-          this.getLoader().parse(
-            buffer,
-            "",
-            (gltf) => resolve(this.normalizeLoadedGltf(gltf)),
-            () => resolve(this.createFallbackPrototype())
-          );
-        });
+  private async loadRawPrototype(
+    glbUrl: string,
+    loader: GLTFLoader
+  ): Promise<NormalizedPrototype> {
+    if (glbAssetStorage.isIdbUri(glbUrl)) {
+      const buffer = await glbAssetStorage.getGlbArrayBuffer(glbUrl);
+      if (!buffer) {
+        return this.createFallbackPrototype();
       }
-
       return new Promise<NormalizedPrototype>((resolve) => {
-        this.getLoader().load(
-          glbUrl,
+        loader.parse(
+          buffer,
+          "",
           (gltf) => resolve(this.normalizeLoadedGltf(gltf)),
-          undefined,
           () => resolve(this.createFallbackPrototype())
         );
       });
-    })();
+    }
 
-    this.cache.set(glbUrl, promise);
-    return promise;
+    return new Promise<NormalizedPrototype>((resolve) => {
+      loader.load(
+        glbUrl,
+        (gltf) => resolve(this.normalizeLoadedGltf(gltf)),
+        undefined,
+        () => resolve(this.createFallbackPrototype())
+      );
+    });
   }
 
-  /**
-   * Instancia un modelo .glb aplicando escalado independiente por eje (X, Y, Z)
-   * y alineación exacta tras escalar al centro horizontal (X, Z) y piso (Y = 0)
-   * para encajar al 100% en las dimensiones físicas objetivo (widthM, heightM, depthM).
-   */
-  public async instantiateScaled(
-    glbUrl: string,
+  private buildFittedContainer(
+    proto: NormalizedPrototype,
     widthM: number,
     heightM: number,
-    depthM: number
-  ): Promise<THREE.Group> {
-    const proto = await this.loadPrototype(glbUrl);
+    depthM: number,
+    cloneFromPrototype: boolean
+  ): THREE.Group {
     const metrics = computeFittedMeshMetrics(proto.rawSize, widthM, heightM, depthM);
 
     const alignedGroup = new THREE.Group();
-    const instance = proto.group.clone(true);
+    const instance = cloneFromPrototype ? proto.group.clone(true) : proto.group;
 
     if (metrics.shouldRotate90) {
       instance.rotation.y = -Math.PI / 2;
@@ -215,6 +213,71 @@ class GlbModelFlyweightFactory {
     }
 
     return container;
+  }
+
+  public hasCachedPrototype(glbUrl: string): boolean {
+    return this.cache.has(glbUrl);
+  }
+
+  public evict(glbUrl: string): void {
+    const pending = this.cache.get(glbUrl);
+    if (!pending) return;
+    this.cache.delete(glbUrl);
+    void pending
+      .then((proto) => {
+        disposeObject3D(proto.group);
+      })
+      .catch(() => undefined);
+  }
+
+  public loadPrototype(glbUrl: string): Promise<NormalizedPrototype> {
+    const existing = this.cache.get(glbUrl);
+    if (existing) return existing;
+
+    const promise = this.loadRawPrototype(glbUrl, this.getLoader());
+    this.cache.set(glbUrl, promise);
+    return promise;
+  }
+
+  /**
+   * Instancia un modelo .glb aplicando escalado independiente por eje (X, Y, Z)
+   * y alineación exacta tras escalar al centro horizontal (X, Z) y piso (Y = 0)
+   * para encajar al 100% en las dimensiones físicas objetivo (widthM, heightM, depthM).
+   */
+  public async instantiateScaled(
+    glbUrl: string,
+    widthM: number,
+    heightM: number,
+    depthM: number
+  ): Promise<THREE.Group> {
+    const proto = await this.loadPrototype(glbUrl);
+    return this.buildFittedContainer(proto, widthM, heightM, depthM, true);
+  }
+
+  /**
+   * Carga una instancia para captura de miniatura: reutiliza la caché Flyweight si ya está
+   * cargada para la escena 3D activa, o carga de forma efímera sin retener geometrías/texturas en RAM.
+   */
+  public async acquireForThumbnail(
+    glbUrl: string,
+    widthM: number,
+    heightM: number,
+    depthM: number
+  ): Promise<{ container: THREE.Group; isSharedClone: boolean }> {
+    if (this.cache.has(glbUrl)) {
+      const proto = await this.loadPrototype(glbUrl);
+      return {
+        container: this.buildFittedContainer(proto, widthM, heightM, depthM, true),
+        isSharedClone: true,
+      };
+    }
+
+    const ephemeralLoader = this.createConfiguredLoader();
+    const proto = await this.loadRawPrototype(glbUrl, ephemeralLoader);
+    return {
+      container: this.buildFittedContainer(proto, widthM, heightM, depthM, false),
+      isSharedClone: false,
+    };
   }
 
   /**

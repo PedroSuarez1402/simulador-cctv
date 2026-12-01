@@ -6,6 +6,7 @@
  */
 import * as THREE from "three";
 import { CameraCatalogItem, ProjectSceneState } from "@/domain/types";
+import { toThreeRotationYRad } from "@/domain/geometry/SceneTransform3D";
 import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
 import { CameraManager3D } from "./CameraManager3D";
 
@@ -39,7 +40,7 @@ export class GLBObjectsManager {
       );
       if (cancelledCheck()) return;
       instance.position.set(obj.xMeters, 0, obj.yMeters);
-      instance.rotation.y = -(obj.rotationDeg * Math.PI) / 180;
+      instance.rotation.y = toThreeRotationYRad(obj.rotationDeg);
       worldGroup.add(instance);
     }
   }

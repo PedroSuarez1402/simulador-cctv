@@ -16,6 +16,7 @@ import {
 import { resolvePlacedCameraSpecs } from "@/domain/optics/CameraMetadataResolver";
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
 import { Button, Input } from "@/presentation/components/ui";
+import { CameraLprSection } from "./CameraLprSection";
 import { CameraSpecsModal } from "./CameraSpecsModal";
 
 export interface CameraPropertiesSectionProps {
@@ -224,6 +225,13 @@ export const CameraPropertiesSection: React.FC<CameraPropertiesSectionProps> = (
           }
         />
       </div>
+
+      {/* Validación LPR / Lectura de Placas Vehiculares */}
+      <CameraLprSection
+        camera={camera}
+        catalog={catalog}
+        onUpdateCamera={onUpdateCamera}
+      />
 
       {/* Tarjeta de métricas ópticas y DORI */}
       {cameraAnalysis && (

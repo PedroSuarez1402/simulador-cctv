@@ -9,6 +9,8 @@ import {
   CctvSimulationFacade,
 } from "../../application/facades/CctvSimulationFacade";
 import { GlbAssetStorageAdapter } from "../../infrastructure/storage/GlbAssetStorageAdapter";
+import { GlbOptimizationAdapter } from "../../infrastructure/storage/GlbOptimizationAdapter";
+import { ThumbnailStorageAdapter } from "../../infrastructure/storage/ThumbnailStorageAdapter";
 import { AuthenticatedRequest } from "../middlewares/authMiddleware";
 
 export const catalogSchema = z.object({
@@ -59,6 +61,7 @@ export const sceneObjectCatalogSchema = z.object({
     .default("mobiliario"),
   typeKey: z.string().min(1).default("custom_glb"),
   glbUrl: z.string().min(1),
+  thumbnailUrl: z.string().nullable().optional(),
   widthM: z.number().min(0.05).max(100),
   depthM: z.number().min(0.05).max(100),
   heightM: z.number().min(0.05).max(100),
@@ -230,8 +233,9 @@ export class CatalogController {
         : undefined;
 
     try {
+      const opt = await GlbOptimizationAdapter.optimizeBuffer(rawBuffer);
       const stored = GlbAssetStorageAdapter.saveGlbBuffer(
-        rawBuffer,
+        opt.buffer,
         queryName || headerName || "modelo-3d.glb"
       );
       const host = req.get("host") || "127.0.0.1:4000";
@@ -241,6 +245,11 @@ export class CatalogController {
         relativeUrl: stored.relativeUrl,
         fileName: stored.fileName,
         sizeBytes: stored.sizeBytes,
+        wasOptimized: opt.wasOptimized,
+        originalSizeBytes: opt.originalSizeBytes,
+        savedPercent: opt.savedPercent,
+        originalTriangles: opt.originalTriangles,
+        optimizedTriangles: opt.optimizedTriangles,
       });
     } catch (err) {
       res.status(400).json({
@@ -248,6 +257,58 @@ export class CatalogController {
           err instanceof Error
             ? err.message
             : "Error almacenando el archivo binario .glb.",
+      });
+    }
+  };
+
+  public uploadObjectThumbnail = async (req: Request, res: Response): Promise<void> => {
+    const dataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl : "";
+    const filename = typeof req.body?.filename === "string" ? req.body.filename : "objeto-3d";
+    if (!dataUrl) {
+      res.status(400).json({ error: "No se recibió la imagen miniatura en base64." });
+      return;
+    }
+
+    try {
+      const stored = ThumbnailStorageAdapter.saveDataUrl(dataUrl, filename);
+      const host = req.get("host") || "127.0.0.1:4000";
+      const thumbnailUrl = `${req.protocol}://${host}${stored.relativeUrl}`;
+      res.status(201).json({
+        thumbnailUrl,
+        relativeUrl: stored.relativeUrl,
+        fileName: stored.fileName,
+        sizeBytes: stored.sizeBytes,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "Error almacenando miniatura.",
+      });
+    }
+  };
+
+  public attachObjectThumbnail = async (req: Request, res: Response): Promise<void> => {
+    const dataUrl = typeof req.body?.dataUrl === "string" ? req.body.dataUrl : "";
+    if (!dataUrl) {
+      res.status(400).json({ error: "No se recibió la imagen miniatura." });
+      return;
+    }
+
+    const host = req.get("host") || "127.0.0.1:4000";
+    const origin = `${req.protocol}://${host}`;
+    try {
+      const result = await this.facade.attachSceneObjectThumbnail(
+        String(req.params.id),
+        dataUrl,
+        origin
+      );
+      if (!result) {
+        res.status(404).json({ error: "Objeto 3D no encontrado en el catálogo" });
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : "Error guardando miniatura del objeto.",
       });
     }
   };

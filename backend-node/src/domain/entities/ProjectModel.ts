@@ -21,6 +21,11 @@ export interface PlacedCamera {
   irRangeM?: number | null;
   maxReachM: number;
   colorHex: string;
+  lprEnabled?: boolean;
+  lprPlateStandard?: string | null;
+  lprCustomPlateWidthMm?: number | null;
+  lprCustomPlateHeightMm?: number | null;
+  lprPlateHeightM?: number | null;
 }
 
 export type WallShapeType = "line" | "rect" | "cyl" | "poly";

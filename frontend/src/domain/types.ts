@@ -63,6 +63,7 @@ export interface SceneObjectCatalogItem {
   category: SceneObjectCategory;
   typeKey: GlbObjectType | string;
   glbUrl: string;
+  thumbnailUrl?: string | null;
   widthM: number;
   depthM: number;
   heightM: number;
@@ -104,6 +105,13 @@ export interface CameraCatalogItem {
   updatedAt?: string;
 }
 
+export type LprPlateStandardId =
+  | "colombia"
+  | "mercosur"
+  | "north_america"
+  | "europe"
+  | "custom";
+
 export interface PlacedCamera {
   id: string;
   catalogId: string | null;
@@ -137,6 +145,11 @@ export interface PlacedCamera {
   irRangeM?: number;
   maxReachM: number;
   colorHex: string;
+  lprEnabled?: boolean;
+  lprPlateStandard?: LprPlateStandardId;
+  lprCustomPlateWidthMm?: number;
+  lprCustomPlateHeightMm?: number;
+  lprPlateHeightM?: number;
 }
 
 export interface PlacedWall {

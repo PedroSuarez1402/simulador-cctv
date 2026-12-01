@@ -14,6 +14,8 @@ import {
   SCENE_OBJECT_CATEGORY_LABELS,
 } from "@/domain/catalogCategories";
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
+import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
+import { glbThumbnailGenerator } from "@/infrastructure/three/GlbThumbnailGenerator";
 import { Button, Input } from "@/presentation/components/ui";
 import {
   INITIAL_OBJECT_3D_FORM,
@@ -90,11 +92,21 @@ export const Object3DCatalogTab: React.FC<Props> = ({
     setIsSaving(true);
     try {
       let resolvedGlbUrl = form.glbUrl;
+      let optimizationNotice = "";
 
-      // Si el ingeniero cargó un archivo .glb local, subirlo como binario puro al servidor (sin Base64)
+      // Si el ingeniero cargó un archivo .glb local, subirlo como binario puro al servidor (con optimización automática)
       if (form.pendingFile) {
         const uploaded = await CctvApiFacade.uploadSceneObjectGlb(form.pendingFile);
         resolvedGlbUrl = uploaded.glbUrl;
+        if (
+          uploaded.wasOptimized &&
+          typeof uploaded.originalSizeBytes === "number" &&
+          typeof uploaded.savedPercent === "number"
+        ) {
+          const origMb = (uploaded.originalSizeBytes / (1024 * 1024)).toFixed(1);
+          const optMb = (uploaded.sizeBytes / (1024 * 1024)).toFixed(2);
+          optimizationNotice = ` (Optimizado: ${origMb} MB → ${optMb} MB, -${uploaded.savedPercent}%)`;
+        }
       }
 
       if (resolvedGlbUrl.startsWith("blob:")) {
@@ -103,12 +115,34 @@ export const Object3DCatalogTab: React.FC<Props> = ({
         );
       }
 
+      // Generar miniatura .webp (~10 KB) desde la URL local o remota y persistirla en disco/MySQL
+      let thumbnailUrl: string | undefined;
+      try {
+        const thumbSourceUrl = form.glbUrl || resolvedGlbUrl;
+        const thumbDataUrl = await glbThumbnailGenerator.generateEphemeralThumbnail({
+          glbUrl: thumbSourceUrl,
+          widthM: form.widthM,
+          heightM: form.heightM,
+          depthM: form.depthM,
+        });
+        if (thumbDataUrl) {
+          const uploadedThumb = await CctvApiFacade.uploadSceneObjectThumbnail(
+            thumbDataUrl,
+            form.name.trim()
+          );
+          thumbnailUrl = uploadedThumb.thumbnailUrl;
+        }
+      } catch {
+        // El catálogo sigue funcionando; la tarjeta hará backfill automático si falla la subida previa
+      }
+
       const saved = await CctvApiFacade.saveSceneObjectCatalogItem({
         id: form.id,
         name: form.name.trim(),
         category: form.category,
         typeKey: form.typeKey || "custom_glb",
         glbUrl: resolvedGlbUrl,
+        ...(thumbnailUrl ? { thumbnailUrl } : {}),
         widthM: form.widthM,
         depthM: form.depthM,
         heightM: form.heightM,
@@ -117,6 +151,7 @@ export const Object3DCatalogTab: React.FC<Props> = ({
       });
 
       if (form.glbUrl.startsWith("blob:")) {
+        glbFlyweightCache.evict(form.glbUrl);
         URL.revokeObjectURL(form.glbUrl);
       }
 
@@ -131,8 +166,8 @@ export const Object3DCatalogTab: React.FC<Props> = ({
       setForm(INITIAL_OBJECT_3D_FORM);
       onNotify(
         exists
-          ? `Objeto 3D "${saved.name}" actualizado en el catálogo global.`
-          : `Objeto 3D "${saved.name}" publicado en la librería global.`
+          ? `Objeto 3D "${saved.name}" actualizado en el catálogo global.${optimizationNotice}`
+          : `Objeto 3D "${saved.name}" publicado en la librería global.${optimizationNotice}`
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "Error guardando objeto 3D");

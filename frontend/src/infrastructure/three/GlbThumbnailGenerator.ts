@@ -1,14 +1,17 @@
 /**
  * Capa de Infraestructura - Three.js: GlbThumbnailGenerator
- * Responsabilidad Única (SRP): Generar miniaturas 2D (WebP/PNG) de modelos .glb
- * usando un único WebGLRenderer offscreen, cola FIFO serializada (concurrency = 1),
- * reutilización del patrón Flyweight (glbFlyweightCache) y caché de dos niveles
- * (memoria + IndexedDB).
+ * Responsabilidad Única (SRP): Generar miniaturas 2D (WebP/PNG ~10 KB) de modelos .glb
+ * usando un único WebGLRenderer offscreen y cola FIFO serializada (concurrency = 1),
+ * liberando inmediatamente geometrías/materiales/texturas de RAM/VRAM tras cada captura
+ * y haciendo backfill automático al servidor para evitar futuras descargas de .glb.
  */
 import * as THREE from "three";
+import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
 import { glbFlyweightCache } from "./GlbFlyweightCache";
+import { disposeObject3D } from "./ThreeDisposeHelper";
 
 export interface GlbThumbnailRequest {
+  objectId?: string;
   glbUrl: string;
   widthM: number;
   heightM: number;
@@ -44,6 +47,7 @@ function buildCacheKey(req: GlbThumbnailRequest): string {
 class GlbThumbnailGeneratorService {
   private memoryCache = new Map<string, string>();
   private inFlight = new Map<string, Promise<string | null>>();
+  private backfilledIds = new Set<string>();
   private dbPromise: Promise<IDBDatabase> | null = null;
   private studio: ThumbnailStudio | null = null;
   private studioFailed = false;
@@ -61,7 +65,10 @@ class GlbThumbnailGeneratorService {
 
     const key = buildCacheKey(req);
     const cached = this.memoryCache.get(key);
-    if (cached) return Promise.resolve(cached);
+    if (cached) {
+      this.scheduleBackfillIfNeeded(req, cached);
+      return Promise.resolve(cached);
+    }
 
     const existingFlight = this.inFlight.get(key);
     if (existingFlight) return existingFlight;
@@ -74,6 +81,34 @@ class GlbThumbnailGeneratorService {
     return taskPromise;
   }
 
+  /**
+   * Genera una miniatura en memoria directamente desde un .glb (ej. blob: local)
+   * sin persistirla en IndexedDB y liberando los buffers 3D inmediatamente.
+   */
+  public generateEphemeralThumbnail(
+    req: GlbThumbnailRequest
+  ): Promise<string | null> {
+    if (!req.glbUrl || typeof window === "undefined") {
+      return Promise.resolve(null);
+    }
+    return this.enqueueRender(req);
+  }
+
+  private scheduleBackfillIfNeeded(
+    req: GlbThumbnailRequest,
+    dataUrl: string
+  ): void {
+    if (
+      !req.objectId ||
+      req.glbUrl.startsWith("blob:") ||
+      this.backfilledIds.has(req.objectId)
+    ) {
+      return;
+    }
+    this.backfilledIds.add(req.objectId);
+    void CctvApiFacade.persistSceneObjectThumbnail(req.objectId, dataUrl);
+  }
+
   private async resolveThumbnail(
     key: string,
     req: GlbThumbnailRequest
@@ -84,6 +119,7 @@ class GlbThumbnailGeneratorService {
       const fromIdb = await this.readFromIdb(key);
       if (fromIdb) {
         this.memoryCache.set(key, fromIdb);
+        this.scheduleBackfillIfNeeded(req, fromIdb);
         return fromIdb;
       }
     }
@@ -94,6 +130,7 @@ class GlbThumbnailGeneratorService {
     this.memoryCache.set(key, rendered);
     if (canPersistIdb) {
       void this.writeToIdb(key, rendered);
+      this.scheduleBackfillIfNeeded(req, rendered);
     }
     return rendered;
   }
@@ -167,15 +204,19 @@ class GlbThumbnailGeneratorService {
     const heightM = Number.isFinite(req.heightM) && req.heightM > 0 ? req.heightM : 1;
     const depthM = Number.isFinite(req.depthM) && req.depthM > 0 ? req.depthM : 1;
 
-    const instance = await glbFlyweightCache.instantiateScaled(
-      req.glbUrl,
-      widthM,
-      heightM,
-      depthM
-    );
+    const { container, isSharedClone } =
+      await glbFlyweightCache.acquireForThumbnail(
+        req.glbUrl,
+        widthM,
+        heightM,
+        depthM
+      );
 
     const studio = this.ensureStudio();
-    if (!studio) return null;
+    if (!studio) {
+      if (!isSharedClone) disposeObject3D(container);
+      return null;
+    }
 
     const { renderer, scene, camera, grid } = studio;
 
@@ -194,7 +235,7 @@ class GlbThumbnailGeneratorService {
 
     grid.scale.setScalar(Math.max(0.4, Math.max(widthM, depthM) * 0.25));
 
-    scene.add(instance);
+    scene.add(container);
     try {
       renderer.render(scene, camera);
       const webpUrl = renderer.domElement.toDataURL("image/webp", 0.82);
@@ -205,7 +246,11 @@ class GlbThumbnailGeneratorService {
     } catch {
       return null;
     } finally {
-      scene.remove(instance);
+      scene.remove(container);
+      if (!isSharedClone) {
+        disposeObject3D(container);
+      }
+      renderer.renderLists.dispose();
     }
   }
 

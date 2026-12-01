@@ -30,18 +30,35 @@ export const Object3DThumbnailCard: React.FC<Props> = ({
   onDelete,
 }) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const [remoteThumbFailed, setRemoteThumbFailed] = useState(false);
+  const hasRemoteThumb = Boolean(item.thumbnailUrl) && !remoteThumbFailed;
+
   const [thumbUrl, setThumbUrl] = useState<string | null>(() =>
-    glbThumbnailGenerator.getCachedSync({
-      glbUrl: item.glbUrl,
-      widthM: item.widthM,
-      heightM: item.heightM,
-      depthM: item.depthM,
-    })
+    hasRemoteThumb
+      ? null
+      : glbThumbnailGenerator.getCachedSync({
+          objectId: item.id,
+          glbUrl: item.glbUrl,
+          widthM: item.widthM,
+          heightM: item.heightM,
+          depthM: item.depthM,
+        })
   );
   const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
+    setRemoteThumbFailed(false);
+  }, [item.thumbnailUrl]);
+
+  useEffect(() => {
+    if (hasRemoteThumb) {
+      setThumbUrl(null);
+      setLoadFailed(false);
+      return;
+    }
+
     const syncHit = glbThumbnailGenerator.getCachedSync({
+      objectId: item.id,
       glbUrl: item.glbUrl,
       widthM: item.widthM,
       heightM: item.heightM,
@@ -67,6 +84,7 @@ export const Object3DThumbnailCard: React.FC<Props> = ({
       started = true;
       glbThumbnailGenerator
         .getThumbnail({
+          objectId: item.id,
           glbUrl: item.glbUrl,
           widthM: item.widthM,
           heightM: item.heightM,
@@ -107,7 +125,16 @@ export const Object3DThumbnailCard: React.FC<Props> = ({
       cancelled = true;
       observer.disconnect();
     };
-  }, [item.glbUrl, item.widthM, item.heightM, item.depthM]);
+  }, [
+    hasRemoteThumb,
+    item.id,
+    item.glbUrl,
+    item.widthM,
+    item.heightM,
+    item.depthM,
+  ]);
+
+  const activeImgSrc = hasRemoteThumb ? (item.thumbnailUrl ?? null) : thumbUrl;
 
   return (
     <div
@@ -132,10 +159,14 @@ export const Object3DThumbnailCard: React.FC<Props> = ({
         className="group relative h-36 w-full cursor-pointer overflow-hidden bg-slate-900"
         title={`Editar o inspeccionar en 3D: ${item.name}`}
       >
-        {thumbUrl ? (
+        {activeImgSrc ? (
           <img
-            src={thumbUrl}
+            src={activeImgSrc}
             alt={item.name}
+            loading="lazy"
+            onError={() => {
+              if (hasRemoteThumb) setRemoteThumbFailed(true);
+            }}
             className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
           />
         ) : loadFailed ? (

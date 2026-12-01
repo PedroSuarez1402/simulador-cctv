@@ -35,6 +35,12 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
+from app.domain.builders.lpr_report_section import (
+    ReportLprCameraEntry,
+    ReportLprVehicleEntry,
+    append_docx_lpr_validation_section,
+    append_pdf_lpr_validation_section,
+)
 from app.domain.builders.nvr_report_section import (
     ReportNvrCameraEntry,
     ReportNvrSizingPayload as NvrSizingReportEntry,
@@ -89,6 +95,7 @@ class ProjectReportPayload:
     plan_2d_data_url: Optional[str] = None
     cameras: List[ReportCameraEntry] = field(default_factory=list)
     nvr_sizing: Optional[NvrSizingReportEntry] = None
+    lpr_validations: List[ReportLprCameraEntry] = field(default_factory=list)
     generated_at: str = field(
         default_factory=lambda: datetime.now().strftime("%Y-%m-%d %H:%M")
     )
@@ -119,6 +126,10 @@ class AbstractReportBuilder(ABC):
 
     @abstractmethod
     def build_nvr_sizing_section(self, payload: ProjectReportPayload) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def build_lpr_validation_section(self, payload: ProjectReportPayload) -> None:
         raise NotImplementedError
 
     @abstractmethod
@@ -376,11 +387,28 @@ class PdfReportBuilder(AbstractReportBuilder):
             cell_bold_style=self._table_cell_bold_style,
         )
 
+    def build_lpr_validation_section(self, payload: ProjectReportPayload) -> None:
+        if not payload.lpr_validations:
+            return
+        section_num = "5" if payload.nvr_sizing is not None else "4"
+        append_pdf_lpr_validation_section(
+            story=self._story,
+            lpr_validations=payload.lpr_validations,
+            section_num=section_num,
+            section_style=self._section_style,
+            body_style=self._body_style,
+            header_style=self._table_header_style,
+            cell_style=self._table_cell_style,
+            cell_bold_style=self._table_cell_bold_style,
+        )
+
     def build_camera_3d_pov_sheets(self, payload: ProjectReportPayload) -> None:
         if not payload.cameras:
             return
         self._story.append(PageBreak())
-        section_num = "5" if payload.nvr_sizing is not None else "4"
+        section_num = str(
+            4 + (1 if payload.nvr_sizing is not None else 0) + (1 if payload.lpr_validations else 0)
+        )
         self._story.append(
             Paragraph(
                 f"{section_num}. Simulación 3D de Perspectiva Exacta por Cámara (POV)",
@@ -576,11 +604,24 @@ class DocxReportBuilder(AbstractReportBuilder):
             shade_cell_fn=self._shade_cell,
         )
 
+    def build_lpr_validation_section(self, payload: ProjectReportPayload) -> None:
+        if not payload.lpr_validations:
+            return
+        section_num = "5" if payload.nvr_sizing is not None else "4"
+        append_docx_lpr_validation_section(
+            doc=self._doc,
+            lpr_validations=payload.lpr_validations,
+            section_num=section_num,
+            shade_cell_fn=self._shade_cell,
+        )
+
     def build_camera_3d_pov_sheets(self, payload: ProjectReportPayload) -> None:
         if not payload.cameras:
             return
         self._doc.add_page_break()
-        section_num = "5" if payload.nvr_sizing is not None else "4"
+        section_num = str(
+            4 + (1 if payload.nvr_sizing is not None else 0) + (1 if payload.lpr_validations else 0)
+        )
         self._doc.add_heading(
             f"{section_num}. Simulación 3D de Perspectiva Exacta por Cámara (POV)",
             level=1,
@@ -648,5 +689,6 @@ class ReportDirector:
         self._builder.build_general_2d_plan(payload)
         self._builder.build_camera_inventory_table(payload)
         self._builder.build_nvr_sizing_section(payload)
+        self._builder.build_lpr_validation_section(payload)
         self._builder.build_camera_3d_pov_sheets(payload)
         return self._builder.get_result()

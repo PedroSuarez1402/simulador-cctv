@@ -238,6 +238,20 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
               typeof c.irRangeM === "number" && c.irRangeM > 0 ? c.irRangeM : null,
             maxReachM: safeNum(c.maxReachM, 25.0),
             colorHex: safeStr(c.colorHex, 10, "#0ea5e9"),
+            lprEnabled: Boolean(c.lprEnabled),
+            lprPlateStandard: c.lprPlateStandard ? safeStr(c.lprPlateStandard, 30) : null,
+            lprCustomPlateWidthMm:
+              typeof c.lprCustomPlateWidthMm === "number" && c.lprCustomPlateWidthMm > 0
+                ? c.lprCustomPlateWidthMm
+                : null,
+            lprCustomPlateHeightMm:
+              typeof c.lprCustomPlateHeightMm === "number" && c.lprCustomPlateHeightMm > 0
+                ? c.lprCustomPlateHeightMm
+                : null,
+            lprPlateHeightM:
+              typeof c.lprPlateHeightM === "number" && c.lprPlateHeightM > 0
+                ? c.lprPlateHeightM
+                : null,
           })),
         });
       }
@@ -352,6 +366,20 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
         c.irRangeM !== null && c.irRangeM !== undefined ? Number(c.irRangeM) : null,
       maxReachM: Number(c.maxReachM),
       colorHex: c.colorHex,
+      lprEnabled: Boolean(c.lprEnabled),
+      lprPlateStandard: c.lprPlateStandard ?? null,
+      lprCustomPlateWidthMm:
+        c.lprCustomPlateWidthMm !== null && c.lprCustomPlateWidthMm !== undefined
+          ? Number(c.lprCustomPlateWidthMm)
+          : null,
+      lprCustomPlateHeightMm:
+        c.lprCustomPlateHeightMm !== null && c.lprCustomPlateHeightMm !== undefined
+          ? Number(c.lprCustomPlateHeightMm)
+          : null,
+      lprPlateHeightM:
+        c.lprPlateHeightM !== null && c.lprPlateHeightM !== undefined
+          ? Number(c.lprPlateHeightM)
+          : null,
     }));
 
     const walls: PlacedWall[] = (record.walls ?? []).map((w: any) => ({

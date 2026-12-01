@@ -304,6 +304,7 @@ export function SimulatorWorkspace() {
             viewport3dRef={viewport3dRef}
             scene={workspaceState.scene}
             catalog={persistence.catalog}
+            objectsCatalog={persistence.sceneObjectsCatalog}
             activeCamera={activePovCamera}
             analyses={activeAnalyses}
             activeAnalysis={activePovAnalysis}

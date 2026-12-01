@@ -21,6 +21,7 @@ import {
   GlobalOffset3D,
   PlacedCamera,
   ProjectSceneState,
+  SceneObjectCatalogItem,
 } from "@/domain/types";
 import {
   computeFloorplanCenter3D,
@@ -28,7 +29,6 @@ import {
   normalizeGlobalOffset3D,
 } from "@/domain/geometry/SceneTransform3D";
 import { resolvePlacedCameraSpecs } from "@/domain/optics/CameraMetadataResolver";
-import { evaluateTargetTelemetry } from "@/domain/optics/OpticalStrategy";
 import { ResolutionDegradationDecorator } from "@/infrastructure/three/ResolutionDecorator";
 import { useThreeScene } from "@/presentation/hooks/useThreeScene";
 import { GlobalOffsetPanel } from "./workspace-layout/GlobalOffsetPanel";
@@ -37,7 +37,17 @@ import { CameraManager3D } from "./3d-workspace/CameraManager3D";
 import { EnvironmentMesh } from "./3d-workspace/EnvironmentMesh";
 import { GLBObjects } from "./3d-workspace/GLBObjects";
 import { PovSnapshotCapturer } from "./3d-workspace/PovSnapshotCapturer";
-import { Viewport3DPovOverlay, Viewport3DToolbar } from "./3d-workspace/Viewport3DHud";
+import {
+  buildVisibleTargetsHud,
+  computeViewportFrameStyle,
+} from "./3d-workspace/Viewport3DFrameHelper";
+import {
+  Viewport3DControlsBar,
+  Viewport3DOpticalStage,
+  Viewport3DTargetsPanel,
+  Viewport3DTelemetryBar,
+  Viewport3DToolbar,
+} from "./3d-workspace/Viewport3DHud";
 
 export interface Viewport3DPovHandle {
   captureAllCameraPovs: () => Promise<Record<string, string>>;
@@ -46,6 +56,7 @@ export interface Viewport3DPovHandle {
 interface Props {
   scene: ProjectSceneState;
   catalog?: CameraCatalogItem[];
+  objectsCatalog?: SceneObjectCatalogItem[];
   activeCameraId: string | null;
   analyses: Record<string, CameraAnalysisResult>;
   onSelectCamera: (cameraId: string) => void;
@@ -57,6 +68,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
   {
     scene,
     catalog,
+    objectsCatalog,
     activeCameraId,
     analyses,
     onSelectCamera,
@@ -66,7 +78,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
   ref
 ) {
   const [viewMode, setViewMode] = useState<"pov" | "orbit">("pov");
-  const [showPovHud, setShowPovHud] = useState(true);
+  const [targetsExpanded, setTargetsExpanded] = useState(false);
   const [simulateResolution, setSimulateResolution] = useState(true);
   const [nightIrMode, setNightIrMode] = useState(false);
   const [digitalZoom, setDigitalZoom] = useState(1.0);
@@ -106,18 +118,17 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
 
   const activeAnalysis = activeCamera ? analyses[activeCamera.id] ?? null : null;
 
-  const visibleTargetsHud = useMemo(() => {
-    if (!activeCamera) return [];
-    return scene.objects
-      .map((o) => ({
-        id: o.id,
-        label: o.label,
-        ...evaluateTargetTelemetry(activeCamera, o.xMeters, o.yMeters, o.heightM, catalog),
-      }))
-      .filter((t) => t.inHorizontalCone && t.distanceM <= activeCamera.maxReachM * 1.15)
-      .sort((a, b) => a.distanceM - b.distanceM)
-      .slice(0, 3);
-  }, [activeCamera, scene.objects, catalog]);
+  const visibleTargetsHud = useMemo(
+    () =>
+      buildVisibleTargetsHud(
+        activeCamera,
+        scene.objects,
+        scene.walls,
+        catalog,
+        objectsCatalog
+      ),
+    [activeCamera, scene.objects, scene.walls, catalog, objectsCatalog]
+  );
 
   // Reconstrucción del Mundo 3D cuando cambien plano, muros, objetos, cámaras o catálogo
   useEffect(() => {
@@ -260,31 +271,10 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
 
   const isFisheyePov = viewMode === "pov" && activeSpecs?.category === "fisheye";
   const isMultisensorPov = viewMode === "pov" && activeSpecs?.category === "multisensor";
-  const rectilinearAr = Math.max(0.5, Math.min(3.0, activeSpecs?.aspectRatio ?? 16 / 9));
-
-  const frameStyle: React.CSSProperties =
-    viewMode === "orbit"
-      ? { width: "100%", height: "100%", imageRendering: pixelatedCss }
-      : isFisheyePov
-        ? {
-            width: "min(92cqw, 92cqh)",
-            height: "min(92cqw, 92cqh)",
-            imageRendering: pixelatedCss,
-          }
-        : isMultisensorPov
-          ? {
-              width: "min(98cqw, calc(98cqh * 3.5556))",
-              height: "min(98cqh, calc(98cqw / 3.5556))",
-              imageRendering: pixelatedCss,
-            }
-          : {
-              width: `min(100cqw, calc(100cqh * ${rectilinearAr.toFixed(4)}))`,
-              height: `min(100cqh, calc(100cqw / ${rectilinearAr.toFixed(4)}))`,
-              imageRendering: pixelatedCss,
-            };
+  const frameStyle = computeViewportFrameStyle(viewMode, activeSpecs, pixelatedCss);
 
   return (
-    <div className="relative flex h-full w-full flex-col bg-slate-950">
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-slate-950">
       <Viewport3DToolbar
         viewMode={viewMode}
         onChangeViewMode={setViewMode}
@@ -292,66 +282,43 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
         catalog={catalog}
         activeCameraId={activeCamera?.id ?? null}
         onSelectCamera={onSelectCamera}
-        showPovHud={showPovHud}
-        onTogglePovHud={() => setShowPovHud((prev) => !prev)}
       />
 
-      {/* Escenario WebGL con encuadre óptico adaptable por categoría */}
-      <div
-        style={{ containerType: "size" }}
-        className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-950"
-      >
-        <div
-          className={`relative flex items-center justify-center ${
-            isFisheyePov
-              ? "overflow-hidden rounded-full ring-2 ring-sky-400/50 shadow-[0_0_45px_rgba(0,0,0,0.9)]"
-              : isMultisensorPov
-                ? "overflow-hidden rounded-md border-y border-sky-400/40 shadow-2xl"
-                : "overflow-hidden"
-          }`}
-          style={frameStyle}
-        >
-          <div
-            ref={mountRef}
-            className={`h-full w-full ${nightIrMode ? "saturate-50 contrast-125" : ""}`}
-          />
+      {viewMode === "pov" && activeCamera && activeSpecs && (
+        <Viewport3DTelemetryBar
+          activeCamera={activeCamera}
+          activeSpecs={activeSpecs}
+          sensorBadge={sensorBadge}
+        />
+      )}
 
-          {/* Viñeta hemisférica ojo de pez */}
-          {isFisheyePov && (
-            <div
-              className="pointer-events-none absolute inset-0 rounded-full"
-              style={{
-                background:
-                  "radial-gradient(circle, rgba(0,0,0,0) 56%, rgba(2,6,23,0.42) 82%, rgba(2,6,23,0.88) 100%)",
-              }}
-            />
-          )}
+      {/* Escenario WebGL 100% despejado con encuadre óptico adaptable por categoría */}
+      <Viewport3DOpticalStage
+        mountRef={mountRef}
+        isFisheyePov={isFisheyePov}
+        isMultisensorPov={isMultisensorPov}
+        nightIrMode={nightIrMode}
+        frameStyle={frameStyle}
+      />
 
-          {/* Guías sutiles de cosido óptico para cámara panorámica Multisensor */}
-          {isMultisensorPov && (
-            <div className="pointer-events-none absolute inset-0 flex justify-evenly">
-              <span className="h-full w-px bg-sky-300/18" />
-              <span className="h-full w-px bg-sky-300/18" />
-              <span className="h-full w-px bg-sky-300/18" />
-            </div>
-          )}
-        </div>
+      {viewMode === "pov" && activeCamera && (
+        <Viewport3DTargetsPanel
+          visibleTargetsHud={visibleTargetsHud}
+          expanded={targetsExpanded}
+          onToggleExpanded={() => setTargetsExpanded((prev) => !prev)}
+        />
+      )}
 
-        {viewMode === "pov" && showPovHud && (
-          <Viewport3DPovOverlay
-            activeCamera={activeCamera}
-            activeSpecs={activeSpecs}
-            sensorBadge={sensorBadge}
-            visibleTargetsHud={visibleTargetsHud}
-            simulateResolution={simulateResolution}
-            onToggleSimulateResolution={setSimulateResolution}
-            nightIrMode={nightIrMode}
-            onToggleNightIrMode={setNightIrMode}
-            digitalZoom={digitalZoom}
-            onChangeDigitalZoom={setDigitalZoom}
-          />
-        )}
-      </div>
+      {viewMode === "pov" && (
+        <Viewport3DControlsBar
+          simulateResolution={simulateResolution}
+          onToggleSimulateResolution={setSimulateResolution}
+          nightIrMode={nightIrMode}
+          onToggleNightIrMode={setNightIrMode}
+          digitalZoom={digitalZoom}
+          onChangeDigitalZoom={setDigitalZoom}
+        />
+      )}
 
       {viewMode === "orbit" && onUpdateGlobalOffset3D && onResetGlobalOffset3D && (
         <GlobalOffsetPanel

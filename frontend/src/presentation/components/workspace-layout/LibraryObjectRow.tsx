@@ -24,18 +24,35 @@ export const LibraryObjectRow: React.FC<LibraryObjectRowProps> = ({
   onQuickAddObject,
 }) => {
   const rowRef = useRef<HTMLDivElement | null>(null);
+  const [remoteThumbFailed, setRemoteThumbFailed] = useState(false);
+  const hasRemoteThumb = Boolean(obj.thumbnailUrl) && !remoteThumbFailed;
+
   const [thumbUrl, setThumbUrl] = useState<string | null>(() =>
-    glbThumbnailGenerator.getCachedSync({
-      glbUrl: obj.glbUrl,
-      widthM: obj.widthM,
-      heightM: obj.heightM,
-      depthM: obj.depthM,
-    })
+    hasRemoteThumb
+      ? null
+      : glbThumbnailGenerator.getCachedSync({
+          objectId: obj.id,
+          glbUrl: obj.glbUrl,
+          widthM: obj.widthM,
+          heightM: obj.heightM,
+          depthM: obj.depthM,
+        })
   );
   const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
+    setRemoteThumbFailed(false);
+  }, [obj.thumbnailUrl]);
+
+  useEffect(() => {
+    if (hasRemoteThumb) {
+      setThumbUrl(null);
+      setLoadFailed(false);
+      return;
+    }
+
     const syncHit = glbThumbnailGenerator.getCachedSync({
+      objectId: obj.id,
       glbUrl: obj.glbUrl,
       widthM: obj.widthM,
       heightM: obj.heightM,
@@ -61,6 +78,7 @@ export const LibraryObjectRow: React.FC<LibraryObjectRowProps> = ({
       started = true;
       glbThumbnailGenerator
         .getThumbnail({
+          objectId: obj.id,
           glbUrl: obj.glbUrl,
           widthM: obj.widthM,
           heightM: obj.heightM,
@@ -101,7 +119,16 @@ export const LibraryObjectRow: React.FC<LibraryObjectRowProps> = ({
       cancelled = true;
       observer.disconnect();
     };
-  }, [obj.glbUrl, obj.widthM, obj.heightM, obj.depthM]);
+  }, [
+    hasRemoteThumb,
+    obj.id,
+    obj.glbUrl,
+    obj.widthM,
+    obj.heightM,
+    obj.depthM,
+  ]);
+
+  const activeImgSrc = hasRemoteThumb ? (obj.thumbnailUrl ?? null) : thumbUrl;
 
   return (
     <div
@@ -118,11 +145,15 @@ export const LibraryObjectRow: React.FC<LibraryObjectRowProps> = ({
 
         {/* Miniatura 3D compacta en lugar del icono genérico de cubo */}
         <div className="relative flex h-10 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-900">
-          {thumbUrl ? (
+          {activeImgSrc ? (
             <img
-              src={thumbUrl}
+              src={activeImgSrc}
               alt={obj.name}
+              loading="lazy"
               draggable={false}
+              onError={() => {
+                if (hasRemoteThumb) setRemoteThumbFailed(true);
+              }}
               className="pointer-events-none h-full w-full select-none object-contain"
             />
           ) : loadFailed ? (

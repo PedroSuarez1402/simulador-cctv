@@ -1,6 +1,7 @@
 import cors from "cors";
 import express, { NextFunction, Request, Response } from "express";
 import { GlbAssetStorageAdapter } from "./infrastructure/storage/GlbAssetStorageAdapter";
+import { ThumbnailStorageAdapter } from "./infrastructure/storage/ThumbnailStorageAdapter";
 import { createApiRouter } from "./presentation/routes/apiRouter";
 
 function attachCommonMiddlewares(app: express.Express): void {
@@ -12,6 +13,16 @@ function attachCommonMiddlewares(app: express.Express): void {
       maxAge: "7d",
       setHeaders: (res) => {
         res.setHeader("Content-Type", "model/gltf-binary");
+        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      },
+    })
+  );
+  // Servicio estático de miniaturas 2D (.webp / .png / .jpg) para evitar descargar .glb al navegar catálogos
+  app.use(
+    "/uploads/thumbnails",
+    express.static(ThumbnailStorageAdapter.getUploadsDir(), {
+      maxAge: "30d",
+      setHeaders: (res) => {
         res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
       },
     })

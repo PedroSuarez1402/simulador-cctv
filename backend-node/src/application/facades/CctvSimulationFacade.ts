@@ -14,6 +14,7 @@ import {
 } from "../../domain/entities/CameraCatalogItem";
 import { SceneObjectCatalogItem } from "../../domain/entities/SceneObjectCatalogItem";
 import { GlbAssetStorageAdapter } from "../../infrastructure/storage/GlbAssetStorageAdapter";
+import { ThumbnailStorageAdapter } from "../../infrastructure/storage/ThumbnailStorageAdapter";
 import {
   CctvProject,
   PlacedCamera,
@@ -277,15 +278,21 @@ export class CctvSimulationFacade {
     actor?: CatalogAuditActor
   ): Promise<SceneObjectCatalogItem> {
     const id = payload.id?.trim() || `obj-cat-${crypto.randomUUID().slice(0, 8)}`;
+    const existing = payload.id
+      ? await this.sceneObjectCatalogRepo.findById(id)
+      : undefined;
     const resolvedActor = await this.resolveAuditActor(actor);
 
-    return this.sceneObjectCatalogRepo.upsert(
+    const saved = await this.sceneObjectCatalogRepo.upsert(
       {
         id,
         name: payload.name.trim(),
         category: payload.category || "mobiliario",
         typeKey: payload.typeKey || "custom_glb",
         glbUrl: payload.glbUrl,
+        ...(payload.thumbnailUrl !== undefined
+          ? { thumbnailUrl: payload.thumbnailUrl }
+          : {}),
         widthM: payload.widthM,
         depthM: payload.depthM,
         heightM: payload.heightM,
@@ -298,6 +305,40 @@ export class CctvSimulationFacade {
       },
       resolvedActor
     );
+
+    if (
+      existing?.thumbnailUrl &&
+      payload.thumbnailUrl !== undefined &&
+      existing.thumbnailUrl !== payload.thumbnailUrl
+    ) {
+      ThumbnailStorageAdapter.deleteByUrl(existing.thumbnailUrl);
+    }
+
+    return saved;
+  }
+
+  public async attachSceneObjectThumbnail(
+    id: string,
+    dataUrl: string,
+    publicOrigin: string
+  ): Promise<{ item: SceneObjectCatalogItem; thumbnailUrl: string } | null> {
+    const existing = await this.sceneObjectCatalogRepo.findById(id);
+    if (!existing) return null;
+
+    const stored = ThumbnailStorageAdapter.saveDataUrl(dataUrl, existing.name);
+    const thumbnailUrl = `${publicOrigin.replace(/\/+$/, "")}${stored.relativeUrl}`;
+
+    const updated = await this.sceneObjectCatalogRepo.updateThumbnailUrl(id, thumbnailUrl);
+    if (!updated) {
+      ThumbnailStorageAdapter.deleteByUrl(stored.relativeUrl);
+      return null;
+    }
+
+    if (existing.thumbnailUrl && existing.thumbnailUrl !== thumbnailUrl) {
+      ThumbnailStorageAdapter.deleteByUrl(existing.thumbnailUrl);
+    }
+
+    return { item: updated, thumbnailUrl };
   }
 
   public async deleteSceneObjectCatalogItem(id: string): Promise<boolean> {
@@ -305,6 +346,9 @@ export class CctvSimulationFacade {
     const deleted = await this.sceneObjectCatalogRepo.deleteById(id);
     if (deleted && existing?.glbUrl) {
       GlbAssetStorageAdapter.deleteByUrl(existing.glbUrl);
+    }
+    if (deleted && existing?.thumbnailUrl) {
+      ThumbnailStorageAdapter.deleteByUrl(existing.thumbnailUrl);
     }
     return deleted;
   }

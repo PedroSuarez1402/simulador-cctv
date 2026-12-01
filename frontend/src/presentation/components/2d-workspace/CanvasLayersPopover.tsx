@@ -16,6 +16,7 @@ import {
   Minimize2,
   Monitor,
   Radar,
+  ScanLine,
   Tag,
 } from "lucide-react";
 import { CanvasLayerVisibility } from "@/presentation/hooks/useCanvasDraw";
@@ -39,6 +40,12 @@ const LAYER_ITEMS: Array<{
     key: "doriCones",
     label: "Conos DORI",
     icon: <Radar className="h-3.5 w-3.5 text-sky-600" />,
+  },
+  {
+    key: "lprZones",
+    label: "Zonas LPR",
+    hint: "Tramo efectivo de lectura de placas",
+    icon: <ScanLine className="h-3.5 w-3.5 text-cyan-600" />,
   },
   {
     key: "cameraLabels",

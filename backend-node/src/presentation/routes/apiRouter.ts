@@ -48,6 +48,16 @@ export function createApiRouter(facade = new CctvSimulationFacade()): Router {
     }),
     catalogController.uploadObjectGlb
   );
+  router.post(
+    "/catalog/objects/upload-thumbnail",
+    requireAuth,
+    catalogController.uploadObjectThumbnail
+  );
+  router.patch(
+    "/catalog/objects/:id/thumbnail",
+    requireAuth,
+    catalogController.attachObjectThumbnail
+  );
   router.post("/catalog/objects", requireAuth, catalogController.createObject);
   router.put("/catalog/objects/:id", requireAuth, catalogController.updateObject);
   router.delete("/catalog/objects/:id", requireAuth, catalogController.deleteObject);

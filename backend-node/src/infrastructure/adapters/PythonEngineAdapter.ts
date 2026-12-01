@@ -69,6 +69,34 @@ export interface ExportNvrSizingInput {
   cameras?: ExportNvrCameraItemInput[];
 }
 
+export interface ExportLprVehicleInput {
+  vehicleId: string;
+  vehicleLabel: string;
+  distanceM: number;
+  plateWidthPx: number;
+  verticalAngleDeg: number;
+  horizontalAngleDeg: number;
+  plateSide: "front" | "rear";
+  verdict: "APTO" | "MARGINAL" | "NO_APTO";
+  reasons: string[];
+  shortReason: string;
+}
+
+export interface ExportLprCameraValidationInput {
+  cameraId: string;
+  cameraName: string;
+  standardLabel: string;
+  plateDimensionsLabel: string;
+  plateHeightM: number;
+  resolutionWidthPx: number;
+  hfovDeg: number;
+  minDistM: number;
+  maxDistM: number;
+  hasValidWindow: boolean;
+  warningMessage?: string | null;
+  vehicles?: ExportLprVehicleInput[];
+}
+
 export interface ExportReportAdapterInput {
   format: "pdf" | "docx";
   projectName: string;
@@ -81,6 +109,7 @@ export interface ExportReportAdapterInput {
   plan2dDataUrl?: string | null;
   cameras: ExportCameraSnapshotInput[];
   nvrSizing?: ExportNvrSizingInput | null;
+  lprValidations?: ExportLprCameraValidationInput[];
 }
 
 export interface PythonDatasheetCandidateDto {
@@ -308,6 +337,31 @@ export class PythonEngineAdapter {
         detection_m: item.detectionM,
         occluded_pct: item.occludedPct,
         pov_snapshot_data_url: item.povSnapshotDataUrl ?? null,
+      })),
+      lpr_validations: (input.lprValidations ?? []).map((v) => ({
+        camera_id: v.cameraId,
+        camera_name: v.cameraName,
+        standard_label: v.standardLabel,
+        plate_dimensions_label: v.plateDimensionsLabel,
+        plate_height_m: v.plateHeightM,
+        resolution_width_px: v.resolutionWidthPx,
+        hfov_deg: v.hfovDeg,
+        min_dist_m: v.minDistM,
+        max_dist_m: v.maxDistM,
+        has_valid_window: v.hasValidWindow,
+        warning_message: v.warningMessage ?? null,
+        vehicles: (v.vehicles ?? []).map((veh) => ({
+          vehicle_id: veh.vehicleId,
+          vehicle_label: veh.vehicleLabel,
+          distance_m: veh.distanceM,
+          plate_width_px: veh.plateWidthPx,
+          vertical_angle_deg: veh.verticalAngleDeg,
+          horizontal_angle_deg: veh.horizontalAngleDeg,
+          plate_side: veh.plateSide,
+          verdict: veh.verdict,
+          reasons: veh.reasons ?? [],
+          short_reason: veh.shortReason,
+        })),
       })),
     };
 

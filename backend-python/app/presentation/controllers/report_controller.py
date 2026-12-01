@@ -12,6 +12,8 @@ from app.domain.builders.report_builder import (
     NvrSizingReportEntry,
     ProjectReportPayload,
     ReportCameraEntry,
+    ReportLprCameraEntry,
+    ReportLprVehicleEntry,
     ReportNvrCameraEntry,
 )
 from app.presentation.schemas.report_schemas import (
@@ -82,6 +84,37 @@ class ReportController:
                 if req.nvr_sizing is not None
                 else None
             ),
+            lpr_validations=[
+                ReportLprCameraEntry(
+                    camera_id=lv.camera_id,
+                    camera_name=lv.camera_name,
+                    standard_label=lv.standard_label,
+                    plate_dimensions_label=lv.plate_dimensions_label,
+                    plate_height_m=lv.plate_height_m,
+                    resolution_width_px=lv.resolution_width_px,
+                    hfov_deg=lv.hfov_deg,
+                    min_dist_m=lv.min_dist_m,
+                    max_dist_m=lv.max_dist_m,
+                    has_valid_window=lv.has_valid_window,
+                    warning_message=lv.warning_message,
+                    vehicles=[
+                        ReportLprVehicleEntry(
+                            vehicle_id=vh.vehicle_id,
+                            vehicle_label=vh.vehicle_label,
+                            distance_m=vh.distance_m,
+                            plate_width_px=vh.plate_width_px,
+                            vertical_angle_deg=vh.vertical_angle_deg,
+                            horizontal_angle_deg=vh.horizontal_angle_deg,
+                            plate_side=vh.plate_side,
+                            verdict=vh.verdict,
+                            reasons=list(vh.reasons),
+                            short_reason=vh.short_reason,
+                        )
+                        for vh in lv.vehicles
+                    ],
+                )
+                for lv in req.lpr_validations
+            ],
             cameras=[
                 ReportCameraEntry(
                     id=c.id,

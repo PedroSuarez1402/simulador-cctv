@@ -20,6 +20,7 @@ export class PrismaSceneObjectCatalogRepository {
       category: (r.category || "mobiliario") as SceneObjectCategory,
       typeKey: r.typeKey || "custom_glb",
       glbUrl: r.glbUrl,
+      thumbnailUrl: r.thumbnailUrl ?? null,
       widthM: Number(r.widthM),
       depthM: Number(r.depthM),
       heightM: Number(r.heightM),
@@ -59,6 +60,13 @@ export class PrismaSceneObjectCatalogRepository {
       category: item.category || "mobiliario",
       typeKey: (item.typeKey || "custom_glb").trim().slice(0, 50),
       glbUrl: item.glbUrl || "/models/person.glb",
+      ...(item.thumbnailUrl !== undefined
+        ? {
+            thumbnailUrl: item.thumbnailUrl
+              ? item.thumbnailUrl.trim().slice(0, 500)
+              : null,
+          }
+        : {}),
       widthM: Math.max(0.05, Number(item.widthM) || 1.0),
       depthM: Math.max(0.05, Number(item.depthM) || 1.0),
       heightM: Math.max(0.05, Number(item.heightM) || 1.8),
@@ -81,6 +89,23 @@ export class PrismaSceneObjectCatalogRepository {
     });
 
     return this.mapRowToDomain(row);
+  }
+
+  public async updateThumbnailUrl(
+    id: string,
+    thumbnailUrl: string | null
+  ): Promise<SceneObjectCatalogItem | undefined> {
+    try {
+      const row = await prisma.sceneObjectCatalog.update({
+        where: { id },
+        data: {
+          thumbnailUrl: thumbnailUrl ? thumbnailUrl.trim().slice(0, 500) : null,
+        },
+      });
+      return this.mapRowToDomain(row);
+    } catch {
+      return undefined;
+    }
   }
 
   public async deleteById(id: string): Promise<boolean> {
