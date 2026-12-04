@@ -130,27 +130,16 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
     [activeCamera, scene.objects, scene.walls, catalog, objectsCatalog]
   );
 
-  // Reconstrucción del Mundo 3D cuando cambien plano, muros, objetos, cámaras o catálogo
+  // 1. Reconstrucción del entorno (plano y muros) sin tocar cámaras ni modelos .glb
   useEffect(() => {
     let cancelled = false;
     const ctx = threeCtxRef.current;
     if (!ctx) return;
 
-    const { worldGroup, cameraMeshesMap } = ctx;
-    worldGroup.clear();
-    cameraMeshesMap.clear();
-
     EnvironmentMesh.build({
       scene,
-      worldGroup,
-      cancelledCheck: () => cancelled,
-    });
-
-    GLBObjects.instantiateAll({
-      scene,
-      catalog,
-      worldGroup,
-      cameraMeshesMap,
+      worldGroup: ctx.worldGroup,
+      targetGroup: ctx.environmentGroup,
       cancelledCheck: () => cancelled,
     });
 
@@ -158,7 +147,38 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scene.floorPlan, scene.walls, scene.objects, scene.cameras, catalog, isReady]);
+  }, [scene.floorPlan, scene.walls, isReady]);
+
+  // 2. Sincronización de carcasas low-poly de cámaras
+  useEffect(() => {
+    const ctx = threeCtxRef.current;
+    if (!ctx) return;
+
+    GLBObjects.syncCameras({
+      cameras: scene.cameras,
+      catalog,
+      camerasGroup: ctx.camerasGroup,
+      cameraMeshesMap: ctx.cameraMeshesMap,
+    });
+  }, [scene.cameras, catalog, isReady, threeCtxRef]);
+
+  // 3. Sincronización incremental de objetos 3D .glb (posiciones O(1), cargas en paralelo)
+  useEffect(() => {
+    let cancelled = false;
+    const ctx = threeCtxRef.current;
+    if (!ctx) return;
+
+    void GLBObjects.syncSceneObjects({
+      objects: scene.objects,
+      objectsGroup: ctx.objectsGroup,
+      objectMeshesMap: ctx.objectMeshesMap,
+      cancelledCheck: () => cancelled,
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [scene.objects, isReady, threeCtxRef]);
 
   useEffect(() => {
     const ctx = threeCtxRef.current;

@@ -5,6 +5,8 @@
  * para desplazar componentes pesados hacia monitores secundarios.
  */
 
+import { withBasePath } from "@/infrastructure/config/appPaths";
+
 export interface OpenDetachedWindowOptions {
   url?: string;
   windowName?: string;
@@ -13,7 +15,7 @@ export interface OpenDetachedWindowOptions {
 }
 
 export function openDetachedAppWindow({
-  url = "/detached-3d",
+  url = withBasePath("/detached-3d"),
   windowName = "cctv_sim_detached_3d",
   widthRatio = 0.9,
   heightRatio = 0.9,

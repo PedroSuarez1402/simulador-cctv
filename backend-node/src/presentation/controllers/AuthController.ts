@@ -113,13 +113,15 @@ export class AuthController {
 
   public getMe = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
-      const claims = req.userClaims;
-      if (!claims || !claims.sub) {
+      if (!req.user?.id) {
         res.status(401).json({ detail: "No autorizado." });
         return;
       }
 
-      const profile = await this.authService.getMe(BigInt(claims.sub), claims.auth_method);
+      const profile = await this.authService.getMe(
+        req.user.id,
+        req.user.authMethod || "password"
+      );
       res.json(profile);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Error obteniendo perfil.";
@@ -129,19 +131,18 @@ export class AuthController {
 
   public setPassword = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     try {
-      const claims = req.userClaims;
-      if (!claims || !claims.sub) {
+      if (!req.user?.id) {
         res.status(401).json({ detail: "No autorizado." });
         return;
       }
 
       const { password, confirm_password, current_password } = req.body || {};
       const response = await this.authService.setPassword(
-        BigInt(claims.sub),
+        req.user.id,
         String(password || ""),
         String(confirm_password || ""),
         current_password ? String(current_password) : undefined,
-        claims.auth_method
+        req.user.authMethod || "password"
       );
 
       res.json(response);

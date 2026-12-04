@@ -17,10 +17,12 @@ import {
   FolderOpen,
   FolderPlus,
   HardDrive,
+  Lock,
   RotateCcw,
   Save,
 } from "lucide-react";
 import { AuthUser } from "@/domain/authTypes";
+import { withBasePath } from "@/infrastructure/config/appPaths";
 import { Button, MenuDivider, MenuItem, MenuSectionLabel } from "@/presentation/components/ui";
 import { HeaderUserMenu } from "./HeaderUserMenu";
 import { ProjectHeaderTitle } from "./ProjectHeaderTitle";
@@ -42,6 +44,7 @@ export interface ExportActionsProps {
   hasUnsavedChanges?: boolean;
   onExportReport: (format: "pdf" | "docx") => void;
   exportingFormat: "pdf" | "docx" | null;
+  canExportReports?: boolean;
   onNewProject?: () => void;
   onOpenSavedProjects?: () => void;
   onSelectDemoProject?: () => void;
@@ -67,6 +70,7 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
   hasUnsavedChanges = false,
   onExportReport,
   exportingFormat,
+  canExportReports = true,
   onNewProject,
   onOpenSavedProjects,
   onSelectDemoProject,
@@ -88,7 +92,7 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
         <div className="flex items-center gap-2.5 shrink-0">
           <div className="w-7 h-7 rounded-lg bg-white border border-white/80 p-1 flex items-center justify-center shadow-xs">
             <Image
-              src="/ans-logo.png"
+              src={withBasePath("/ans-logo.png")}
               alt="Logo Grupo ANS"
               width={22}
               height={22}
@@ -273,11 +277,24 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
                 <MenuDivider />
                 <MenuSectionLabel>Informes de Ingeniería</MenuSectionLabel>
 
+                {!canExportReports && (
+                  <div className="mx-2 my-1 flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                    <Lock className="h-3 w-3 shrink-0 text-amber-600" />
+                    <span>Tu perfil no cuenta con permiso de exportación.</span>
+                  </div>
+                )}
+
                 <MenuItem
                   icon={<FileDown className="h-3.5 w-3.5 text-rose-600" />}
-                  disabled={exportingFormat !== null}
+                  disabled={!canExportReports || exportingFormat !== null}
                   isLoading={exportingFormat === "pdf"}
+                  title={
+                    !canExportReports
+                      ? "Tu perfil no cuenta con permiso de exportación de informes"
+                      : undefined
+                  }
                   onClick={() => {
+                    if (!canExportReports) return;
                     setIsMoreMenuOpen(false);
                     onExportReport("pdf");
                   }}
@@ -287,9 +304,15 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
 
                 <MenuItem
                   icon={<FileText className="h-3.5 w-3.5 text-indigo-600" />}
-                  disabled={exportingFormat !== null}
+                  disabled={!canExportReports || exportingFormat !== null}
                   isLoading={exportingFormat === "docx"}
+                  title={
+                    !canExportReports
+                      ? "Tu perfil no cuenta con permiso de exportación de informes"
+                      : undefined
+                  }
                   onClick={() => {
+                    if (!canExportReports) return;
                     setIsMoreMenuOpen(false);
                     onExportReport("docx");
                   }}

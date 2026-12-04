@@ -22,7 +22,7 @@ import { NvrSizingSummary } from "@/domain/sizing/NvrSizingCalculator";
 import { getStoredAuthToken } from "@/infrastructure/auth/authClient";
 
 const NODE_API_BASE =
-  process.env.NEXT_PUBLIC_NODE_API_URL?.replace(/\/+$/, "") || "http://127.0.0.1:4000/api";
+  process.env.NEXT_PUBLIC_NODE_API_URL?.replace(/\/+$/, "") || "http://localhost:4000/api";
 
 export interface ReportCameraSnapshotPayload {
   camera: PlacedCamera;
@@ -101,6 +101,19 @@ export class CctvApiFacade {
     return headers;
   }
 
+  private static buildRequestInit(init: RequestInit = {}, includeJson = false): RequestInit {
+    const baseHeaders = CctvApiFacade.getAuthHeaders(includeJson);
+    const customHeaders = (init.headers as Record<string, string> | undefined) ?? {};
+    return {
+      ...init,
+      credentials: "include",
+      headers: {
+        ...baseHeaders,
+        ...customHeaders,
+      },
+    };
+  }
+
   private static async extractBackendError(
     res: Response,
     fallbackMessage: string
@@ -142,7 +155,10 @@ export class CctvApiFacade {
     pythonOnline: boolean;
   }> {
     try {
-      const res = await fetch(`${NODE_API_BASE}/health`, { cache: "no-store" });
+      const res = await fetch(
+        `${NODE_API_BASE}/health`,
+        CctvApiFacade.buildRequestInit({ cache: "no-store" })
+      );
       if (!res.ok) return { nodeOnline: false, pythonOnline: false };
       const data = await res.json();
       return {
@@ -156,7 +172,10 @@ export class CctvApiFacade {
 
   public static async fetchCatalog(): Promise<CameraCatalogItem[]> {
     try {
-      const res = await fetch(`${NODE_API_BASE}/catalog`, { cache: "no-store" });
+      const res = await fetch(
+        `${NODE_API_BASE}/catalog`,
+        CctvApiFacade.buildRequestInit({ cache: "no-store" })
+      );
       if (!res.ok) return DEFAULT_LOCAL_CATALOG;
       const data = await res.json();
       return Array.isArray(data.items) && data.items.length > 0
@@ -174,11 +193,10 @@ export class CctvApiFacade {
     const url = isUpdate ? `${NODE_API_BASE}/catalog/${item.id}` : `${NODE_API_BASE}/catalog`;
     const method = isUpdate ? "PUT" : "POST";
 
-    const res = await fetch(url, {
-      method,
-      headers: CctvApiFacade.getAuthHeaders(true),
-      body: JSON.stringify(item),
-    });
+    const res = await fetch(
+      url,
+      CctvApiFacade.buildRequestInit({ method, body: JSON.stringify(item) }, true)
+    );
     if (!res.ok) {
       const msg = await CctvApiFacade.extractBackendError(
         res,
@@ -190,10 +208,10 @@ export class CctvApiFacade {
   }
 
   public static async deleteCatalogItem(id: string): Promise<void> {
-    const res = await fetch(`${NODE_API_BASE}/catalog/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-      headers: CctvApiFacade.getAuthHeaders(false),
-    });
+    const res = await fetch(
+      `${NODE_API_BASE}/catalog/${encodeURIComponent(id)}`,
+      CctvApiFacade.buildRequestInit({ method: "DELETE" })
+    );
     if (!res.ok) {
       const msg = await CctvApiFacade.extractBackendError(
         res,
@@ -204,11 +222,13 @@ export class CctvApiFacade {
   }
 
   public static async importCatalogCsv(csvText: string): Promise<CameraCatalogItem[]> {
-    const res = await fetch(`${NODE_API_BASE}/catalog/import-csv`, {
-      method: "POST",
-      headers: CctvApiFacade.getAuthHeaders(true),
-      body: JSON.stringify({ csvText }),
-    });
+    const res = await fetch(
+      `${NODE_API_BASE}/catalog/import-csv`,
+      CctvApiFacade.buildRequestInit(
+        { method: "POST", body: JSON.stringify({ csvText }) },
+        true
+      )
+    );
     if (!res.ok) {
       const msg = await CctvApiFacade.extractBackendError(res, "Error importando CSV");
       throw new Error(msg);
@@ -218,10 +238,10 @@ export class CctvApiFacade {
   }
 
   public static async downloadCatalogExcelTemplate(): Promise<void> {
-    const res = await fetch(`${NODE_API_BASE}/catalog/excel-template`, {
-      method: "GET",
-      headers: CctvApiFacade.getAuthHeaders(false),
-    });
+    const res = await fetch(
+      `${NODE_API_BASE}/catalog/excel-template`,
+      CctvApiFacade.buildRequestInit({ method: "GET" })
+    );
     if (!res.ok) {
       const msg = await CctvApiFacade.extractBackendError(
         res,
@@ -243,11 +263,13 @@ export class CctvApiFacade {
   public static async importCatalogExcel(
     xlsxBase64: string
   ): Promise<ExcelCatalogImportSummary> {
-    const res = await fetch(`${NODE_API_BASE}/catalog/import-excel`, {
-      method: "POST",
-      headers: CctvApiFacade.getAuthHeaders(true),
-      body: JSON.stringify({ xlsxBase64 }),
-    });
+    const res = await fetch(
+      `${NODE_API_BASE}/catalog/import-excel`,
+      CctvApiFacade.buildRequestInit(
+        { method: "POST", body: JSON.stringify({ xlsxBase64 }) },
+        true
+      )
+    );
     if (!res.ok) {
       const msg = await CctvApiFacade.extractBackendError(
         res,
@@ -262,11 +284,13 @@ export class CctvApiFacade {
     pdfBase64: string,
     filename: string
   ): Promise<DatasheetParseSummary> {
-    const res = await fetch(`${NODE_API_BASE}/catalog/parse-datasheet`, {
-      method: "POST",
-      headers: CctvApiFacade.getAuthHeaders(true),
-      body: JSON.stringify({ pdfBase64, filename }),
-    });
+    const res = await fetch(
+      `${NODE_API_BASE}/catalog/parse-datasheet`,
+      CctvApiFacade.buildRequestInit(
+        { method: "POST", body: JSON.stringify({ pdfBase64, filename }) },
+        true
+      )
+    );
     if (!res.ok) {
       const msg = await CctvApiFacade.extractBackendError(
         res,
@@ -300,7 +324,10 @@ export class CctvApiFacade {
 
   public static async fetchSceneObjectCatalog(): Promise<SceneObjectCatalogItem[]> {
     try {
-      const res = await fetch(`${NODE_API_BASE}/catalog/objects`, { cache: "no-store" });
+      const res = await fetch(
+        `${NODE_API_BASE}/catalog/objects`,
+        CctvApiFacade.buildRequestInit({ cache: "no-store" })
+      );
       if (!res.ok) return DEFAULT_LOCAL_SCENE_OBJECT_CATALOG;
       const data = await res.json();
       return Array.isArray(data.items) && data.items.length > 0
@@ -322,18 +349,16 @@ export class CctvApiFacade {
     originalTriangles?: number;
     optimizedTriangles?: number;
   }> {
-    const authHeaders = CctvApiFacade.getAuthHeaders(false);
     const res = await fetch(
       `${NODE_API_BASE}/catalog/objects/upload-glb?filename=${encodeURIComponent(file.name)}`,
-      {
+      CctvApiFacade.buildRequestInit({
         method: "POST",
         headers: {
-          ...authHeaders,
           "Content-Type": "model/gltf-binary",
           "X-File-Name": encodeURIComponent(file.name),
         },
         body: file,
-      }
+      })
     );
     if (!res.ok) {
       const msg = await CctvApiFacade.extractBackendError(
@@ -354,11 +379,13 @@ export class CctvApiFacade {
     fileName: string;
     sizeBytes: number;
   }> {
-    const res = await fetch(`${NODE_API_BASE}/catalog/objects/upload-thumbnail`, {
-      method: "POST",
-      headers: CctvApiFacade.getAuthHeaders(true),
-      body: JSON.stringify({ dataUrl, filename }),
-    });
+    const res = await fetch(
+      `${NODE_API_BASE}/catalog/objects/upload-thumbnail`,
+      CctvApiFacade.buildRequestInit(
+        { method: "POST", body: JSON.stringify({ dataUrl, filename }) },
+        true
+      )
+    );
     if (!res.ok) {
       const msg = await CctvApiFacade.extractBackendError(
         res,
@@ -376,11 +403,10 @@ export class CctvApiFacade {
     try {
       const res = await fetch(
         `${NODE_API_BASE}/catalog/objects/${encodeURIComponent(objectId)}/thumbnail`,
-        {
-          method: "PATCH",
-          headers: CctvApiFacade.getAuthHeaders(true),
-          body: JSON.stringify({ dataUrl }),
-        }
+        CctvApiFacade.buildRequestInit(
+          { method: "PATCH", body: JSON.stringify({ dataUrl }) },
+          true
+        )
       );
       if (!res.ok) return null;
       return (await res.json()) as {
@@ -404,11 +430,10 @@ export class CctvApiFacade {
       : `${NODE_API_BASE}/catalog/objects`;
     const method = isUpdate ? "PUT" : "POST";
 
-    const res = await fetch(url, {
-      method,
-      headers: CctvApiFacade.getAuthHeaders(true),
-      body: JSON.stringify(item),
-    });
+    const res = await fetch(
+      url,
+      CctvApiFacade.buildRequestInit({ method, body: JSON.stringify(item) }, true)
+    );
     if (!res.ok) {
       const msg = await CctvApiFacade.extractBackendError(
         res,
@@ -423,10 +448,7 @@ export class CctvApiFacade {
   public static async deleteSceneObjectCatalogItem(id: string): Promise<void> {
     const res = await fetch(
       `${NODE_API_BASE}/catalog/objects/${encodeURIComponent(id)}`,
-      {
-        method: "DELETE",
-        headers: CctvApiFacade.getAuthHeaders(false),
-      }
+      CctvApiFacade.buildRequestInit({ method: "DELETE" })
     );
     if (!res.ok) {
       const msg = await CctvApiFacade.extractBackendError(
@@ -443,11 +465,13 @@ export class CctvApiFacade {
     objects: PlacedSceneObject[]
   ): Promise<Record<string, CameraAnalysisResult> | null> {
     try {
-      const res = await fetch(`${NODE_API_BASE}/simulation/analyze`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cameras, walls, objects }),
-      });
+      const res = await fetch(
+        `${NODE_API_BASE}/simulation/analyze`,
+        CctvApiFacade.buildRequestInit(
+          { method: "POST", body: JSON.stringify({ cameras, walls, objects }) },
+          true
+        )
+      );
       if (!res.ok) return null;
       const raw = await res.json();
       if (!Array.isArray(raw.results)) return null;
@@ -492,11 +516,16 @@ export class CctvApiFacade {
   public static async convertPdfFloorPlan(
     pdfBase64: string
   ): Promise<{ dataUrl: string; width: number; height: number; pageCount: number }> {
-    const res = await fetch(`${NODE_API_BASE}/floorplan/pdf-to-png`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pdfBase64, pageIndex: 0, scale: 2.0 }),
-    });
+    const res = await fetch(
+      `${NODE_API_BASE}/floorplan/pdf-to-png`,
+      CctvApiFacade.buildRequestInit(
+        {
+          method: "POST",
+          body: JSON.stringify({ pdfBase64, pageIndex: 0, scale: 2.0 }),
+        },
+        true
+      )
+    );
     if (!res.ok) {
       const detail = await res.text();
       throw new Error(`No se pudo rasterizar el PDF en el servidor: ${detail}`);
@@ -507,11 +536,10 @@ export class CctvApiFacade {
   public static async listSavedProjects(): Promise<SavedProjectSummary[]> {
     let res: Response;
     try {
-      res = await fetch(`${NODE_API_BASE}/projects`, {
-        method: "GET",
-        headers: CctvApiFacade.getAuthHeaders(false),
-        cache: "no-store",
-      });
+      res = await fetch(
+        `${NODE_API_BASE}/projects`,
+        CctvApiFacade.buildRequestInit({ method: "GET", cache: "no-store" })
+      );
     } catch (networkErr) {
       const detail =
         networkErr instanceof Error ? networkErr.message : String(networkErr);
@@ -535,11 +563,10 @@ export class CctvApiFacade {
   public static async fetchProjectById(projectId: string): Promise<RemoteCctvProject> {
     let res: Response;
     try {
-      res = await fetch(`${NODE_API_BASE}/projects/${encodeURIComponent(projectId)}`, {
-        method: "GET",
-        headers: CctvApiFacade.getAuthHeaders(false),
-        cache: "no-store",
-      });
+      res = await fetch(
+        `${NODE_API_BASE}/projects/${encodeURIComponent(projectId)}`,
+        CctvApiFacade.buildRequestInit({ method: "GET", cache: "no-store" })
+      );
     } catch (networkErr) {
       const detail =
         networkErr instanceof Error ? networkErr.message : String(networkErr);
@@ -563,10 +590,10 @@ export class CctvApiFacade {
   public static async deleteProjectFromServer(projectId: string): Promise<void> {
     let res: Response;
     try {
-      res = await fetch(`${NODE_API_BASE}/projects/${encodeURIComponent(projectId)}`, {
-        method: "DELETE",
-        headers: CctvApiFacade.getAuthHeaders(false),
-      });
+      res = await fetch(
+        `${NODE_API_BASE}/projects/${encodeURIComponent(projectId)}`,
+        CctvApiFacade.buildRequestInit({ method: "DELETE" })
+      );
     } catch (networkErr) {
       const detail =
         networkErr instanceof Error ? networkErr.message : String(networkErr);
@@ -595,22 +622,27 @@ export class CctvApiFacade {
 
     let res: Response;
     try {
-      res = await fetch(url, {
-        method,
-        headers: CctvApiFacade.getAuthHeaders(true),
-        body: JSON.stringify({
-          id: existingId ?? undefined,
-          name: scene.projectName,
-          author: scene.author,
-          organization: scene.organization,
-          notes: scene.notes,
-          floorPlan: scene.floorPlan,
-          globalOffset3D: normalizeGlobalOffset3D(scene.globalOffset3D),
-          cameras: scene.cameras,
-          walls: scene.walls,
-          objects: scene.objects,
-        }),
-      });
+      res = await fetch(
+        url,
+        CctvApiFacade.buildRequestInit(
+          {
+            method,
+            body: JSON.stringify({
+              id: existingId ?? undefined,
+              name: scene.projectName,
+              author: scene.author,
+              organization: scene.organization,
+              notes: scene.notes,
+              floorPlan: scene.floorPlan,
+              globalOffset3D: normalizeGlobalOffset3D(scene.globalOffset3D),
+              cameras: scene.cameras,
+              walls: scene.walls,
+              objects: scene.objects,
+            }),
+          },
+          true
+        )
+      );
     } catch (networkErr) {
       const detail =
         networkErr instanceof Error ? networkErr.message : String(networkErr);
@@ -734,15 +766,14 @@ export class CctvApiFacade {
       })),
     };
 
-    const res = await fetch(`${NODE_API_BASE}/reports/export`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    const res = await fetch(
+      `${NODE_API_BASE}/reports/export`,
+      CctvApiFacade.buildRequestInit({ method: "POST", body: JSON.stringify(body) }, true)
+    );
 
     if (!res.ok) {
-      const detail = await res.text();
-      throw new Error(`Error generando reporte (${res.status}): ${detail}`);
+      const msg = await CctvApiFacade.extractBackendError(res, "Error generando reporte");
+      throw new Error(msg);
     }
 
     const blob = await res.blob();

@@ -9,11 +9,17 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { glbAssetStorage } from "./GlbAssetStorage";
+import { withBasePath } from "@/infrastructure/config/appPaths";
 import { disposeObject3D } from "./ThreeDisposeHelper";
 
 export interface NormalizedPrototype {
   group: THREE.Group;
   rawSize: THREE.Vector3;
+}
+
+export interface InstantiateGlbOptions {
+  castShadow?: boolean;
+  receiveShadow?: boolean;
 }
 
 export interface GlbInspectionResult {
@@ -168,9 +174,10 @@ class GlbModelFlyweightFactory {
       });
     }
 
+    const fetchUrl = glbUrl.startsWith("/") ? withBasePath(glbUrl) : glbUrl;
     return new Promise<NormalizedPrototype>((resolve) => {
       loader.load(
-        glbUrl,
+        fetchUrl,
         (gltf) => resolve(this.normalizeLoadedGltf(gltf)),
         undefined,
         () => resolve(this.createFallbackPrototype())
@@ -183,7 +190,8 @@ class GlbModelFlyweightFactory {
     widthM: number,
     heightM: number,
     depthM: number,
-    cloneFromPrototype: boolean
+    cloneFromPrototype: boolean,
+    options?: InstantiateGlbOptions
   ): THREE.Group {
     const metrics = computeFittedMeshMetrics(proto.rawSize, widthM, heightM, depthM);
 
@@ -194,24 +202,21 @@ class GlbModelFlyweightFactory {
       instance.rotation.y = -Math.PI / 2;
     }
 
+    if (options && (options.castShadow !== undefined || options.receiveShadow !== undefined)) {
+      instance.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          if (options.castShadow !== undefined) mesh.castShadow = options.castShadow;
+          if (options.receiveShadow !== undefined) mesh.receiveShadow = options.receiveShadow;
+        }
+      });
+    }
+
     alignedGroup.add(instance);
     alignedGroup.scale.set(metrics.scaleX, metrics.scaleY, metrics.scaleZ);
 
     const container = new THREE.Group();
     container.add(alignedGroup);
-    container.updateMatrixWorld(true);
-
-    // Recalcular Box3 resultante tras escalar y alinear exactamente al centro (X, Z) y piso (Y = 0)
-    const scaledBox = new THREE.Box3().setFromObject(alignedGroup);
-    if (!scaledBox.isEmpty()) {
-      const scaledCenter = new THREE.Vector3();
-      scaledBox.getCenter(scaledCenter);
-      alignedGroup.position.x -= scaledCenter.x;
-      alignedGroup.position.y -= scaledBox.min.y;
-      alignedGroup.position.z -= scaledCenter.z;
-      container.updateMatrixWorld(true);
-    }
-
     return container;
   }
 
@@ -248,10 +253,11 @@ class GlbModelFlyweightFactory {
     glbUrl: string,
     widthM: number,
     heightM: number,
-    depthM: number
+    depthM: number,
+    options?: InstantiateGlbOptions
   ): Promise<THREE.Group> {
     const proto = await this.loadPrototype(glbUrl);
-    return this.buildFittedContainer(proto, widthM, heightM, depthM, true);
+    return this.buildFittedContainer(proto, widthM, heightM, depthM, true, options);
   }
 
   /**

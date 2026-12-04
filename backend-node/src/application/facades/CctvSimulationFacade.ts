@@ -432,18 +432,20 @@ export class CctvSimulationFacade {
       }
     }
 
-    // Resolver nombre real del ingeniero desde la tabla 'usuarios' (sincronizada con Google Directory)
+    // Resolver nombre real del ingeniero solo si falta o es placeholder (ahorra 1 query por guardado)
     let resolvedAuthor = payload.author?.trim() || "";
-    try {
-      const authenticatedUser = await this.userRepo.findById(userId);
-      const userFullName = authenticatedUser?.nombre?.trim() || "";
-      const isPlaceholderAuthor =
-        !resolvedAuthor || /^ingenier[ií]a\s+cctv$/i.test(resolvedAuthor);
-      if (userFullName && (!isUpdate || isPlaceholderAuthor)) {
-        resolvedAuthor = userFullName;
+    const isPlaceholderAuthor =
+      !resolvedAuthor || /^ingenier[ií]a\s+cctv$/i.test(resolvedAuthor);
+    if (isPlaceholderAuthor) {
+      try {
+        const authenticatedUser = await this.userRepo.findById(userId);
+        const userFullName = authenticatedUser?.nombre?.trim() || "";
+        if (userFullName) {
+          resolvedAuthor = userFullName;
+        }
+      } catch {
+        // Conservar payload.author en caso de modo sin conexión
       }
-    } catch {
-      // Conservar payload.author en caso de modo sin conexión
     }
 
     return this.saveProject(

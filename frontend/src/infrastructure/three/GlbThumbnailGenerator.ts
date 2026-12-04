@@ -16,6 +16,7 @@ export interface GlbThumbnailRequest {
   widthM: number;
   heightM: number;
   depthM: number;
+  allowServerBackfill?: boolean;
 }
 
 interface StoredThumbnailRecord {
@@ -99,6 +100,7 @@ class GlbThumbnailGeneratorService {
     dataUrl: string
   ): void {
     if (
+      req.allowServerBackfill === false ||
       !req.objectId ||
       req.glbUrl.startsWith("blob:") ||
       this.backfilledIds.has(req.objectId)

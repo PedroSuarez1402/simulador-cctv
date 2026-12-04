@@ -21,6 +21,7 @@ import {
   FileUp,
 } from "lucide-react";
 import { ProjectSceneState } from "@/domain/types";
+import { withBasePath } from "@/infrastructure/config/appPaths";
 import { Button } from "@/presentation/components/ui";
 
 export interface ProjectStartupModalProps {
@@ -56,7 +57,7 @@ export const ProjectStartupModal: React.FC<ProjectStartupModalProps> = ({
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 p-2 flex items-center justify-center shrink-0 shadow-xs">
               <Image
-                src="/ans-logo.png"
+                src={withBasePath("/ans-logo.png")}
                 alt="Logo Grupo ANS"
                 width={40}
                 height={40}

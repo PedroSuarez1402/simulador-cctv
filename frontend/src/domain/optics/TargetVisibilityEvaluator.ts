@@ -17,6 +17,11 @@ import {
 } from "../geometry/WallShapeGeometry";
 import { getFisheyeCoverageMode } from "./CameraMetadataResolver";
 import { parseLensSpec } from "./OpticalStrategy";
+import {
+  CameraCone2D,
+  isBoundingCircleInCameraCone,
+  isSegmentPotentiallyInCone,
+} from "./SpatialCulling2D";
 
 interface OccluderSeg2D {
   x1: number;
@@ -24,6 +29,7 @@ interface OccluderSeg2D {
   x2: number;
   y2: number;
   heightM: number;
+  ownerObjectId?: string;
 }
 
 interface OccluderCircle2D {
@@ -99,15 +105,16 @@ function buildObjectOccluderSegments(obj: PlacedSceneObject): OccluderSeg2D[] {
   for (let i = 0; i < 4; i++) {
     const [x1, y1] = corners[i];
     const [x2, y2] = corners[(i + 1) % 4];
-    segments.push({ x1, y1, x2, y2, heightM: obj.heightM });
+    segments.push({ x1, y1, x2, y2, heightM: obj.heightM, ownerObjectId: obj.id });
   }
   return segments;
 }
 
-function collectOccluders(
+function collectOccludersInCone(
   walls: PlacedWall[],
   objects: PlacedSceneObject[],
-  targetId: string
+  cone: CameraCone2D,
+  excludeTargetId?: string
 ): { segments: OccluderSeg2D[]; circles: OccluderCircle2D[] } {
   const segments: OccluderSeg2D[] = [];
   const circles: OccluderCircle2D[] = [];
@@ -118,21 +125,27 @@ function collectOccluders(
     if (resolved.heightM <= 0.25) continue;
 
     if (resolved.shapeType === "cyl") {
-      circles.push({
-        cx: resolved.cx,
-        cy: resolved.cy,
-        radius: resolved.radius,
-        heightM: resolved.heightM,
-      });
+      if (isBoundingCircleInCameraCone(resolved.cx, resolved.cy, resolved.radius, cone)) {
+        circles.push({
+          cx: resolved.cx,
+          cy: resolved.cy,
+          radius: resolved.radius,
+          heightM: resolved.heightM,
+        });
+      }
     } else {
       for (const seg of toWallBoundarySegments(wall)) {
-        segments.push({ ...seg, heightM: resolved.heightM });
+        if (isSegmentPotentiallyInCone(seg, cone)) {
+          segments.push({ ...seg, heightM: resolved.heightM });
+        }
       }
     }
   }
 
   for (const other of objects) {
-    if (other.id === targetId || other.heightM < 0.35) continue;
+    if (other.id === excludeTargetId || other.heightM < 0.35) continue;
+    const radius = Math.hypot(other.widthM, other.depthM) * 0.5;
+    if (!isBoundingCircleInCameraCone(other.xMeters, other.yMeters, radius, cone)) continue;
     segments.push(...buildObjectOccluderSegments(other));
   }
 
@@ -221,20 +234,14 @@ function resolveCameraFrustum(
   };
 }
 
-/**
- * Determina si un objeto 3D (`target`) es visible desde `cam` considerando frustum 3D
- * y oclusión física contra muros opacos y otros objetos de escena.
- */
-export function isTargetVisibleFromCamera(
+function evaluateTargetAgainstOccluders(
   cam: PlacedCamera,
   target: PlacedSceneObject,
-  walls: PlacedWall[],
-  objects: PlacedSceneObject[],
-  catalog?: CameraCatalogItem[]
+  maxDist: number,
+  frustum: ReturnType<typeof resolveCameraFrustum>,
+  segments: OccluderSeg2D[],
+  circles: OccluderCircle2D[]
 ): boolean {
-  const maxDist = cam.maxReachM * 1.15;
-  const frustum = resolveCameraFrustum(cam, catalog);
-  const { segments, circles } = collectOccluders(walls, objects, target.id);
   const samples = buildTargetSamplePoints(target);
 
   for (const pt of samples) {
@@ -265,6 +272,7 @@ export function isTargetVisibleFromCamera(
     let occluded = false;
 
     for (const seg of segments) {
+      if (seg.ownerObjectId === target.id) continue;
       const t = raySegmentHitDist(cam.xMeters, cam.yMeters, ux, uy, seg);
       if (t === null || t >= maxHitT) continue;
       const rayHeightAtT = cam.mountHeightM + (pt.z - cam.mountHeightM) * (t / dist2d);
@@ -291,4 +299,69 @@ export function isTargetVisibleFromCamera(
   }
 
   return false;
+}
+
+function buildTargetCone(
+  cam: PlacedCamera,
+  maxDist: number,
+  frustum: ReturnType<typeof resolveCameraFrustum>
+): CameraCone2D {
+  return {
+    cx: cam.xMeters,
+    cy: cam.yMeters,
+    panRad: frustum.panRad,
+    halfFovRad: frustum.wallFisheye ? Math.PI / 2 : frustum.hfovRad * 0.5,
+    reachM: maxDist,
+    isFullCircle: frustum.zenithalFisheye,
+  };
+}
+
+/**
+ * Filtra en un solo pase O(M + K) todos los objetivos visibles desde `cam`,
+ * evitando reconstruir los oclusores por cada objeto en escenas densas.
+ */
+export function filterVisibleTargetsFromCamera(
+  cam: PlacedCamera,
+  objects: PlacedSceneObject[],
+  walls: PlacedWall[],
+  catalog?: CameraCatalogItem[]
+): PlacedSceneObject[] {
+  if (objects.length === 0) return [];
+  const maxDist = cam.maxReachM * 1.15;
+  const frustum = resolveCameraFrustum(cam, catalog);
+  const cone = buildTargetCone(cam, maxDist, frustum);
+
+  const candidates = objects.filter((obj) => {
+    const radius = Math.hypot(obj.widthM, obj.depthM) * 0.5;
+    return isBoundingCircleInCameraCone(obj.xMeters, obj.yMeters, radius, cone);
+  });
+  if (candidates.length === 0) return [];
+
+  const { segments, circles } = collectOccludersInCone(walls, objects, cone);
+  return candidates.filter((target) =>
+    evaluateTargetAgainstOccluders(cam, target, maxDist, frustum, segments, circles)
+  );
+}
+
+/**
+ * Determina si un objeto 3D (`target`) es visible desde `cam` considerando frustum 3D
+ * y oclusión física contra muros opacos y otros objetos de escena.
+ */
+export function isTargetVisibleFromCamera(
+  cam: PlacedCamera,
+  target: PlacedSceneObject,
+  walls: PlacedWall[],
+  objects: PlacedSceneObject[],
+  catalog?: CameraCatalogItem[]
+): boolean {
+  const maxDist = cam.maxReachM * 1.15;
+  const frustum = resolveCameraFrustum(cam, catalog);
+  const cone = buildTargetCone(cam, maxDist, frustum);
+  const targetRadius = Math.hypot(target.widthM, target.depthM) * 0.5;
+  if (!isBoundingCircleInCameraCone(target.xMeters, target.yMeters, targetRadius, cone)) {
+    return false;
+  }
+
+  const { segments, circles } = collectOccludersInCone(walls, objects, cone, target.id);
+  return evaluateTargetAgainstOccluders(cam, target, maxDist, frustum, segments, circles);
 }

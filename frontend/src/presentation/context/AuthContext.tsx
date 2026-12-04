@@ -1,280 +1,218 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
-import { AuthConfig, AuthUser } from "@/domain/authTypes";
+/**
+ * Capa de Presentación: Contexto Global de Autenticación SSO y Permisos RBAC (`ans-core`).
+ * Valida la sesión contra `GET ${NEXT_PUBLIC_CORE_API_URL}/auth/me` con `credentials: "include"`
+ * y expone `permissions` y `hasPermission(...)`.
+ */
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { AuthUser } from "@/domain/authTypes";
 import {
   AuthClient,
   clearStoredAuthToken,
-  getStoredAuthToken,
-  setStoredAuthToken,
 } from "@/infrastructure/auth/authClient";
+import { getSuitePortalUrl } from "@/infrastructure/config/appPaths";
 
 interface AuthContextType {
-  token: string | null;
   user: AuthUser | null;
+  permissions: string[];
+  hasPermission: (permission: string) => boolean;
   isAuthenticated: boolean;
   initializing: boolean;
   submitting: boolean;
   authError: string | null;
-  googleEnabled: boolean;
-  allowedDomains: string[];
 
   // Modal de contraseña
   isPasswordModalOpen: boolean;
   mandatoryPasswordSetup: boolean;
 
-  login: (email: string, password: string) => Promise<boolean>;
   savePassword: (
     password: string,
     confirmPassword: string,
     currentPassword?: string
   ) => Promise<void>;
+  refreshSession: () => Promise<void>;
   openChangePasswordModal: () => void;
   closePasswordModal: () => void;
   clearAuthError: () => void;
-  logout: () => void;
-  getGoogleLoginUrl: () => string;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [initializing, setInitializing] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [googleEnabled, setGoogleEnabled] = useState<boolean>(true);
-  const [allowedDomains, setAllowedDomains] = useState<string[]>([
-    "anscomunicaciones.com.co",
-    "ansenergia.com.co",
-  ]);
-
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState<boolean>(false);
-  const [mandatoryPasswordSetup, setMandatoryPasswordSetup] = useState<boolean>(false);
+
+  const refreshSession = useCallback(async () => {
+    try {
+      const session = await AuthClient.fetchSession();
+      setUser(session.user);
+      setPermissions(session.permissions);
+      setIsAuthenticated(true);
+      setAuthError(null);
+    } catch {
+      setUser(null);
+      setPermissions([]);
+      setIsAuthenticated(false);
+    }
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
 
     const initAuth = async () => {
-      let incomingError: string | null = null;
-      let urlModified = false;
-
-      // 1. Revisar si Google OAuth redirigió con error en el query (?auth_error=...)
-      if (typeof window !== "undefined") {
-        const searchParams = new URLSearchParams(window.location.search);
-        const errParam = searchParams.get("auth_error");
-        if (errParam) {
-          incomingError = errParam;
-          urlModified = true;
-        }
-
-        // 2. Revisar si Google OAuth entregó el JWT en el hash fragment (#auth_token=...)
-        let activeToken = getStoredAuthToken();
-        if (window.location.hash && window.location.hash.includes("auth_token=")) {
-          const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-          const hashToken = hashParams.get("auth_token");
-          if (hashToken) {
-            activeToken = hashToken;
-            setStoredAuthToken(hashToken);
-            urlModified = true;
-          }
-        }
-
-        // Limpiar la URL en el navegador para no dejar rastros de tokens o parámetros
-        if (urlModified) {
-          window.history.replaceState({}, document.title, window.location.pathname);
-        }
-
-        // 3. Consultar configuración pública
-        try {
-          const cfg: AuthConfig = await AuthClient.fetchConfig();
-          if (isMounted) {
-            setGoogleEnabled(cfg.google_enabled);
-            if (cfg.allowed_domains && cfg.allowed_domains.length > 0) {
-              setAllowedDomains(cfg.allowed_domains);
-            }
-          }
-        } catch {
-          // Continuar con valores por defecto
-        }
-
-        // 4. Si hay token activo, validar la sesión contra /api/auth/me
-        if (activeToken) {
-          try {
-            const currentUser = await AuthClient.fetchCurrentUser(activeToken);
-            if (isMounted) {
-              setToken(activeToken);
-              setUser(currentUser);
-              setIsAuthenticated(true);
-              setAuthError(null);
-              const needsPassword = !currentUser.has_password;
-              setIsPasswordModalOpen(needsPassword);
-              setMandatoryPasswordSetup(needsPassword);
-              setInitializing(false);
-              return;
-            }
-          } catch {
-            clearStoredAuthToken(activeToken);
-            activeToken = null;
-          }
-        }
-
+      try {
+        const session = await AuthClient.fetchSession();
+        if (!isMounted) return;
+        setUser(session.user);
+        setPermissions(session.permissions);
+        setIsAuthenticated(true);
+        setAuthError(null);
+      } catch {
+        if (!isMounted) return;
+        setUser(null);
+        setPermissions([]);
+        setIsAuthenticated(false);
+      } finally {
         if (isMounted) {
-          setToken(null);
-          setUser(null);
-          setIsAuthenticated(false);
-          setAuthError(incomingError);
-          setIsPasswordModalOpen(false);
-          setMandatoryPasswordSetup(false);
           setInitializing(false);
         }
       }
     };
 
-    initAuth();
+    void initAuth();
 
     return () => {
       isMounted = false;
     };
   }, []);
 
-  const login = async (email: string, pass: string): Promise<boolean> => {
-    setSubmitting(true);
-    setAuthError(null);
+  const hasPermission = useCallback(
+    (permission: string): boolean => permissions.includes(permission),
+    [permissions]
+  );
 
-    try {
-      const res = await AuthClient.loginWithPassword(email, pass);
-      setStoredAuthToken(res.access_token);
-      const needsPassword = res.requires_password_setup || !res.user.has_password;
-
-      setToken(res.access_token);
-      setUser(res.user);
-      setIsAuthenticated(true);
-      setSubmitting(false);
-      setAuthError(null);
-      setIsPasswordModalOpen(needsPassword);
-      setMandatoryPasswordSetup(needsPassword);
-      return true;
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "No fue posible iniciar sesión. Verifica tu correo corporativo y contraseña.";
-      setSubmitting(false);
-      setAuthError(msg);
-      return false;
-    }
-  };
-
-  const savePassword = async (
-    pass: string,
-    confirmPass: string,
-    currentPass?: string
-  ): Promise<void> => {
-    if (!token) throw new Error("No hay una sesión activa.");
-    setSubmitting(true);
-
-    try {
-      const res = await AuthClient.setPassword(
-        {
+  const savePassword = useCallback(
+    async (pass: string, confirmPass: string, currentPass?: string): Promise<void> => {
+      if (!isAuthenticated) throw new Error("No hay una sesión SSO activa.");
+      setSubmitting(true);
+      try {
+        const session = await AuthClient.setPassword({
           password: pass,
           confirm_password: confirmPass,
           current_password: currentPass,
-        },
-        token
-      );
-
-      setStoredAuthToken(res.access_token);
-      setToken(res.access_token);
-      setUser(res.user);
-      setIsPasswordModalOpen(false);
-      setMandatoryPasswordSetup(false);
-      setSubmitting(false);
-    } catch (err: unknown) {
-      setSubmitting(false);
-      throw err;
-    }
-  };
-
-  const openChangePasswordModal = () => {
-    setMandatoryPasswordSetup(false);
-    setIsPasswordModalOpen(true);
-  };
-
-  const closePasswordModal = () => {
-    if (!mandatoryPasswordSetup) {
-      setIsPasswordModalOpen(false);
-    }
-  };
-
-  const clearAuthError = () => {
-    setAuthError(null);
-  };
-
-  const logout = () => {
-    clearStoredAuthToken(token);
-    setToken(null);
-    setUser(null);
-    setIsAuthenticated(false);
-    setIsPasswordModalOpen(false);
-    setMandatoryPasswordSetup(false);
-    setAuthError(null);
-  };
-
-  const getGoogleLoginUrl = () => {
-    return AuthClient.getGoogleLoginUrl();
-  };
-
-  return (
-    <AuthContext.Provider
-      value={{
-        token,
-        user,
-        isAuthenticated,
-        initializing,
-        submitting,
-        authError,
-        googleEnabled,
-        allowedDomains,
-        isPasswordModalOpen,
-        mandatoryPasswordSetup,
-        login,
-        savePassword,
-        openChangePasswordModal,
-        closePasswordModal,
-        clearAuthError,
-        logout,
-        getGoogleLoginUrl,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+        });
+        setUser(session.user);
+        setPermissions(session.permissions);
+        setIsPasswordModalOpen(false);
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [isAuthenticated]
   );
+
+  const openChangePasswordModal = useCallback(() => {
+    setIsPasswordModalOpen(true);
+  }, []);
+
+  const closePasswordModal = useCallback(() => {
+    setIsPasswordModalOpen(false);
+  }, []);
+
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
+  const logout = useCallback(async (): Promise<void> => {
+    try {
+      await AuthClient.logout();
+    } catch {
+      // Continuar con limpieza local y redirección al Portal Login incluso si falla la red
+    } finally {
+      clearStoredAuthToken();
+      setUser(null);
+      setPermissions([]);
+      setIsAuthenticated(false);
+      setIsPasswordModalOpen(false);
+      setAuthError(null);
+      if (typeof window !== "undefined") {
+        window.location.replace(`${getSuitePortalUrl()}/login`);
+      }
+    }
+  }, []);
+
+  const value = useMemo<AuthContextType>(
+    () => ({
+      user,
+      permissions,
+      hasPermission,
+      isAuthenticated,
+      initializing,
+      submitting,
+      authError,
+      isPasswordModalOpen,
+      mandatoryPasswordSetup: false,
+      savePassword,
+      refreshSession,
+      openChangePasswordModal,
+      closePasswordModal,
+      clearAuthError,
+      logout,
+    }),
+    [
+      user,
+      permissions,
+      hasPermission,
+      isAuthenticated,
+      initializing,
+      submitting,
+      authError,
+      isPasswordModalOpen,
+      savePassword,
+      refreshSession,
+      openChangePasswordModal,
+      closePasswordModal,
+      clearAuthError,
+      logout,
+    ]
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);
   if (!context) {
     return {
-      token: null,
       user: null,
+      permissions: [],
+      hasPermission: () => false,
       isAuthenticated: false,
       initializing: false,
       submitting: false,
       authError: null,
-      googleEnabled: true,
-      allowedDomains: ["anscomunicaciones.com.co", "ansenergia.com.co"],
       isPasswordModalOpen: false,
       mandatoryPasswordSetup: false,
-      login: async () => false,
       savePassword: async () => {},
+      refreshSession: async () => {},
       openChangePasswordModal: () => {},
       closePasswordModal: () => {},
       clearAuthError: () => {},
-      logout: () => {},
-      getGoogleLoginUrl: () => "",
+      logout: async () => {},
     };
   }
   return context;

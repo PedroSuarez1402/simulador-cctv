@@ -5,6 +5,7 @@
  * polling de popupRef.closed y mensajes del bus entre ventanas.
  */
 import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { withBasePath } from "@/infrastructure/config/appPaths";
 import { openDetachedAppWindow } from "@/infrastructure/sync/DetachedWindowManager";
 import { crossWindowSyncBus } from "@/infrastructure/sync/CrossWindowSyncBus";
 
@@ -144,7 +145,7 @@ export function useDetachedViewport(
     const uidParam =
       userId !== null && userId !== undefined ? `?uid=${encodeURIComponent(String(userId))}` : "";
     const popup = openDetachedAppWindow({
-      url: `/detached-3d${uidParam}`,
+      url: withBasePath(`/detached-3d${uidParam}`),
       windowName: `cctv_sim_detached_3d_${userId ?? "default"}`,
     });
 

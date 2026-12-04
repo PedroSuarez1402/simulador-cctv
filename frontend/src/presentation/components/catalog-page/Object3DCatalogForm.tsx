@@ -67,6 +67,7 @@ export function objectItemToFormState(
 }
 
 interface Props {
+  canManageObjects3D?: boolean;
   form: Object3DFormState;
   isSaving: boolean;
   onChange: (patch: Partial<Object3DFormState>) => void;
@@ -76,6 +77,7 @@ interface Props {
 }
 
 export const Object3DCatalogForm: React.FC<Props> = ({
+  canManageObjects3D = true,
   form,
   isSaving,
   onChange,
@@ -89,7 +91,7 @@ export const Object3DCatalogForm: React.FC<Props> = ({
   const [naturalBbox, setNaturalBbox] = useState<GlbInspectionResult | null>(null);
 
   useEffect(() => {
-    if (!form.glbUrl) {
+    if (!canManageObjects3D || !form.glbUrl) {
       setNaturalBbox(null);
       return;
     }
@@ -105,7 +107,9 @@ export const Object3DCatalogForm: React.FC<Props> = ({
     return () => {
       active = false;
     };
-  }, [form.glbUrl]);
+  }, [canManageObjects3D, form.glbUrl]);
+
+  if (!canManageObjects3D) return null;
 
   const handleDimensionChange = (
     axis: "widthM" | "depthM" | "heightM",

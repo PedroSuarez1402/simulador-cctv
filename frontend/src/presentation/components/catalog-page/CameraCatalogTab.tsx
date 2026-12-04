@@ -7,6 +7,7 @@
  * con CameraCatalogTable y los modales de revisión Excel/Datasheet PDF.
  */
 import React, { useRef, useState } from "react";
+import { Lock } from "lucide-react";
 import { CameraCatalogItem } from "@/domain/types";
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
 import {
@@ -28,6 +29,7 @@ import { DatasheetPreviewModal } from "./DatasheetPreviewModal";
 
 interface Props {
   catalog: CameraCatalogItem[];
+  canManageCameras?: boolean;
   onCatalogChanged: (nextCatalog: CameraCatalogItem[], updatedItem?: CameraCatalogItem) => void;
   onNotify: (msg: string) => void;
 }
@@ -43,6 +45,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 export const CameraCatalogTab: React.FC<Props> = ({
   catalog,
+  canManageCameras = true,
   onCatalogChanged,
   onNotify,
 }) => {
@@ -287,35 +290,49 @@ export const CameraCatalogTab: React.FC<Props> = ({
   return (
     <>
       <div className="space-y-5">
-        <CameraIngestionToolbar
-          excelInputRef={excelInputRef}
-          pdfInputRef={pdfInputRef}
-          isDownloadingExcel={isDownloadingExcel}
-          isImportingExcel={isImportingExcel}
-          isParsingPdf={isParsingPdf}
-          isSavingCsv={isSaving}
-          showCsvPanel={showCsvPanel}
-          csvText={csvText}
-          onDownloadExcelTemplate={handleDownloadExcelTemplate}
-          onExcelFileSelected={(file) => void handleExcelFileSelected(file)}
-          onPdfDatasheetSelected={(file) => void handlePdfDatasheetSelected(file)}
-          onToggleCsvPanel={() => setShowCsvPanel((v) => !v)}
-          onChangeCsvText={setCsvText}
-          onImportCsv={() => void handleImportCsv()}
-        />
+        {canManageCameras ? (
+          <>
+            <CameraIngestionToolbar
+              canManageCameras={canManageCameras}
+              excelInputRef={excelInputRef}
+              pdfInputRef={pdfInputRef}
+              isDownloadingExcel={isDownloadingExcel}
+              isImportingExcel={isImportingExcel}
+              isParsingPdf={isParsingPdf}
+              isSavingCsv={isSaving}
+              showCsvPanel={showCsvPanel}
+              csvText={csvText}
+              onDownloadExcelTemplate={handleDownloadExcelTemplate}
+              onExcelFileSelected={(file) => void handleExcelFileSelected(file)}
+              onPdfDatasheetSelected={(file) => void handlePdfDatasheetSelected(file)}
+              onToggleCsvPanel={() => setShowCsvPanel((v) => !v)}
+              onChangeCsvText={setCsvText}
+              onImportCsv={() => void handleImportCsv()}
+            />
 
-        <CameraCatalogForm
-          form={form}
-          isSaving={isSaving}
-          onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
-          onSubmit={() => void handleSave()}
-          onReset={() => setForm(INITIAL_CAMERA_FORM_STATE)}
-        />
+            <CameraCatalogForm
+              form={form}
+              isSaving={isSaving}
+              onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+              onSubmit={() => void handleSave()}
+              onReset={() => setForm(INITIAL_CAMERA_FORM_STATE)}
+            />
+          </>
+        ) : (
+          <div className="flex items-center gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700 shadow-2xs">
+            <Lock className="h-4 w-4 shrink-0 text-[#005BAA]" />
+            <span>
+              <strong>Modo solo lectura</strong> — Catálogo gestionado por administración.
+            </span>
+          </div>
+        )}
 
         <CameraCatalogTable
           catalog={catalog}
-          editingCameraId={form.id}
+          canManageCameras={canManageCameras}
+          editingCameraId={canManageCameras ? form.id : undefined}
           onEditCamera={(item) => {
+            if (!canManageCameras) return;
             setForm(cameraItemToFormState(item));
             window.scrollTo({ top: 0, behavior: "smooth" });
           }}
@@ -324,15 +341,22 @@ export const CameraCatalogTab: React.FC<Props> = ({
         />
       </div>
 
-      <ExcelImportResultModal summary={excelImportSummary} onClose={() => setExcelImportSummary(null)} />
-      <DatasheetPreviewModal
-        isOpen={datasheetResult !== null}
-        filename={datasheetFilename}
-        parseResult={datasheetResult}
-        isConfirming={isConfirmingPdf}
-        onConfirmSave={handleConfirmDatasheetCandidates}
-        onClose={() => setDatasheetResult(null)}
-      />
+      {canManageCameras && (
+        <>
+          <ExcelImportResultModal
+            summary={excelImportSummary}
+            onClose={() => setExcelImportSummary(null)}
+          />
+          <DatasheetPreviewModal
+            isOpen={datasheetResult !== null}
+            filename={datasheetFilename}
+            parseResult={datasheetResult}
+            isConfirming={isConfirmingPdf}
+            onConfirmSave={handleConfirmDatasheetCandidates}
+            onClose={() => setDatasheetResult(null)}
+          />
+        </>
+      )}
     </>
   );
 };

@@ -18,7 +18,7 @@ import {
   isVehicleSceneObject,
 } from "@/domain/optics/LprAnalysisEngine";
 import { evaluateTargetTelemetry } from "@/domain/optics/OpticalStrategy";
-import { isTargetVisibleFromCamera } from "@/domain/optics/TargetVisibilityEvaluator";
+import { filterVisibleTargetsFromCamera } from "@/domain/optics/TargetVisibilityEvaluator";
 import type { VisibleTargetHudItem } from "./Viewport3DHud";
 
 export function buildVisibleTargetsHud(
@@ -31,8 +31,7 @@ export function buildVisibleTargetsHud(
   if (!activeCamera) return [];
   const lprActive = Boolean(activeCamera.lprEnabled);
 
-  const items = objects
-    .filter((o) => isTargetVisibleFromCamera(activeCamera, o, walls, objects, catalog))
+  const items = filterVisibleTargetsFromCamera(activeCamera, objects, walls, catalog)
     .map((o) => {
       const telemetry = evaluateTargetTelemetry(
         activeCamera,

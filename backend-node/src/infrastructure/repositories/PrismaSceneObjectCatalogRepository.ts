@@ -2,14 +2,12 @@
  * Capa de Infraestructura: Repositorio Prisma ORM para el Catálogo Global de Objetos 3D (.glb).
  * Gestiona modelos 3D compartidos para oclusión y objetivos en escenas 2D/3D.
  */
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "../database/prismaClient";
 import {
   SceneObjectCatalogItem,
   SceneObjectCategory,
 } from "../../domain/entities/SceneObjectCatalogItem";
 import { CatalogAuditActor } from "./PrismaCatalogRepository";
-
-const prisma = new PrismaClient();
 
 export class PrismaSceneObjectCatalogRepository {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

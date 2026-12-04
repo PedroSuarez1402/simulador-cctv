@@ -181,3 +181,57 @@ def test_calculo_fov_error():
     assert exc_info.value.status_code == 422
     assert exc_info.value.error_code == "CALCULO_FOV_ERROR"
 
+
+def test_dense_scene_300_glb_obstacles_performance_and_occlusion():
+    import time
+
+    obstacles = []
+    for idx in range(300):
+        row = idx // 20
+        col = idx % 20
+        obstacles.append(
+            {
+                "id": f"obs-{idx}",
+                "x_m": 4.0 + col * 3.5,
+                "y_m": 4.0 + row * 3.5,
+                "width_m": 1.2,
+                "depth_m": 1.0,
+                "height_m": 2.0,
+                "rotation_deg": (idx * 15) % 180,
+                "blocks_vision": True,
+            }
+        )
+
+    cameras = [
+        {
+            "id": f"cam-{c}",
+            "name": f"CAM-0{c + 1}",
+            "x_m": 2.0 + c * 15.0,
+            "y_m": 2.0 + c * 10.0,
+            "mount_height_m": 3.0,
+            "tilt_deg": 15.0,
+            "pan_deg": 45.0,
+            "focal_length_mm": 2.8,
+            "sensor_width_mm": 5.37,
+            "sensor_height_mm": 3.04,
+            "resolution_mp": 4.0,
+            "horizontal_pixels": 2560,
+            "vertical_pixels": 1440,
+            "max_reach_m": 25.0,
+        }
+        for c in range(4)
+    ]
+
+    req = SceneAnalyzeRequest.model_validate(
+        {"cameras": cameras, "walls": [], "obstacles": obstacles}
+    )
+
+    started = time.perf_counter()
+    res = analyze_optics_and_visibility(req)
+    elapsed_s = time.perf_counter() - started
+
+    assert len(res.results) == 4
+    assert all(r.occluded_area_ratio > 0.0 for r in res.results)
+    assert elapsed_s < 0.5
+
+

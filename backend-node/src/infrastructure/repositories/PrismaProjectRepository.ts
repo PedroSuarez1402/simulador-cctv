@@ -3,7 +3,8 @@
  * Persistencia relacional 100% normalizada (Enfoque B) a través de projects,
  * project_cameras, project_walls y project_scene_objects.
  */
-import { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { prisma } from "../database/prismaClient";
 import {
   CctvProject,
   GlobalOffset3D,
@@ -15,8 +16,6 @@ import {
   WallShapeType,
 } from "../../domain/entities/ProjectModel";
 import { ProjectRepositoryPort } from "../../domain/observers/CatalogObserver";
-
-const prisma = new PrismaClient();
 
 function safeNum(value: unknown, fallback = 0): number {
   const n = Number(value);
@@ -146,60 +145,79 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       z: Number.isFinite(project.globalOffset3D?.z) ? Number(project.globalOffset3D?.z) : 0,
     } as Prisma.InputJsonValue;
 
-    await prisma.$transaction(async (tx) => {
-      const projectName = safeStr(project.name, 150, "Nuevo Proyecto CCTV");
-      const author = project.author ? safeStr(project.author, 120) : null;
-      const organization = project.organization ? safeStr(project.organization, 150) : null;
-      const notes = typeof project.notes === "string" ? project.notes : null;
-      const floorPlanName = project.floorPlan?.name
-        ? safeStr(project.floorPlan.name, 255)
-        : null;
-      const floorPlanDataUrl =
-        typeof project.floorPlan?.dataUrl === "string" && project.floorPlan.dataUrl.length > 0
-          ? project.floorPlan.dataUrl
-          : null;
-      const floorPlanWidthPx = Math.max(0, Math.round(safeNum(project.floorPlan?.widthPx, 0)));
-      const floorPlanHeightPx = Math.max(0, Math.round(safeNum(project.floorPlan?.heightPx, 0)));
-      const floorPlanScalePxPerMeter = Math.max(
-        1,
-        safeNum(project.floorPlan?.scalePxPerMeter, 50.0)
-      );
+    const existingHeader = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true },
+    });
+    const isExistingProject = Boolean(existingHeader);
 
-      // 1. Upsert project header & floor plan metadata
-      await tx.project.upsert({
-        where: { id: projectId },
-        update: {
-          ...(resolvedUserId !== null ? { userId: resolvedUserId } : {}),
-          name: projectName,
-          author,
-          organization,
-          notes,
-          floorPlanName,
-          floorPlanDataUrl,
-          floorPlanWidthPx,
-          floorPlanHeightPx,
-          floorPlanScalePxPerMeter,
-          globalOffset3D: serializedOffset,
-        },
-        create: {
-          id: projectId,
-          userId: resolvedUserId,
-          name: projectName,
-          author,
-          organization,
-          notes,
-          floorPlanName,
-          floorPlanDataUrl,
-          floorPlanWidthPx,
-          floorPlanHeightPx,
-          floorPlanScalePxPerMeter,
-          globalOffset3D: serializedOffset,
-        },
-      });
+    const runUpsertTransaction = () =>
+      prisma.$transaction(
+        async (tx) => {
+          const projectName = safeStr(project.name, 150, "Nuevo Proyecto CCTV");
+          const author = project.author ? safeStr(project.author, 120) : null;
+          const organization = project.organization
+            ? safeStr(project.organization, 150)
+            : null;
+          const notes = typeof project.notes === "string" ? project.notes : null;
+          const floorPlanName = project.floorPlan?.name
+            ? safeStr(project.floorPlan.name, 255)
+            : null;
+          const floorPlanDataUrl =
+            typeof project.floorPlan?.dataUrl === "string" &&
+            project.floorPlan.dataUrl.length > 0
+              ? project.floorPlan.dataUrl
+              : null;
+          const floorPlanWidthPx = Math.max(
+            0,
+            Math.round(safeNum(project.floorPlan?.widthPx, 0))
+          );
+          const floorPlanHeightPx = Math.max(
+            0,
+            Math.round(safeNum(project.floorPlan?.heightPx, 0))
+          );
+          const floorPlanScalePxPerMeter = Math.max(
+            1,
+            safeNum(project.floorPlan?.scalePxPerMeter, 50.0)
+          );
 
-      // 2. Refresh cameras relation
-      await tx.projectCamera.deleteMany({ where: { projectId } });
-      if (project.cameras && project.cameras.length > 0) {
+          // 1. Upsert project header & floor plan metadata
+          await tx.project.upsert({
+            where: { id: projectId },
+            update: {
+              ...(resolvedUserId !== null ? { userId: resolvedUserId } : {}),
+              name: projectName,
+              author,
+              organization,
+              notes,
+              floorPlanName,
+              floorPlanDataUrl,
+              floorPlanWidthPx,
+              floorPlanHeightPx,
+              floorPlanScalePxPerMeter,
+              globalOffset3D: serializedOffset,
+            },
+            create: {
+              id: projectId,
+              userId: resolvedUserId,
+              name: projectName,
+              author,
+              organization,
+              notes,
+              floorPlanName,
+              floorPlanDataUrl,
+              floorPlanWidthPx,
+              floorPlanHeightPx,
+              floorPlanScalePxPerMeter,
+              globalOffset3D: serializedOffset,
+            },
+          });
+
+          // 2. Refresh cameras relation (solo limpiar si el proyecto ya existía)
+          if (isExistingProject) {
+            await tx.projectCamera.deleteMany({ where: { projectId } });
+          }
+          if (project.cameras && project.cameras.length > 0) {
         await tx.projectCamera.createMany({
           data: project.cameras.map((c, idx) => ({
             id: toScopedChildId(projectId, c.id, idx),
@@ -281,7 +299,9 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       }
 
       // 3. Refresh walls relation
-      await tx.projectWall.deleteMany({ where: { projectId } });
+      if (isExistingProject) {
+        await tx.projectWall.deleteMany({ where: { projectId } });
+      }
       if (project.walls && project.walls.length > 0) {
         await tx.projectWall.createMany({
           data: project.walls.map((w, idx) => ({
@@ -303,7 +323,9 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
       }
 
       // 4. Refresh objects relation
-      await tx.projectSceneObject.deleteMany({ where: { projectId } });
+      if (isExistingProject) {
+        await tx.projectSceneObject.deleteMany({ where: { projectId } });
+      }
       if (project.objects && project.objects.length > 0) {
         await tx.projectSceneObject.createMany({
           data: project.objects.map((o, idx) => ({
@@ -325,7 +347,30 @@ export class PrismaProjectRepository implements ProjectRepositoryPort {
           })),
         });
       }
-    });
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+          maxWait: 15000,
+          timeout: 20000,
+        }
+      );
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await runUpsertTransaction();
+        break;
+      } catch (err) {
+        const prismaCode =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "";
+        if (prismaCode === "P2034" && attempt < 3) {
+          await new Promise((r) => setTimeout(r, 25 * attempt + Math.random() * 25));
+          continue;
+        }
+        throw err;
+      }
+    }
 
     const refreshed = await this.findById(projectId);
     if (!refreshed) {

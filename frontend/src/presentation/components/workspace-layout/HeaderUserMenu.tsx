@@ -6,8 +6,9 @@
  * en la cabecera corporativa (#005BAA) y su menú desplegable de cuenta y sesión.
  */
 import React, { useState } from "react";
-import { KeyRound, LogOut } from "lucide-react";
+import { KeyRound, LayoutGrid, LogOut } from "lucide-react";
 import { AuthUser } from "@/domain/authTypes";
+import { getSuitePortalUrl } from "@/infrastructure/config/appPaths";
 import { Button, MenuDivider, MenuItem } from "@/presentation/components/ui";
 
 export interface HeaderUserMenuProps {
@@ -96,6 +97,15 @@ export const HeaderUserMenu: React.FC<HeaderUserMenuProps> = ({
             </div>
 
             <div className="p-1.5">
+              <MenuItem
+                icon={<LayoutGrid className="h-3.5 w-3.5 text-[#005BAA]" />}
+                onClick={() => {
+                  setIsUserMenuOpen(false);
+                  window.location.href = getSuitePortalUrl();
+                }}
+              >
+                Portal ANS
+              </MenuItem>
               {onOpenChangePasswordModal && (
                 <MenuItem
                   icon={<KeyRound className="h-3.5 w-3.5 text-sky-600" />}

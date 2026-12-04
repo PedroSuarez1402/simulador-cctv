@@ -10,6 +10,7 @@ import { Camera, Download, FileSpreadsheet, FileText, Upload } from "lucide-reac
 import { Button } from "@/presentation/components/ui";
 
 export interface CameraIngestionToolbarProps {
+  canManageCameras?: boolean;
   excelInputRef: React.RefObject<HTMLInputElement | null>;
   pdfInputRef: React.RefObject<HTMLInputElement | null>;
   isDownloadingExcel: boolean;
@@ -27,6 +28,7 @@ export interface CameraIngestionToolbarProps {
 }
 
 export const CameraIngestionToolbar: React.FC<CameraIngestionToolbarProps> = ({
+  canManageCameras = true,
   excelInputRef,
   pdfInputRef,
   isDownloadingExcel,
@@ -42,6 +44,8 @@ export const CameraIngestionToolbar: React.FC<CameraIngestionToolbarProps> = ({
   onChangeCsvText,
   onImportCsv,
 }) => {
+  if (!canManageCameras) return null;
+
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-2xs">

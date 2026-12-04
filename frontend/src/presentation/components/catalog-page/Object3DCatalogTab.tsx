@@ -7,7 +7,7 @@
  * y tarjetas con vista previa miniatura 3D.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Box, Search, X } from "lucide-react";
+import { Box, Lock, Search, X } from "lucide-react";
 import { SceneObjectCatalogItem } from "@/domain/types";
 import {
   SCENE_OBJECT_CATEGORIES,
@@ -27,12 +27,14 @@ import { Object3DThumbnailCard } from "./Object3DThumbnailCard";
 
 interface Props {
   objectsCatalog: SceneObjectCatalogItem[];
+  canManageObjects3D?: boolean;
   onObjectsCatalogChanged: (next: SceneObjectCatalogItem[]) => void;
   onNotify: (msg: string) => void;
 }
 
 export const Object3DCatalogTab: React.FC<Props> = ({
   objectsCatalog,
+  canManageObjects3D = true,
   onObjectsCatalogChanged,
   onNotify,
 }) => {
@@ -196,14 +198,24 @@ export const Object3DCatalogTab: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
-      <Object3DCatalogForm
-        form={form}
-        isSaving={isSaving}
-        onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
-        onSubmit={handleSave}
-        onReset={() => setForm(INITIAL_OBJECT_3D_FORM)}
-        onNotify={onNotify}
-      />
+      {canManageObjects3D ? (
+        <Object3DCatalogForm
+          canManageObjects3D={canManageObjects3D}
+          form={form}
+          isSaving={isSaving}
+          onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+          onSubmit={handleSave}
+          onReset={() => setForm(INITIAL_OBJECT_3D_FORM)}
+          onNotify={onNotify}
+        />
+      ) : (
+        <div className="flex items-center gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700 shadow-2xs">
+          <Lock className="h-4 w-4 shrink-0 text-[#005BAA]" />
+          <span>
+            <strong>Modo solo lectura</strong> — Catálogo gestionado por administración.
+          </span>
+        </div>
+      )}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -312,7 +324,8 @@ export const Object3DCatalogTab: React.FC<Props> = ({
                 categoryLabel={
                   SCENE_OBJECT_CATEGORY_LABELS[item.category] ?? item.category
                 }
-                isEditing={form.id === item.id}
+                isEditing={canManageObjects3D && form.id === item.id}
+                canManageObjects3D={canManageObjects3D}
                 showCategoryBadge={isSearching}
                 onEdit={handleEditItem}
                 onDelete={handleDelete}

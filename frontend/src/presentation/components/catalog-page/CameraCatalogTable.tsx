@@ -24,6 +24,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 interface Props {
   catalog: CameraCatalogItem[];
+  canManageCameras?: boolean;
   editingCameraId?: string;
   onEditCamera: (item: CameraCatalogItem) => void;
   onDeleteCamera: (item: CameraCatalogItem) => Promise<void> | void;
@@ -32,6 +33,7 @@ interface Props {
 
 export const CameraCatalogTable: React.FC<Props> = ({
   catalog,
+  canManageCameras = true,
   editingCameraId,
   onEditCamera,
   onDeleteCamera,
@@ -151,8 +153,9 @@ export const CameraCatalogTable: React.FC<Props> = ({
             {catalog.length})
           </h3>
           <p className="text-xs text-slate-500">
-            Selecciona &ldquo;Editar&rdquo; para cargar cualquier cámara en el
-            simulador óptico superior.
+            {canManageCameras
+              ? "Selecciona \u201CEditar\u201D para cargar cualquier cámara en el simulador óptico superior."
+              : "Consulta de especificaciones técnicas del catálogo corporativo de cámaras."}
           </p>
         </div>
 
@@ -192,16 +195,18 @@ export const CameraCatalogTable: React.FC<Props> = ({
               { value: "box", label: "Box / LPR" },
             ]}
           />
-          <Button
-            variant={selectionMode ? "primary" : "outline"}
-            size="sm"
-            onClick={toggleSelectionMode}
-            icon={selectionMode ? <X className="h-3.5 w-3.5" /> : <CheckSquare className="h-3.5 w-3.5" />}
-            title="Activar selección múltiple para eliminar varias cámaras"
-          >
-            {selectionMode ? "Cancelar selección" : "Seleccionar"}
-          </Button>
-          {selectionMode && selectedItems.length > 0 && (
+          {canManageCameras && (
+            <Button
+              variant={selectionMode ? "primary" : "outline"}
+              size="sm"
+              onClick={toggleSelectionMode}
+              icon={selectionMode ? <X className="h-3.5 w-3.5" /> : <CheckSquare className="h-3.5 w-3.5" />}
+              title="Activar selección múltiple para eliminar varias cámaras"
+            >
+              {selectionMode ? "Cancelar selección" : "Seleccionar"}
+            </Button>
+          )}
+          {canManageCameras && selectionMode && selectedItems.length > 0 && (
             <Button
               variant="danger"
               size="sm"
@@ -236,7 +241,7 @@ export const CameraCatalogTable: React.FC<Props> = ({
               <th className="px-3 py-2.5">Lente &amp; FOV</th>
               <th className="px-3 py-2.5">IR / Alcance</th>
               <th className="px-3 py-2.5">Protección</th>
-              <th className="px-3 py-2.5 text-right">Acciones</th>
+              {canManageCameras && <th className="px-3 py-2.5 text-right">Acciones</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 text-slate-700">
@@ -344,28 +349,30 @@ export const CameraCatalogTable: React.FC<Props> = ({
                       </div>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <Button
-                        variant={isEditing ? "primary" : "outline"}
-                        size="xs"
-                        onClick={() => onEditCamera(item)}
-                        icon={<Edit3 className="h-3 w-3" />}
-                      >
-                        Editar
-                      </Button>
-                      <Button
-                        variant="danger-soft"
-                        size="icon-xs"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPendingDeleteItems([item]);
-                        }}
-                        icon={<Trash2 className="h-3 w-3" />}
-                        title="Eliminar cámara del catálogo"
-                      />
-                    </div>
-                  </td>
+                  {canManageCameras && (
+                    <td className="px-3 py-2.5 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <Button
+                          variant={isEditing ? "primary" : "outline"}
+                          size="xs"
+                          onClick={() => onEditCamera(item)}
+                          icon={<Edit3 className="h-3 w-3" />}
+                        >
+                          Editar
+                        </Button>
+                        <Button
+                          variant="danger-soft"
+                          size="icon-xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDeleteItems([item]);
+                          }}
+                          icon={<Trash2 className="h-3 w-3" />}
+                          title="Eliminar cámara del catálogo"
+                        />
+                      </div>
+                    </td>
+                  )}
                 </tr>
               );
             })}

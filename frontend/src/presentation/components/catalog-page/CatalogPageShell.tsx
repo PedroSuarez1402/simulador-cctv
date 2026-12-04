@@ -8,7 +8,15 @@
  */
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Box, Camera, CheckCircle2, Database } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Box,
+  Camera,
+  CheckCircle2,
+  Database,
+} from "lucide-react";
+import { CCTV_PERMISSIONS } from "@/domain/authTypes";
 import {
   CameraCatalogItem,
   DEFAULT_LOCAL_CATALOG,
@@ -17,18 +25,22 @@ import {
 } from "@/domain/types";
 import { parseLensSpec } from "@/domain/optics/OpticalStrategy";
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
+import { withBasePath } from "@/infrastructure/config/appPaths";
 import { useAuth } from "@/presentation/context/AuthContext";
 import {
   loadSavedProjectFromStorage,
   saveProjectToStorage,
 } from "@/presentation/hooks/useProjectStorage";
 import { Button } from "@/presentation/components/ui";
+import { HeaderUserMenu } from "@/presentation/components/workspace-layout/HeaderUserMenu";
 import { CameraCatalogTab } from "./CameraCatalogTab";
 import { Object3DCatalogTab } from "./Object3DCatalogTab";
 
 export const CatalogPageShell: React.FC = () => {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, logout, openChangePasswordModal, hasPermission } = useAuth();
+  const canManageCameras = hasPermission(CCTV_PERMISSIONS.CAMERAS_MANAGE);
+  const canManageObjects3D = hasPermission(CCTV_PERMISSIONS.OBJECTS3D_MANAGE);
 
   const [activeTab, setActiveTab] = useState<"cameras" | "objects">("cameras");
   const [catalog, setCatalog] = useState<CameraCatalogItem[]>(DEFAULT_LOCAL_CATALOG);
@@ -134,7 +146,7 @@ export const CatalogPageShell: React.FC = () => {
           <div className="flex h-9 w-12 items-center justify-center rounded-lg bg-white px-1.5 py-1 shadow-xs">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/ans-logo.png"
+              src={withBasePath("/ans-logo.png")}
               alt="Grupo ANS"
               className="h-full w-full object-contain"
             />
@@ -148,11 +160,6 @@ export const CatalogPageShell: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5">
-          {user && (
-            <span className="hidden rounded-lg bg-[#004a8c] px-2.5 py-1 text-xs font-medium text-sky-100 sm:inline-block">
-              Ingeniero: <strong className="text-white">{user.nombre}</strong>
-            </span>
-          )}
           <Button
             variant="white"
             size="sm"
@@ -161,6 +168,13 @@ export const CatalogPageShell: React.FC = () => {
           >
             Volver al Simulador
           </Button>
+          {user && (
+            <HeaderUserMenu
+              user={user}
+              onLogout={() => void logout()}
+              onOpenChangePasswordModal={openChangePasswordModal}
+            />
+          )}
         </div>
       </header>
 
@@ -213,12 +227,14 @@ export const CatalogPageShell: React.FC = () => {
         {activeTab === "cameras" ? (
           <CameraCatalogTab
             catalog={catalog}
+            canManageCameras={canManageCameras}
             onCatalogChanged={handleCameraCatalogChanged}
             onNotify={notify}
           />
         ) : (
           <Object3DCatalogTab
             objectsCatalog={objectsCatalog}
+            canManageObjects3D={canManageObjects3D}
             onObjectsCatalogChanged={setObjectsCatalog}
             onNotify={notify}
           />

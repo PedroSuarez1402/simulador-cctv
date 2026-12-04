@@ -15,7 +15,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "optimize:glbs": "tsx src/scripts/optimizeExistingGlbs.ts"
+    "optimize:glbs": "tsx src/scripts/optimizeExistingGlbs.ts",
+    "migrate:users-core": "tsx src/scripts/migrateUsersToAnsCore.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -25,13 +26,17 @@
     "@gltf-transform/extensions": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
     "@prisma/client": "^6.19.3",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
+    "dotenv": "^18.0.10",
     "express": "^4.21.2",
+    "ioredis": "^6.1.1",
     "meshoptimizer": "^1.3.0",
     "sharp": "^0.35.6",
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
     "@types/node": "^22.13.4",

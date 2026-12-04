@@ -6,7 +6,7 @@
  * delegando el formulario de creación/edición al subcomponente CatalogEditorForm.
  */
 import React, { useState } from "react";
-import { X, Plus, Trash2, Upload } from "lucide-react";
+import { Lock, X, Plus, Trash2, Upload } from "lucide-react";
 import { CameraCatalogItem } from "@/domain/types";
 import { Button } from "@/presentation/components/ui";
 import {
@@ -18,6 +18,7 @@ import {
 interface Props {
   isOpen: boolean;
   catalog: CameraCatalogItem[];
+  canManageCameras?: boolean;
   onClose: () => void;
   onSaveItem: (
     item: Omit<CameraCatalogItem, "id"> & { id?: string }
@@ -42,6 +43,7 @@ const DEFAULT_FORM_VALUES: CatalogFormValues = {
 export function CatalogManagerModal({
   isOpen,
   catalog,
+  canManageCameras = false,
   onClose,
   onSaveItem,
   onDeleteItem,
@@ -153,28 +155,37 @@ export function CatalogManagerModal({
         {/* Cuerpo desplazable */}
         <div className="grid flex-1 grid-cols-1 gap-5 overflow-y-auto p-6 md:grid-cols-12">
           {/* Izquierda: Tabla del Catálogo */}
-          <div className="flex flex-col gap-3 md:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={startNew}
-                icon={<Plus className="h-3.5 w-3.5" />}
-              >
-                Nueva Cámara
-              </Button>
+          <div className={`flex flex-col gap-3 ${canManageCameras ? "md:col-span-7" : "md:col-span-12"}`}>
+            {canManageCameras ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={startNew}
+                  icon={<Plus className="h-3.5 w-3.5" />}
+                >
+                  Nueva Cámara
+                </Button>
 
-              <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 shadow-2xs transition">
-                <Upload className="h-3.5 w-3.5 text-sky-700" />
-                <span>Importar CSV</span>
-                <input
-                  type="file"
-                  accept=".csv,.txt"
-                  onChange={handleCsvUpload}
-                  className="hidden"
-                />
-              </label>
-            </div>
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 shadow-2xs transition">
+                  <Upload className="h-3.5 w-3.5 text-sky-700" />
+                  <span>Importar CSV</span>
+                  <input
+                    type="file"
+                    accept=".csv,.txt"
+                    onChange={handleCsvUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-700">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-[#005BAA]" />
+                <span>
+                  <strong>Modo solo lectura</strong> — Catálogo gestionado por administración.
+                </span>
+              </div>
+            )}
 
             <div className="max-h-[55vh] overflow-y-auto rounded-xl border border-slate-200 shadow-2xs">
               <table className="w-full text-left text-xs">
@@ -184,17 +195,17 @@ export function CatalogManagerModal({
                     <th className="px-3 py-2.5">MP</th>
                     <th className="px-3 py-2.5">Lente (mm)</th>
                     <th className="px-3 py-2.5">Sensor (mm)</th>
-                    <th className="px-3 py-2.5 text-right">Acciones</th>
+                    {canManageCameras && <th className="px-3 py-2.5 text-right">Acciones</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {catalog.map((item) => (
                     <tr
                       key={item.id}
-                      onClick={() => selectForEdit(item)}
-                      className={`cursor-pointer transition hover:bg-slate-50 ${
-                        editingId === item.id ? "bg-sky-50/80 font-medium" : ""
-                      }`}
+                      onClick={canManageCameras ? () => selectForEdit(item) : undefined}
+                      className={`transition ${
+                        canManageCameras ? "cursor-pointer hover:bg-slate-50" : ""
+                      } ${canManageCameras && editingId === item.id ? "bg-sky-50/80 font-medium" : ""}`}
                     >
                       <td className="px-3 py-2 font-medium text-slate-900">
                         {item.brand} {item.model}
@@ -206,18 +217,20 @@ export function CatalogManagerModal({
                       <td className="px-3 py-2 text-slate-500">
                         {item.sensorFormatLabel} ({item.sensorWidthMm}×{item.sensorHeightMm})
                       </td>
-                      <td className="px-3 py-2 text-right">
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            void onDeleteItem(item.id);
-                          }}
-                          icon={<Trash2 className="h-3.5 w-3.5 text-slate-400 hover:text-rose-600" />}
-                          title="Eliminar modelo"
-                        />
-                      </td>
+                      {canManageCameras && (
+                        <td className="px-3 py-2 text-right">
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              void onDeleteItem(item.id);
+                            }}
+                            icon={<Trash2 className="h-3.5 w-3.5 text-slate-400 hover:text-rose-600" />}
+                            title="Eliminar modelo"
+                          />
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -226,15 +239,17 @@ export function CatalogManagerModal({
           </div>
 
           {/* Derecha: Formulario de Edición Técnica */}
-          <CatalogEditorForm
-            editingId={editingId}
-            values={formValues}
-            busy={busy}
-            statusMsg={statusMsg}
-            onChange={(patch) => setFormValues((prev) => ({ ...prev, ...patch }))}
-            onSensorPresetChange={handleSensorPresetChange}
-            onSubmit={handleSubmit}
-          />
+          {canManageCameras && (
+            <CatalogEditorForm
+              editingId={editingId}
+              values={formValues}
+              busy={busy}
+              statusMsg={statusMsg}
+              onChange={(patch) => setFormValues((prev) => ({ ...prev, ...patch }))}
+              onSensorPresetChange={handleSensorPresetChange}
+              onSubmit={handleSubmit}
+            />
+          )}
         </div>
       </div>
     </div>

@@ -1,16 +1,58 @@
+import "dotenv/config";
+import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { NextFunction, Request, Response } from "express";
 import { GlbAssetStorageAdapter } from "./infrastructure/storage/GlbAssetStorageAdapter";
 import { ThumbnailStorageAdapter } from "./infrastructure/storage/ThumbnailStorageAdapter";
+import { closeCoreAuthResources } from "./presentation/middlewares/authMiddleware";
 import { createApiRouter } from "./presentation/routes/apiRouter";
 
+function getAllowedCorsOrigins(): string[] {
+  const defaults = [
+    "http://localhost:3000",
+    "http://localhost:3100",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:3100",
+  ];
+  const extras = [
+    process.env.CORS_ORIGINS || "",
+    process.env.FRONTEND_URL || "",
+    process.env.ANS_PORTAL_URL || "",
+  ]
+    .join(",")
+    .split(",")
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+  return Array.from(new Set([...defaults, ...extras]));
+}
+
 function attachCommonMiddlewares(app: express.Express): void {
-  app.use(cors());
+  const allowedOrigins = getAllowedCorsOrigins();
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        const normalized = origin.trim().replace(/\/+$/, "");
+        if (allowedOrigins.includes(normalized)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error(`Origen CORS no permitido: ${origin}`));
+      },
+      credentials: true,
+    })
+  );
+  app.use(cookieParser());
   // Servicio estático de modelos 3D (.glb) subidos al catálogo global (sin pasar por Base64/MySQL)
   app.use(
     "/uploads/models",
     express.static(GlbAssetStorageAdapter.getUploadsDir(), {
       maxAge: "7d",
+      immutable: true,
       setHeaders: (res) => {
         res.setHeader("Content-Type", "model/gltf-binary");
         res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
@@ -22,6 +64,7 @@ function attachCommonMiddlewares(app: express.Express): void {
     "/uploads/thumbnails",
     express.static(ThumbnailStorageAdapter.getUploadsDir(), {
       maxAge: "30d",
+      immutable: true,
       setHeaders: (res) => {
         res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
       },
@@ -83,9 +126,21 @@ export function buildServerApp() {
 if (require.main === module) {
   const port = Number(process.env.PORT ?? 4000);
   const app = buildServerApp();
-  app.listen(port, "127.0.0.1", () => {
-    console.log(`[Simulador CCTV — Node API] Escuchando en http://127.0.0.1:${port}/api`);
+  const server = app.listen(port, () => {
+    console.log(`[Simulador CCTV — Node API] Escuchando en http://localhost:${port}/api`);
   });
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+
+  const shutdown = (signal: string) => {
+    console.info(`[Simulador CCTV — Node API] Recibida señal ${signal}, cerrando...`);
+    server.close(async () => {
+      await closeCoreAuthResources();
+      process.exit(0);
+    });
+  };
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
 
   // Compatibilidad con credenciales OAuth preexistentes de ANSLINKS (Puerto 8000)
   const redirectUri = process.env.GOOGLE_REDIRECT_URI || "";

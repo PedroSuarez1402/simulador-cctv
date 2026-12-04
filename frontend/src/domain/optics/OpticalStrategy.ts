@@ -16,6 +16,15 @@ import {
   toWallBoundarySegments,
 } from "../geometry/WallShapeGeometry";
 import { getFisheyeCoverageMode } from "./CameraMetadataResolver";
+import {
+  CameraCone2D,
+  computeVisibilityPolygonSweep,
+  isBoundingCircleInCameraCone,
+  isSegmentPotentiallyInCone,
+  normalizeAngleDelta,
+  OccluderCircle2D,
+  OccluderSegment2D,
+} from "./SpatialCulling2D";
 
 export interface ParsedLensInfo {
   kind: "fixed" | "varifocal" | "multifocal";
@@ -113,61 +122,8 @@ export function sensorDimensionsFromLabel(label: string): {
     : { widthMm: 5.37, heightMm: 3.04 };
 }
 
-interface Seg2D {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  h: number;
-}
-
-function raySegmentHit(
-  ox: number,
-  oy: number,
-  dx: number,
-  dy: number,
-  s: Seg2D
-): number | null {
-  const sx = s.x2 - s.x1;
-  const sy = s.y2 - s.y1;
-  const denom = dx * sy - dy * sx;
-  if (Math.abs(denom) < 1e-9) return null;
-  const qpx = s.x1 - ox;
-  const qpy = s.y1 - oy;
-  const t = (qpx * sy - qpy * sx) / denom;
-  const u = (qpx * dy - qpy * dx) / denom;
-  if (t >= 0.02 && u >= -1e-6 && u <= 1.000001) return t;
-  return null;
-}
-
-interface Circle2D {
-  cx: number;
-  cy: number;
-  radius: number;
-  h: number;
-}
-
-function rayCircleHit(
-  ox: number,
-  oy: number,
-  dx: number,
-  dy: number,
-  c: Circle2D
-): number | null {
-  const fx = ox - c.cx;
-  const fy = oy - c.cy;
-  const a = dx * dx + dy * dy;
-  const b = 2 * (fx * dx + fy * dy);
-  const cc = fx * fx + fy * fy - c.radius * c.radius;
-  const disc = b * b - 4 * a * cc;
-  if (disc < 0) return null;
-  const sqrtDisc = Math.sqrt(disc);
-  const t1 = (-b - sqrtDisc) / (2 * a);
-  const t2 = (-b + sqrtDisc) / (2 * a);
-  if (t1 >= 0.02) return t1;
-  if (t1 < 0.02 && t2 >= 0.02 && cc < -0.02) return 0.02;
-  return null;
-}
+type Seg2D = OccluderSegment2D;
+type Circle2D = OccluderCircle2D;
 
 function obstacleToSegments(o: PlacedSceneObject): Seg2D[] {
   const hw = o.widthM / 2;
@@ -334,7 +290,7 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
       prevEnd = Math.max(prevEnd, clampedEnd);
     }
 
-    // 2D Angular Raycast Visibility & Blind-Spot Occlusion
+    // 2D Angular Raycast Visibility & Blind-Spot Occlusion (Spatial Culling + Sweep-Line)
     const panRad = (cam.panDeg * Math.PI) / 180;
     const halfFov = wallFisheye
       ? Math.PI / 2
@@ -342,51 +298,74 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
     const startAng = panRad - halfFov;
     const endAng = panRad + halfFov;
 
+    const cone: CameraCone2D = {
+      cx: cam.xMeters,
+      cy: cam.yMeters,
+      panRad,
+      halfFovRad: halfFov,
+      reachM: effectiveReachM,
+      isFullCircle: zenithalFisheye,
+    };
+
     const segs: Seg2D[] = [];
     const circles: Circle2D[] = [];
     for (const w of walls) {
       const resolved = resolveWallShape(w);
       if (w.wallType !== "vidrio" && resolved.heightM > 0.3) {
         if (resolved.shapeType === "cyl") {
-          circles.push({
-            cx: resolved.cx,
-            cy: resolved.cy,
-            radius: resolved.radius,
-            h: resolved.heightM,
-          });
+          if (
+            isBoundingCircleInCameraCone(resolved.cx, resolved.cy, resolved.radius, cone)
+          ) {
+            circles.push({
+              cx: resolved.cx,
+              cy: resolved.cy,
+              radius: resolved.radius,
+              h: resolved.heightM,
+            });
+          }
         } else {
           for (const seg of toWallBoundarySegments(w)) {
-            segs.push({ ...seg, h: resolved.heightM });
+            if (isSegmentPotentiallyInCone(seg, cone)) {
+              segs.push({ ...seg, h: resolved.heightM });
+            }
           }
         }
       }
     }
     for (const o of objects) {
       if (o.blocksVision && o.heightM >= 0.8) {
-        segs.push(...obstacleToSegments(o));
+        const objRadius = Math.hypot(o.widthM, o.depthM) * 0.5;
+        if (isBoundingCircleInCameraCone(o.xMeters, o.yMeters, objRadius, cone)) {
+          segs.push(...obstacleToSegments(o));
+        }
       }
     }
 
     const baseSamples = zenithalFisheye ? 144 : 84;
-    const angles: number[] = [];
-    const normalizeFullCircle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-    const normDelta = (a: number) => Math.atan2(Math.sin(a - panRad), Math.cos(a - panRad));
+    const rays: Array<{ ang: number; key: number }> = [];
+    const normDelta = (a: number) => normalizeAngleDelta(a - panRad);
 
     if (zenithalFisheye) {
       for (let i = 0; i < baseSamples; i++) {
-        angles.push(-Math.PI + (2 * Math.PI * i) / baseSamples);
+        const ang = -Math.PI + (2 * Math.PI * i) / baseSamples;
+        rays.push({ ang, key: ang });
       }
     } else {
       for (let i = 0; i <= baseSamples; i++) {
-        angles.push(startAng + (endAng - startAng) * (i / baseSamples));
+        const ang = startAng + (endAng - startAng) * (i / baseSamples);
+        rays.push({ ang, key: normDelta(ang) });
       }
     }
 
     const pushIfInCone = (cand: number) => {
       if (zenithalFisheye) {
-        angles.push(normalizeFullCircle(cand));
-      } else if (Math.abs(normDelta(cand)) <= halfFov) {
-        angles.push(cand);
+        const norm = normalizeAngleDelta(cand);
+        rays.push({ ang: norm, key: norm });
+      } else {
+        const delta = normDelta(cand);
+        if (Math.abs(delta) <= halfFov) {
+          rays.push({ ang: cand, key: delta });
+        }
       }
     };
 
@@ -420,13 +399,9 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
       }
     }
 
-    if (zenithalFisheye) {
-      angles.sort((a, b) => a - b);
-    } else {
-      angles.sort((a, b) => normDelta(a) - normDelta(b));
-    }
+    rays.sort((a, b) => a.key - b.key);
 
-    const visibilityPolygonM: Array<[number, number]> = zenithalFisheye
+    const initialPolygon: Array<[number, number]> = zenithalFisheye
       ? []
       : [[cam.xMeters, cam.yMeters]];
     const unoccludedConeM: Array<[number, number]> = zenithalFisheye
@@ -459,24 +434,14 @@ export class Iec62676OpticalStrategy implements OpticalStrategy {
       return blockerH >= Math.min(rayH, cam.mountHeightM - 0.15) || blockerH >= 1.7;
     };
 
-    for (const ang of angles) {
-      const dx = Math.cos(ang);
-      const dy = Math.sin(ang);
-      let minT = effectiveReachM;
-      for (const s of segs) {
-        const t = raySegmentHit(cam.xMeters, cam.yMeters, dx, dy, s);
-        if (t !== null && t < minT && isBlockerOccludingRay(s.h, t)) {
-          minT = t;
-        }
-      }
-      for (const c of circles) {
-        const t = rayCircleHit(cam.xMeters, cam.yMeters, dx, dy, c);
-        if (t !== null && t < minT && isBlockerOccludingRay(c.h, t)) {
-          minT = t;
-        }
-      }
-      visibilityPolygonM.push([cam.xMeters + minT * dx, cam.yMeters + minT * dy]);
-    }
+    const visibilityPolygonM = computeVisibilityPolygonSweep({
+      sortedRays: rays,
+      segments: segs,
+      circles,
+      cone,
+      isBlockerOccludingRay,
+      initialPolygon,
+    });
 
     const coneArea = polygonArea(unoccludedConeM);
     const visArea = polygonArea(visibilityPolygonM);

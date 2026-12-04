@@ -2,7 +2,7 @@
  * Capa de Infraestructura: Repositorio Prisma ORM para el Catálogo Global de Cámaras.
  * Soporta parámetros técnicos IEC 62676-4 completos, datos oficiales de datasheet y auditoría.
  */
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "../database/prismaClient";
 import {
   CameraCatalogItem,
   CameraCategoryType,
@@ -12,8 +12,6 @@ import {
   inferLensTypeFromSpec,
   parseLensSpecification,
 } from "../../domain/entities/CameraCatalogItem";
-
-const prisma = new PrismaClient();
 
 export interface CatalogAuditActor {
   userId?: bigint | null;

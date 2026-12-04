@@ -16,6 +16,7 @@ interface Props {
   item: SceneObjectCatalogItem;
   categoryLabel: string;
   isEditing: boolean;
+  canManageObjects3D?: boolean;
   showCategoryBadge?: boolean;
   onEdit: (item: SceneObjectCatalogItem) => void;
   onDelete: (item: SceneObjectCatalogItem) => void;
@@ -25,6 +26,7 @@ export const Object3DThumbnailCard: React.FC<Props> = ({
   item,
   categoryLabel,
   isEditing,
+  canManageObjects3D = true,
   showCategoryBadge = false,
   onEdit,
   onDelete,
@@ -89,6 +91,7 @@ export const Object3DThumbnailCard: React.FC<Props> = ({
           widthM: item.widthM,
           heightM: item.heightM,
           depthM: item.depthM,
+          allowServerBackfill: canManageObjects3D,
         })
         .then((url) => {
           if (cancelled) return;
@@ -127,6 +130,7 @@ export const Object3DThumbnailCard: React.FC<Props> = ({
     };
   }, [
     hasRemoteThumb,
+    canManageObjects3D,
     item.id,
     item.glbUrl,
     item.widthM,
@@ -145,19 +149,25 @@ export const Object3DThumbnailCard: React.FC<Props> = ({
           : "border-slate-200 hover:border-slate-300 hover:shadow-xs"
       }`}
     >
-      {/* Vista previa estilo miniatura clicable */}
+      {/* Vista previa estilo miniatura */}
       <div
-        role="button"
-        tabIndex={0}
-        onClick={() => onEdit(item)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onEdit(item);
-          }
-        }}
-        className="group relative h-36 w-full cursor-pointer overflow-hidden bg-slate-900"
-        title={`Editar o inspeccionar en 3D: ${item.name}`}
+        role={canManageObjects3D ? "button" : undefined}
+        tabIndex={canManageObjects3D ? 0 : undefined}
+        onClick={canManageObjects3D ? () => onEdit(item) : undefined}
+        onKeyDown={
+          canManageObjects3D
+            ? (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onEdit(item);
+                }
+              }
+            : undefined
+        }
+        className={`group relative h-36 w-full overflow-hidden bg-slate-900 ${
+          canManageObjects3D ? "cursor-pointer" : ""
+        }`}
+        title={canManageObjects3D ? `Editar o inspeccionar en 3D: ${item.name}` : item.name}
       >
         {activeImgSrc ? (
           <img
@@ -240,23 +250,25 @@ export const Object3DThumbnailCard: React.FC<Props> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-1.5 border-t border-slate-100 pt-2">
-          <Button
-            variant={isEditing ? "primary" : "outline"}
-            size="xs"
-            onClick={() => onEdit(item)}
-            icon={<Edit3 className="h-3 w-3" />}
-          >
-            Editar / Ver 3D
-          </Button>
-          <Button
-            variant="danger-soft"
-            size="icon-xs"
-            onClick={() => onDelete(item)}
-            icon={<Trash2 className="h-3 w-3" />}
-            title="Eliminar objeto 3D"
-          />
-        </div>
+        {canManageObjects3D && (
+          <div className="flex items-center justify-end gap-1.5 border-t border-slate-100 pt-2">
+            <Button
+              variant={isEditing ? "primary" : "outline"}
+              size="xs"
+              onClick={() => onEdit(item)}
+              icon={<Edit3 className="h-3 w-3" />}
+            >
+              Editar / Ver 3D
+            </Button>
+            <Button
+              variant="danger-soft"
+              size="icon-xs"
+              onClick={() => onDelete(item)}
+              icon={<Trash2 className="h-3 w-3" />}
+              title="Eliminar objeto 3D"
+            />
+          </div>
+        )}
       </div>
     </div>
   );

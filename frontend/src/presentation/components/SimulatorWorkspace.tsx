@@ -9,6 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CameraCatalogItem } from "@/domain/types";
+import { CCTV_PERMISSIONS } from "@/domain/authTypes";
 import { useAuth } from "@/presentation/context/AuthContext";
 import { useToast } from "@/presentation/hooks/useToast";
 import { useWorkspaceState } from "@/presentation/hooks/useWorkspaceState";
@@ -36,8 +37,10 @@ import { NvrSizingModal } from "./nvr-sizing/NvrSizingModal";
 
 export function SimulatorWorkspace() {
   const router = useRouter();
-  const { user, logout, openChangePasswordModal } = useAuth();
+  const { user, logout, openChangePasswordModal, hasPermission } = useAuth();
   const { toast, notifyToast } = useToast();
+  const canExportReports = hasPermission(CCTV_PERMISSIONS.REPORTS_EXPORT);
+  const canManageCameras = hasPermission(CCTV_PERMISSIONS.CAMERAS_MANAGE);
 
   const canvas2dRef = useRef<Canvas2DViewportHandle | null>(null);
   const viewport3dRef = useRef<Viewport3DPovHandle | null>(null);
@@ -154,6 +157,7 @@ export function SimulatorWorkspace() {
         hasUnsavedChanges={workspaceState.hasUnsavedChanges}
         onExportReport={persistence.handleExportReport}
         exportingFormat={persistence.exportingFormat}
+        canExportReports={canExportReports}
         onExportJson={persistence.handleExportJson}
         onImportJson={persistence.handleImportJson}
         onImportFloorplan={persistence.handleImportFloorplan}
@@ -366,6 +370,7 @@ export function SimulatorWorkspace() {
       <CatalogManagerModal
         isOpen={persistence.isCatalogOpen}
         catalog={persistence.catalog}
+        canManageCameras={canManageCameras}
         onClose={() => persistence.setIsCatalogOpen(false)}
         onSaveItem={persistence.handleSaveCatalogItem}
         onDeleteItem={persistence.handleDeleteCatalogItem}

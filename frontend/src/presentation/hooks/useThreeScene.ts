@@ -6,6 +6,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { disposeObject3D } from "@/infrastructure/three/ThreeDisposeHelper";
+
+export interface SyncedGlbEntry {
+  container: THREE.Group;
+  geometryKey: string;
+  castShadow: boolean;
+}
 
 export interface ThreeSceneContext {
   renderer: THREE.WebGLRenderer;
@@ -16,7 +23,11 @@ export interface ThreeSceneContext {
   ambientLight: THREE.AmbientLight;
   dirLight: THREE.DirectionalLight;
   worldGroup: THREE.Group;
+  environmentGroup: THREE.Group;
+  camerasGroup: THREE.Group;
+  objectsGroup: THREE.Group;
   cameraMeshesMap: Map<string, THREE.Object3D>;
+  objectMeshesMap: Map<string, SyncedGlbEntry>;
 }
 
 export interface UseThreeSceneOptions {
@@ -95,9 +106,16 @@ export function useThreeScene(options: UseThreeSceneOptions) {
     threeScene.add(globalGrid);
 
     const worldGroup = new THREE.Group();
+    const environmentGroup = new THREE.Group();
+    const camerasGroup = new THREE.Group();
+    const objectsGroup = new THREE.Group();
+    worldGroup.add(environmentGroup);
+    worldGroup.add(camerasGroup);
+    worldGroup.add(objectsGroup);
     threeScene.add(worldGroup);
 
     const cameraMeshesMap = new Map<string, THREE.Object3D>();
+    const objectMeshesMap = new Map<string, SyncedGlbEntry>();
 
     const ctx: ThreeSceneContext = {
       renderer,
@@ -108,22 +126,14 @@ export function useThreeScene(options: UseThreeSceneOptions) {
       ambientLight,
       dirLight,
       worldGroup,
+      environmentGroup,
+      camerasGroup,
+      objectsGroup,
       cameraMeshesMap,
+      objectMeshesMap,
     };
     threeCtxRef.current = ctx;
     setIsReady(true);
-
-    let animationFrameId: number;
-    const animate = () => {
-      animationFrameId = requestAnimationFrame(animate);
-      if (viewModeRef.current === "orbit") {
-        controls.update();
-        renderer.render(threeScene, orbitCam);
-      } else {
-        renderer.render(threeScene, povCam);
-      }
-    };
-    animate();
 
     const resizeObserver = new ResizeObserver(() => {
       if (!container || !renderer) return;
@@ -139,8 +149,14 @@ export function useThreeScene(options: UseThreeSceneOptions) {
     resizeObserver.observe(container);
 
     return () => {
-      cancelAnimationFrame(animationFrameId);
       resizeObserver.disconnect();
+      disposeObject3D(environmentGroup);
+      disposeObject3D(camerasGroup);
+      environmentGroup.clear();
+      camerasGroup.clear();
+      objectsGroup.clear();
+      cameraMeshesMap.clear();
+      objectMeshesMap.clear();
       controls.dispose();
       renderer.dispose();
       threeCtxRef.current = null;

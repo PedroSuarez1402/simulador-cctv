@@ -2,15 +2,13 @@
  * Capa de Infraestructura: Repositorio Prisma ORM para Usuarios Corporativos (Tabla 'usuarios').
  * Persistencia normalizada en MySQL con soporte para auto-aprovisionamiento JIT y fallback en memoria si la BD está offline.
  */
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "../database/prismaClient";
 import {
   DirectoryUserEntry,
   GoogleOAuthProfile,
   normalizeEmail,
   Usuario,
 } from "../../domain/entities/Usuario";
-
-const prisma = new PrismaClient();
 
 // Almacén en memoria de respaldo para ambientes de prueba sin MySQL activo
 const inMemoryUsers: Map<string, Usuario> = new Map();
@@ -179,6 +177,75 @@ export class PrismaUserRepository {
           break;
         }
       }
+    }
+  }
+
+  /**
+   * Sincronización espejo (JIT Shadow Sync) por correo electrónico desde `ans-core`.
+   * Preserva el `id` existente en `usuarios` para mantener intactas las llaves foráneas de proyectos.
+   */
+  public async upsertShadowSsoUser(input: {
+    email: string;
+    fullName?: string;
+    avatarUrl?: string | null;
+  }): Promise<Usuario> {
+    const cleanEmail = normalizeEmail(input.email);
+    const fallbackName = cleanEmail
+      .split("@")[0]
+      .replace(/\./g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+    const trimmedName = input.fullName?.trim();
+    const resolvedName = (trimmedName || fallbackName).slice(0, 150);
+    const resolvedAvatar = input.avatarUrl ? input.avatarUrl.trim().slice(0, 500) : undefined;
+    const now = new Date();
+
+    try {
+      const record = await prisma.usuario.upsert({
+        where: { email: cleanEmail },
+        update: {
+          ultimoAcceso: now,
+          ...(trimmedName ? { nombre: resolvedName } : {}),
+          ...(resolvedAvatar ? { fotoUrl: resolvedAvatar } : {}),
+        },
+        create: {
+          email: cleanEmail,
+          nombre: resolvedName,
+          fotoUrl: resolvedAvatar ?? null,
+          isActive: true,
+          ultimoAcceso: now,
+        },
+      });
+
+      const domainUser = this.mapToDomain(record);
+      inMemoryUsers.set(cleanEmail, domainUser);
+      return domainUser;
+    } catch {
+      console.warn(
+        `[PrismaUserRepository] MySQL offline durante upsertShadowSsoUser (${cleanEmail}). Usando memoria.`
+      );
+      let existing = inMemoryUsers.get(cleanEmail);
+      if (!existing) {
+        existing = {
+          id: mockIdCounter++,
+          email: cleanEmail,
+          nombre: resolvedName,
+          fotoUrl: resolvedAvatar ?? null,
+          cargo: null,
+          isActive: true,
+          googleSub: null,
+          passwordHash: null,
+          ultimoAcceso: now,
+          createdAt: now,
+          updatedAt: now,
+        };
+      } else {
+        if (trimmedName) existing.nombre = resolvedName;
+        if (resolvedAvatar) existing.fotoUrl = resolvedAvatar;
+        existing.ultimoAcceso = now;
+        existing.updatedAt = now;
+      }
+      inMemoryUsers.set(cleanEmail, existing);
+      return existing;
     }
   }
 

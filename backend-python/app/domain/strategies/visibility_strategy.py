@@ -152,6 +152,45 @@ def _box_to_segments(obs: ObstacleBox) -> List[Segment2D]:
     return segs
 
 
+def _is_circle_in_cone(
+    x: float,
+    y: float,
+    radius: float,
+    cx: float,
+    cy: float,
+    pan_rad: float,
+    half_fov: float,
+    reach_m: float,
+) -> bool:
+    dx = x - cx
+    dy = y - cy
+    dist_sq = dx * dx + dy * dy
+    max_r = reach_m + radius
+    if dist_sq > max_r * max_r:
+        return False
+    dist = math.sqrt(dist_sq)
+    if dist <= radius + 1e-4:
+        return True
+    ang = math.atan2(dy, dx)
+    delta = abs(math.atan2(math.sin(ang - pan_rad), math.cos(ang - pan_rad)))
+    ang_radius = math.asin(min(1.0, radius / dist))
+    return delta - ang_radius <= half_fov + 1e-3
+
+
+def _is_segment_in_cone(
+    seg: Segment2D,
+    cx: float,
+    cy: float,
+    pan_rad: float,
+    half_fov: float,
+    reach_m: float,
+) -> bool:
+    mx = (seg[0] + seg[2]) * 0.5
+    my = (seg[1] + seg[3]) * 0.5
+    half_len = math.hypot(seg[2] - seg[0], seg[3] - seg[1]) * 0.5
+    return _is_circle_in_cone(mx, my, half_len, cx, cy, pan_rad, half_fov, reach_m)
+
+
 def _polygon_area(pts: List[Tuple[float, float]]) -> float:
     if len(pts) < 3:
         return 0.0
@@ -199,29 +238,37 @@ class AngularRaycastVisibilityStrategy(VisibilityStrategy):
         start_ang = pan_rad - half_fov
         end_ang = pan_rad + half_fov
 
-        # Collect blocking segments & circles (ignore 'vidrio' glass walls!)
+        # Collect blocking segments & circles with spatial culling (ignore 'vidrio' glass walls!)
         segments: List[Segment2D] = []
         circles: List[Circle2D] = []
         for w in walls:
             w_segs, w_circles = _wall_to_blockers(w)
-            segments.extend(w_segs)
-            circles.extend(w_circles)
+            for s in w_segs:
+                if _is_segment_in_cone(s, cam.x_m, cam.y_m, pan_rad, half_fov, reach_m):
+                    segments.append(s)
+            for c in w_circles:
+                if _is_circle_in_cone(c[0], c[1], c[2], cam.x_m, cam.y_m, pan_rad, half_fov, reach_m):
+                    circles.append(c)
         for obs in obstacles:
             if obs.blocks_vision and obs.height_m >= 0.8:
-                segments.extend(_box_to_segments(obs))
-
-        # Uniform sweep angles + jittered vertex/tangent angles inside cone for crisp corners
-        angles = [
-            start_ang + (end_ang - start_ang) * (i / max(1, self.base_samples))
-            for i in range(self.base_samples + 1)
-        ]
+                obs_radius = math.hypot(obs.width_m, obs.depth_m) * 0.5
+                if _is_circle_in_cone(obs.x_m, obs.y_m, obs_radius, cam.x_m, cam.y_m, pan_rad, half_fov, reach_m):
+                    segments.extend(_box_to_segments(obs))
 
         def normalize_delta(a: float) -> float:
             return math.atan2(math.sin(a - pan_rad), math.cos(a - pan_rad))
 
+        # Uniform sweep angles + jittered vertex/tangent angles inside cone for crisp corners
+        rays: List[Tuple[float, float]] = [
+            (normalize_delta(start_ang + (end_ang - start_ang) * (i / max(1, self.base_samples))),
+             start_ang + (end_ang - start_ang) * (i / max(1, self.base_samples)))
+            for i in range(self.base_samples + 1)
+        ]
+
         def push_if_in_cone(cand: float) -> None:
-            if abs(normalize_delta(cand)) <= half_fov:
-                angles.append(cand)
+            delta = normalize_delta(cand)
+            if abs(delta) <= half_fov:
+                rays.append((delta, cand))
 
         for x1, y1, x2, y2, _ in segments:
             for vx, vy in ((x1, y1), (x2, y2)):
@@ -243,7 +290,7 @@ class AngularRaycastVisibilityStrategy(VisibilityStrategy):
                         center_ang - tangent_half + (2.0 * tangent_half * k) / arc_samples
                     )
 
-        angles.sort(key=lambda a: normalize_delta(a))
+        rays.sort(key=lambda r: r[0])
 
         vis_poly: List[Tuple[float, float]] = [(round(cam.x_m, 3), round(cam.y_m, 3))]
         cone_poly: List[Tuple[float, float]] = [(round(cam.x_m, 3), round(cam.y_m, 3))]
@@ -261,10 +308,44 @@ class AngularRaycastVisibilityStrategy(VisibilityStrategy):
             ray_h_at_t = cam.mount_height_m - (cam.mount_height_m - target_eval_h) * (t / max(reach_m, 0.1))
             return obs_h >= min(ray_h_at_t, cam.mount_height_m - 0.15) or obs_h >= 1.7
 
-        for ang in angles:
+        # Preparar segmentos para sweep-line angular
+        always_test_segs: List[Segment2D] = []
+        sweep_segs: List[Tuple[float, float, Segment2D]] = []
+        angle_eps = 2e-4
+        for seg in segments:
+            k1 = normalize_delta(math.atan2(seg[1] - cam.y_m, seg[0] - cam.x_m))
+            k2 = normalize_delta(math.atan2(seg[3] - cam.y_m, seg[2] - cam.x_m))
+            if abs(k2 - k1) > math.pi - 1e-3:
+                always_test_segs.append(seg)
+            else:
+                sweep_segs.append((min(k1, k2) - angle_eps, max(k1, k2) + angle_eps, seg))
+        sweep_segs.sort(key=lambda entry: entry[0])
+
+        active_segs: List[Tuple[float, float, Segment2D]] = []
+        next_idx = 0
+        n_sweep = len(sweep_segs)
+        last_key = -1e9
+
+        for key, ang in rays:
+            if key - last_key < 1e-5:
+                continue
+            last_key = key
+
+            while next_idx < n_sweep and sweep_segs[next_idx][0] <= key:
+                if sweep_segs[next_idx][1] >= key:
+                    active_segs.append(sweep_segs[next_idx])
+                next_idx += 1
+
+            if active_segs:
+                active_segs = [entry for entry in active_segs if entry[1] >= key]
+
             dx, dy = math.cos(ang), math.sin(ang)
             min_t = reach_m
-            for x1, y1, x2, y2, obs_h in segments:
+            for _, _, (x1, y1, x2, y2, obs_h) in active_segs:
+                t = _ray_segment_intersection(cam.x_m, cam.y_m, dx, dy, x1, y1, x2, y2)
+                if t is not None and t < min_t and is_blocker_occluding(obs_h, t):
+                    min_t = t
+            for x1, y1, x2, y2, obs_h in always_test_segs:
                 t = _ray_segment_intersection(cam.x_m, cam.y_m, dx, dy, x1, y1, x2, y2)
                 if t is not None and t < min_t and is_blocker_occluding(obs_h, t):
                     min_t = t

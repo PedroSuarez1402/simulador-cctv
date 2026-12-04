@@ -8,6 +8,7 @@
  */
 import React from "react";
 import Image from "next/image";
+import { withBasePath } from "@/infrastructure/config/appPaths";
 
 export const CctvSurveillanceArtwork: React.FC = () => {
   return (
@@ -426,7 +427,7 @@ export const CctvSurveillanceArtwork: React.FC = () => {
         <div className="flex items-center gap-4">
           <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-white p-2 flex items-center justify-center shadow-xl shadow-black/20 border border-white/90 shrink-0">
             <Image
-              src="/ans-logo.png"
+              src={withBasePath("/ans-logo.png")}
               alt="Logo Grupo ANS"
               width={52}
               height={52}
@@ -461,7 +462,7 @@ export const CctvSurveillanceArtwork: React.FC = () => {
         <div className="relative z-10 px-7 pb-5 pt-8 lg:px-10 lg:pb-6 flex items-end justify-between">
           <div className="flex items-center gap-3">
             <Image
-              src="/ans-logo.png"
+              src={withBasePath("/ans-logo.png")}
               alt="Grupo ANS"
               width={40}
               height={40}

@@ -10,10 +10,12 @@ import {
   computeFloorplanCenter3D,
   computeWorldGroupOffset3D,
 } from "@/domain/geometry/SceneTransform3D";
+import { disposeObject3D } from "@/infrastructure/three/ThreeDisposeHelper";
 
 export interface BuildEnvironmentOptions {
   scene: ProjectSceneState;
   worldGroup: THREE.Group;
+  targetGroup?: THREE.Group;
   cancelledCheck: () => boolean;
 }
 
@@ -96,7 +98,11 @@ function createWallGeometryMesh(
 
 export class EnvironmentMeshBuilder {
   public static build(opts: BuildEnvironmentOptions): void {
-    const { scene, worldGroup, cancelledCheck } = opts;
+    const { scene, worldGroup, targetGroup, cancelledCheck } = opts;
+    const destGroup = targetGroup ?? worldGroup;
+    disposeObject3D(destGroup);
+    destGroup.clear();
+
     const { planWidthM: planW, planDepthM: planD } = computeFloorplanCenter3D(
       scene.floorPlan
     );
@@ -105,7 +111,7 @@ export class EnvironmentMeshBuilder {
       scene.globalOffset3D
     );
 
-    // Auto-centrar todo el grupo en el origen (0,0,0) + desfase manual
+    // Auto-centrar el grupo raíz en el origen (0,0,0) + desfase manual
     worldGroup.position.set(worldOffset.x, worldOffset.y, worldOffset.z);
 
     // 1. Plano de suelo calibrado (posición local; worldGroup centra el conjunto en 0,0,0)
@@ -129,7 +135,7 @@ export class EnvironmentMeshBuilder {
     groundMesh.rotation.x = -Math.PI / 2;
     groundMesh.position.set(planW / 2, 0, planD / 2);
     groundMesh.receiveShadow = true;
-    worldGroup.add(groundMesh);
+    destGroup.add(groundMesh);
 
     // 2. Muros y volúmenes arquitectónicos ('muro' concreto vs 'vidrio' translúcido)
     for (const w of scene.walls) {
@@ -137,7 +143,7 @@ export class EnvironmentMeshBuilder {
       if (!wallMesh) continue;
       wallMesh.castShadow = w.wallType !== "vidrio";
       wallMesh.receiveShadow = true;
-      worldGroup.add(wallMesh);
+      destGroup.add(wallMesh);
     }
   }
 }

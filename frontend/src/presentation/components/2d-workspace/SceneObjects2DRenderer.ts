@@ -12,6 +12,10 @@ import {
 import { isVehicleSceneObject } from "@/domain/optics/LprAnalysisEngine";
 import type { SelectedEntityRef } from "@/presentation/hooks/useCanvasDraw";
 
+const PRESET_ACCENT_BY_TYPE = new Map<string, string>(
+  GLB_OBJECT_PRESETS.map((p) => [p.type, p.accentHex])
+);
+
 export interface DrawSceneObjects2DOptions {
   objects: PlacedSceneObject[];
   selected: SelectedEntityRef | null;
@@ -106,8 +110,7 @@ export function drawSceneObjects2D(
   for (const obj of objects) {
     const isObjSelected = selected?.kind === "object" && selected.id === obj.id;
     const isObjHovered = hoveredObjectId === obj.id;
-    const preset = GLB_OBJECT_PRESETS.find((p) => p.type === obj.type);
-    const accent = preset?.accentHex ?? "#38bdf8";
+    const accent = PRESET_ACCENT_BY_TYPE.get(obj.type) ?? "#38bdf8";
 
     const ox = m2px(obj.xMeters);
     const oy = m2px(obj.yMeters);
