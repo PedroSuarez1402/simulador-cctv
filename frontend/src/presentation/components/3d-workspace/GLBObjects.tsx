@@ -12,6 +12,7 @@ import {
   ProjectSceneState,
 } from "@/domain/types";
 import { toThreeRotationYRad } from "@/domain/geometry/SceneTransform3D";
+import { resolveCameraCategory } from "@/domain/optics/CameraMetadataResolver";
 import { glbFlyweightCache } from "@/infrastructure/three/GlbFlyweightCache";
 import { disposeObject3D } from "@/infrastructure/three/ThreeDisposeHelper";
 import type { SyncedGlbEntry } from "@/presentation/hooks/useThreeScene";
@@ -56,12 +57,33 @@ function buildGeometryKey(obj: PlacedSceneObject): string {
 export class GLBObjectsManager {
   public static syncCameras(opts: SyncCamerasOptions): void {
     const { cameras, catalog, camerasGroup, cameraMeshesMap } = opts;
-    disposeObject3D(camerasGroup);
-    camerasGroup.clear();
-    cameraMeshesMap.clear();
+    const activeIds = new Set(cameras.map((c) => c.id));
+
+    for (const [cid, rig] of cameraMeshesMap.entries()) {
+      if (!activeIds.has(cid)) {
+        camerasGroup.remove(rig);
+        disposeObject3D(rig);
+        cameraMeshesMap.delete(cid);
+      }
+    }
 
     for (const cam of cameras) {
+      const category = resolveCameraCategory(cam, catalog);
+      const rigKey = `${category}|${cam.mountHeightM}|${cam.panDeg}|${cam.tiltDeg}`;
+      const existingRig = cameraMeshesMap.get(cam.id);
+
+      if (existingRig && existingRig.userData.cameraRigKey === rigKey) {
+        existingRig.position.set(cam.xMeters, 0, cam.yMeters);
+        continue;
+      }
+
+      if (existingRig) {
+        camerasGroup.remove(existingRig);
+        disposeObject3D(existingRig);
+      }
+
       const camRig = CameraManager3D.createCategoryCameraRig(cam, catalog);
+      camRig.userData.cameraRigKey = rigKey;
       camerasGroup.add(camRig);
       cameraMeshesMap.set(cam.id, camRig);
     }

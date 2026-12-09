@@ -200,6 +200,25 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
     resetOrbitView,
   ]);
 
+  const activeCameraIdValue = activeCamera?.id ?? null;
+  const activeCameraMp = activeCamera?.megapixels ?? 0;
+  const activeIrRangeM = activeSpecs?.irRangeM ?? activeCamera?.irRangeM;
+  const latestRenderParamsRef = useRef({
+    viewMode,
+    activeCamera,
+    activeSpecs,
+    activeAnalysis,
+    digitalZoom,
+  });
+  latestRenderParamsRef.current = {
+    viewMode,
+    activeCamera,
+    activeSpecs,
+    activeAnalysis,
+    digitalZoom,
+  };
+
+  // Iluminación y degradación óptica: no depende de (x, y) de la cámara activa
   useEffect(() => {
     const ctx = threeCtxRef.current;
     if (!ctx) return;
@@ -209,25 +228,46 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
       ambientLight: ctx.ambientLight,
       dirLight: ctx.dirLight,
       nightIrMode,
-      irRangeM: activeSpecs?.irRangeM ?? activeCamera?.irRangeM,
+      irRangeM: activeIrRangeM,
     });
 
-    if (viewMode === "pov" && activeCamera) {
+    if (viewMode === "pov" && activeCameraIdValue) {
       const dec = ResolutionDegradationDecorator.applyToRenderer(
         ctx.renderer,
-        activeCamera.megapixels,
+        activeCameraMp,
         simulateResolution,
         digitalZoom
       );
-      setSensorBadge(dec.sensorBadgeText);
-      setPixelatedCss(dec.imageRenderingCss);
+      setSensorBadge((prev) =>
+        prev === dec.sensorBadgeText ? prev : dec.sensorBadgeText
+      );
+      setPixelatedCss((prev) =>
+        prev === dec.imageRenderingCss ? prev : dec.imageRenderingCss
+      );
     } else {
       const dec = ResolutionDegradationDecorator.applyToRenderer(ctx.renderer, 8, false, 1.0);
-      setSensorBadge("Vista Global 3D");
-      setPixelatedCss(dec.imageRenderingCss);
+      setSensorBadge((prev) => (prev === "Vista Global 3D" ? prev : "Vista Global 3D"));
+      setPixelatedCss((prev) =>
+        prev === dec.imageRenderingCss ? prev : dec.imageRenderingCss
+      );
     }
 
     ctx.controls.enabled = viewMode === "orbit";
+  }, [
+    viewMode,
+    activeCameraIdValue,
+    activeCameraMp,
+    activeIrRangeM,
+    simulateResolution,
+    nightIrMode,
+    digitalZoom,
+    isReady,
+    threeCtxRef,
+  ]);
+
+  // Bucle único requestAnimationFrame: lee refs sin reiniciarse al arrastrar cámaras
+  useEffect(() => {
+    if (!isReady || !threeCtxRef.current) return;
 
     let rafId = 0;
     const tick = () => {
@@ -235,20 +275,27 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
       if (!threeCtxRef.current) return;
       const { renderer, scene: tScene, povCam, orbitCam, controls, cameraMeshesMap } =
         threeCtxRef.current;
+      const {
+        viewMode: currViewMode,
+        activeCamera: currCam,
+        activeSpecs: currSpecs,
+        activeAnalysis: currAnalysis,
+        digitalZoom: currDigitalZoom,
+      } = latestRenderParamsRef.current;
 
       for (const [cid, rig] of cameraMeshesMap.entries()) {
-        rig.visible = !(viewMode === "pov" && activeCamera?.id === cid);
+        rig.visible = !(currViewMode === "pov" && currCam?.id === cid);
       }
 
-      if (viewMode === "pov" && activeCamera) {
-        const vfov = activeAnalysis?.vfovDeg ?? 52;
+      if (currViewMode === "pov" && currCam) {
+        const vfov = currAnalysis?.vfovDeg ?? 52;
         CameraManager3D.syncPovCameraTransform({
           povCam,
-          camera: activeCamera,
+          camera: currCam,
           vfovDeg: vfov,
-          digitalZoomFactor: digitalZoom,
+          digitalZoomFactor: currDigitalZoom,
           worldOffset: worldOffsetRef.current,
-          category: activeSpecs?.category,
+          category: currSpecs?.category,
         });
         renderer.render(tScene, povCam);
       } else {
@@ -259,17 +306,7 @@ export const Viewport3DPov = forwardRef<Viewport3DPovHandle, Props>(function Vie
     tick();
 
     return () => cancelAnimationFrame(rafId);
-  }, [
-    viewMode,
-    activeCamera,
-    activeSpecs,
-    activeAnalysis,
-    simulateResolution,
-    nightIrMode,
-    digitalZoom,
-    isReady,
-    threeCtxRef,
-  ]);
+  }, [isReady, threeCtxRef]);
 
   useImperativeHandle(
     ref,

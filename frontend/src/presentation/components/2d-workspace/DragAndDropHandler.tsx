@@ -136,6 +136,59 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
 
   const latestMouseRef = useRef<{ xM: number; yM: number } | null>(null);
   const lastHoveredObjectRef = useRef<string | null>(null);
+  const rafFlushIdRef = useRef<number | null>(null);
+  const pendingCursorRef = useRef<{ x: number; y: number } | null>(null);
+  const lastEmittedCursorRef = useRef<{ x: number; y: number }>({ x: NaN, y: NaN });
+  const pendingPreviewSceneRef = useRef<ProjectSceneState | null>(null);
+  const pendingPanOffsetRef = useRef<{ x: number; y: number } | null>(null);
+  const onLiveScenePreviewRef = useRef(onLiveScenePreview);
+  onLiveScenePreviewRef.current = onLiveScenePreview;
+
+  const cancelPendingFrameFlush = useCallback(() => {
+    if (rafFlushIdRef.current !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(rafFlushIdRef.current);
+      rafFlushIdRef.current = null;
+    }
+    pendingCursorRef.current = null;
+    pendingPreviewSceneRef.current = null;
+    pendingPanOffsetRef.current = null;
+  }, []);
+
+  const scheduleFrameFlush = useCallback(() => {
+    if (rafFlushIdRef.current !== null || typeof window === "undefined") return;
+    rafFlushIdRef.current = window.requestAnimationFrame(() => {
+      rafFlushIdRef.current = null;
+
+      const nextCursor = pendingCursorRef.current;
+      pendingCursorRef.current = null;
+      if (
+        nextCursor &&
+        (nextCursor.x !== lastEmittedCursorRef.current.x ||
+          nextCursor.y !== lastEmittedCursorRef.current.y)
+      ) {
+        lastEmittedCursorRef.current = nextCursor;
+        setCursorMeters(nextCursor);
+      }
+
+      const nextPan = pendingPanOffsetRef.current;
+      pendingPanOffsetRef.current = null;
+      if (nextPan) {
+        setPanOffset(nextPan);
+      }
+
+      const nextScene = pendingPreviewSceneRef.current;
+      pendingPreviewSceneRef.current = null;
+      if (nextScene) {
+        onLiveScenePreviewRef.current(nextScene);
+      }
+    });
+  }, [setCursorMeters, setPanOffset]);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingFrameFlush();
+    };
+  }, [cancelPendingFrameFlush]);
 
   const clientToPlanCoords = useCallback(
     (clientX: number, clientY: number) => {
@@ -261,6 +314,8 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
   );
 
   const commitActiveDrag = useCallback(() => {
+    cancelPendingFrameFlush();
+
     if (drawDragRef.current) {
       const wasDragged = drawDragRef.current.draggedEnough;
       drawDragRef.current = null;
@@ -430,7 +485,8 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const coords = clientToPlanCoords(e.clientX, e.clientY);
-    setCursorMeters({ x: coords.xMeters, y: coords.yMeters });
+    pendingCursorRef.current = { x: coords.xMeters, y: coords.yMeters };
+    scheduleFrameFlush();
     latestMouseRef.current = {
       xM: draftWall?.shapeType === "cyl" ? coords.exactXM : coords.xMeters,
       yM: draftWall?.shapeType === "cyl" ? coords.exactYM : coords.yMeters,
@@ -508,10 +564,11 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
     }
 
     if (state.kind === "pan_canvas") {
-      setPanOffset({
+      pendingPanOffsetRef.current = {
         x: state.initialPanOffset.x + dx,
         y: state.initialPanOffset.y + dy,
-      });
+      };
+      scheduleFrameFlush();
       return;
     }
 
@@ -535,7 +592,8 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
         ),
       };
       state.latestScene = updated;
-      onLiveScenePreview(updated);
+      pendingPreviewSceneRef.current = updated;
+      scheduleFrameFlush();
       return;
     }
 
@@ -551,7 +609,8 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
         ),
       };
       state.latestScene = updated;
-      onLiveScenePreview(updated);
+      pendingPreviewSceneRef.current = updated;
+      scheduleFrameFlush();
       return;
     }
 
@@ -572,7 +631,8 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
         ),
       };
       state.latestScene = updated;
-      onLiveScenePreview(updated);
+      pendingPreviewSceneRef.current = updated;
+      scheduleFrameFlush();
       return;
     }
 
@@ -588,7 +648,8 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
         ),
       };
       state.latestScene = updated;
-      onLiveScenePreview(updated);
+      pendingPreviewSceneRef.current = updated;
+      scheduleFrameFlush();
       return;
     }
 
@@ -608,7 +669,8 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
         ),
       };
       state.latestScene = updated;
-      onLiveScenePreview(updated);
+      pendingPreviewSceneRef.current = updated;
+      scheduleFrameFlush();
       return;
     }
 
@@ -643,7 +705,8 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
         ),
       };
       state.latestScene = updated;
-      onLiveScenePreview(updated);
+      pendingPreviewSceneRef.current = updated;
+      scheduleFrameFlush();
       return;
     }
 
@@ -675,7 +738,8 @@ export function useDragAndDropHandler(props: DragAndDropHandlerProps) {
         ),
       };
       state.latestScene = updated;
-      onLiveScenePreview(updated);
+      pendingPreviewSceneRef.current = updated;
+      scheduleFrameFlush();
     }
   };
 
