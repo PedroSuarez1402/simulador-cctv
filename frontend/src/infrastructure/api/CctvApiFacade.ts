@@ -20,6 +20,14 @@ import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
 import { LprCameraReportPayload } from "@/domain/optics/LprAnalysisEngine";
 import { NvrSizingSummary } from "@/domain/sizing/NvrSizingCalculator";
 import { getStoredAuthToken } from "@/infrastructure/auth/authClient";
+import {
+  ProjectApiClient,
+  ProjectVersionConflictError,
+  SaveProjectServerResult,
+} from "./ProjectApiClient";
+
+export { ProjectVersionConflictError };
+export type { SaveProjectServerResult };
 
 const NODE_API_BASE =
   process.env.NEXT_PUBLIC_NODE_API_URL?.replace(/\/+$/, "") || "http://localhost:4000/api";
@@ -533,140 +541,31 @@ export class CctvApiFacade {
     return res.json();
   }
 
-  public static async listSavedProjects(): Promise<SavedProjectSummary[]> {
-    let res: Response;
-    try {
-      res = await fetch(
-        `${NODE_API_BASE}/projects`,
-        CctvApiFacade.buildRequestInit({ method: "GET", cache: "no-store" })
-      );
-    } catch (networkErr) {
-      const detail =
-        networkErr instanceof Error ? networkErr.message : String(networkErr);
-      throw new Error(
-        `No se pudo conectar con el servidor Node.js (${NODE_API_BASE}): ${detail}`
-      );
-    }
-
-    if (!res.ok) {
-      const backendError = await CctvApiFacade.extractBackendError(
-        res,
-        "No se pudo obtener la lista de proyectos guardados"
-      );
-      throw new Error(backendError);
-    }
-
-    const data = (await res.json()) as { projects?: SavedProjectSummary[] };
-    return Array.isArray(data.projects) ? data.projects : [];
+  public static listSavedProjects(): Promise<SavedProjectSummary[]> {
+    return ProjectApiClient.listSavedProjects();
   }
 
-  public static async fetchProjectById(projectId: string): Promise<RemoteCctvProject> {
-    let res: Response;
-    try {
-      res = await fetch(
-        `${NODE_API_BASE}/projects/${encodeURIComponent(projectId)}`,
-        CctvApiFacade.buildRequestInit({ method: "GET", cache: "no-store" })
-      );
-    } catch (networkErr) {
-      const detail =
-        networkErr instanceof Error ? networkErr.message : String(networkErr);
-      throw new Error(
-        `No se pudo conectar con el servidor Node.js (${NODE_API_BASE}): ${detail}`
-      );
-    }
-
-    if (!res.ok) {
-      const backendError = await CctvApiFacade.extractBackendError(
-        res,
-        "No se pudo cargar el proyecto solicitado"
-      );
-      throw new Error(backendError);
-    }
-
-    const data = (await res.json()) as { project: RemoteCctvProject };
-    return data.project;
+  public static fetchProjectById(projectId: string): Promise<RemoteCctvProject> {
+    return ProjectApiClient.fetchProjectById(projectId);
   }
 
-  public static async deleteProjectFromServer(projectId: string): Promise<void> {
-    let res: Response;
-    try {
-      res = await fetch(
-        `${NODE_API_BASE}/projects/${encodeURIComponent(projectId)}`,
-        CctvApiFacade.buildRequestInit({ method: "DELETE" })
-      );
-    } catch (networkErr) {
-      const detail =
-        networkErr instanceof Error ? networkErr.message : String(networkErr);
-      throw new Error(
-        `No se pudo conectar con el servidor Node.js (${NODE_API_BASE}): ${detail}`
-      );
-    }
-
-    if (!res.ok) {
-      const backendError = await CctvApiFacade.extractBackendError(
-        res,
-        "No se pudo eliminar el proyecto en el servidor"
-      );
-      throw new Error(backendError);
-    }
+  public static deleteProjectFromServer(projectId: string): Promise<void> {
+    return ProjectApiClient.deleteProjectFromServer(projectId);
   }
 
-  public static async saveProjectToServer(
+  public static saveProjectToServer(
     scene: ProjectSceneState,
-    existingId?: string | null
-  ): Promise<{ id: string; name: string; author: string }> {
-    const url = existingId
-      ? `${NODE_API_BASE}/projects/${encodeURIComponent(existingId)}`
-      : `${NODE_API_BASE}/projects`;
-    const method = existingId ? "PUT" : "POST";
+    existingId?: string | null,
+    expectedVersion?: number | null
+  ): Promise<SaveProjectServerResult> {
+    return ProjectApiClient.saveProjectToServer(scene, existingId, expectedVersion);
+  }
 
-    let res: Response;
-    try {
-      res = await fetch(
-        url,
-        CctvApiFacade.buildRequestInit(
-          {
-            method,
-            body: JSON.stringify({
-              id: existingId ?? undefined,
-              name: scene.projectName,
-              author: scene.author,
-              organization: scene.organization,
-              notes: scene.notes,
-              floorPlan: scene.floorPlan,
-              globalOffset3D: normalizeGlobalOffset3D(scene.globalOffset3D),
-              cameras: scene.cameras,
-              walls: scene.walls,
-              objects: scene.objects,
-            }),
-          },
-          true
-        )
-      );
-    } catch (networkErr) {
-      const detail =
-        networkErr instanceof Error ? networkErr.message : String(networkErr);
-      throw new Error(
-        `No se pudo conectar con el servidor Node.js (${NODE_API_BASE}): ${detail}`
-      );
-    }
-
-    if (!res.ok) {
-      const backendError = await CctvApiFacade.extractBackendError(
-        res,
-        "No se pudo guardar el proyecto en el backend Node.js"
-      );
-      throw new Error(backendError);
-    }
-
-    const data = (await res.json()) as {
-      project: { id: string; name?: string; author?: string };
-    };
-    return {
-      id: data.project.id,
-      name: data.project.name || scene.projectName,
-      author: data.project.author || scene.author,
-    };
+  public static duplicateProjectOnServer(
+    projectId: string,
+    customName?: string
+  ): Promise<RemoteCctvProject> {
+    return ProjectApiClient.duplicateProjectOnServer(projectId, customName);
   }
 
   public static async downloadEngineeringReport(params: {

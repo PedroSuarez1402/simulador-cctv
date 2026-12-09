@@ -2,7 +2,7 @@
 
 Este documento explica, en un lenguaje claro y práctico, cómo funciona el guardado de proyectos en el **Simulador CCTV**, por qué se tomaron ciertas decisiones en la base de datos y en el manejo de archivos, qué papel cumplen las cookies y el `localStorage`, y cómo garantizamos que los proyectos de un usuario **nunca se crucen** con los de otro.
 
-Esta arquitectura se diseñó pensando no solo en el uso interno actual, sino en dejar las bases listas para que a futuro la plataforma pueda escalar y **comercializarse como servicio (SaaS) a otras empresas**.
+La arquitectura actual (homologada bajo estándares SaaS empresariales en la **Fase A** de backend y **Fase B** de frontend) está diseñada para escalar y **comercializarse como servicio (SaaS) a múltiples empresas clientes**.
 
 ---
 
@@ -14,123 +14,119 @@ En lugar de guardar todo en un solo lugar (lo cual haría la aplicación lenta o
 | :--- | :--- | :--- |
 | **Cookies del navegador** (`ans_access_token`) | El pase de identidad (token SSO firmado). | Demostrarle al servidor **quién eres** en cada petición sin que tengas que iniciar sesión a cada rato. |
 | **`localStorage` del navegador** | El borrador automático de tu escena actual (cámaras, muros, plano, cambios sin guardar). | Evitar que pierdas tu trabajo si se recarga la página o se cierra el navegador antes de guardar en el servidor. |
-| **Base de Datos (MySQL + Prisma)** | Usuarios, proyectos oficiales, cámaras, muros, objetos colocados y catálogos. | Persistencia permanente, consultas rápidas, integridad de datos y separación estricta por dueño. |
-| **Archivos en disco del servidor** (`uploads/`) | Modelos 3D pesados (`.glb`) y sus miniaturas (`.webp`, `.png`, `.jpg`). | Evitar saturar la base de datos con archivos binarios gigantes y permitir que el navegador los cargue con caché rápida. |
+| **Base de Datos (MySQL + Prisma)** | Usuarios (con su identidad inmutable `core_user_id`), proyectos (`version`, `organization_id`), cámaras, muros, objetos colocados y catálogos. | Persistencia permanente, consultas rápidas, control de versiones optimista y separación estricta por dueño. |
+| **Archivos en disco del servidor** (`uploads/`) | Planos arquitectónicos 2D (`floorplans/`), modelos 3D pesados (`.glb` en `models/`) y miniaturas (`thumbnails/`). | Mantener la base de datos liviana y veloz, evitando inflarla con imágenes o binarios gigantes. |
 | **Archivo `.json` descargable** | Copia portátil completa de un proyecto. | Permitir respaldos manuales o compartir un diseño puntual fuera de la plataforma. |
 
 ---
 
 ## 2. Decisiones en la Base de Datos (MySQL + Prisma)
 
-El esquema de base de datos está definido en `backend-node/prisma/schema.prisma` y gestionado por `PrismaProjectRepository.ts`.
+El esquema de base de datos está definido en `backend-node/prisma/schema.prisma`, gestionado por `PrismaProjectRepository.ts` y `ProjectRecordMapper.ts`, y orquestado por `ProjectService.ts`.
 
 ### ¿Por qué guardamos los proyectos en tablas separadas y no en un solo bloque de texto (JSON)?
 
-Un proyecto CCTV tiene un plano, decenas de cámaras, muros, obstáculos y objetos 3D. Hubiera sido muy fácil crear una sola tabla `projects` con una columna gigante de texto JSON adentro. Sin embargo, elegimos un **modelo relacional normalizado** con 4 tablas conectadas:
+Un proyecto CCTV tiene un plano, decenas de cámaras, muros, obstáculos y objetos 3D. Elegimos un **modelo relacional normalizado** con 4 tablas conectadas:
 
-1. **`projects`**: La ficha principal del proyecto (nombre, autor, organización, notas, plano arquitectónico, escala en `px/m`, desplazamiento 3D y el `user_id` del dueño).
+1. **`projects`**: La ficha principal del proyecto (nombre, autor, organización, `organization_id`, `version`, notas, ruta del plano arquitectónico, escala en `px/m`, desplazamiento 3D y el `user_id` del dueño).
 2. **`project_cameras`**: Cada cámara colocada en ese proyecto (posición, altura, lente, megapíxeles, configuración LPR, etc.).
 3. **`project_walls`**: Cada muro o tabique de vidrio dibujado en el plano.
 4. **`project_scene_objects`**: Cada objeto 3D (personas, vehículos, mobiliario) ubicado en la escena.
 
 **¿Por qué se tomó esta decisión?**
-- **Listados ultrarrápidos:** Cuando abres la ventana de *"Proyectos Guardados"*, el sistema no necesita descargar los planos ni todas las coordenadas de cada proyecto. Solo consulta `projects` y le pide a MySQL que cuente cuántas cámaras, muros y objetos tiene cada uno (`_count`). Eso hace que la lista cargue en milisegundos.
+- **Listados ultrarrápidos y ligeros:** Cuando abres *"Proyectos Guardados"* (`GET /api/projects`), el servidor **nunca descarga los planos ni el detalle de cada cámara**. Solo consulta los datos de cabecera (`id`, `name`, `version`, `organizationId`, fechas) y pide a MySQL que cuente cámaras, muros y objetos (`_count`). Eso hace que la lista responda en milisegundos.
 - **Limpieza automática (`onDelete: Cascade`):** Si eliminas un proyecto, MySQL borra automáticamente todas sus cámaras, muros y objetos asociados. No queda basura huérfana.
-- **Guardado seguro ("todo o nada"):** Al guardar o actualizar un proyecto, `PrismaProjectRepository.upsert()` envuelve toda la operación en una **transacción** (`prisma.$transaction`). Si algo falla a mitad del guardado (por ejemplo, se corta la conexión después de guardar los muros pero antes de guardar las cámaras), la base de datos revierte todo para que el proyecto nunca quede corrupto a medias. Además, incluye reintentos automáticos si hay choques momentáneos de concurrencia (`P2034`).
+- **Guardado seguro ("todo o nada"):** Al guardar o actualizar un proyecto, `PrismaProjectRepository.upsert()` envuelve toda la operación en una **transacción** (`prisma.$transaction`). Si algo falla a mitad del guardado, la base de datos revierte todo para que el proyecto nunca quede corrupto a medias. Además, reintenta automáticamente ante choques momentáneos de concurrencia (`P2034`).
 
 ### El truco de los IDs compuestos para evitar choques entre proyectos
 
-En el navegador, cuando creas cámaras o muros, es normal que se generen identificadores simples o parecidos (por ejemplo, `cam-01` o `wall-1`). Si dos usuarios o dos proyectos distintos usaran el mismo ID interno, MySQL rechazaría el guardado por llave primaria duplicada.
+En el navegador, cuando creas cámaras o muros, es normal que se generen identificadores simples o parecidos (por ejemplo, `cam-01` o `wall-1`). Si dos proyectos o copias duplicadas usaran el mismo ID interno en MySQL, la llave primaria chocaría.
 
-Para resolverlo sin complicar el frontend:
-- Al **guardar en MySQL**, el repositorio antepone el ID del proyecto al ID de cada elemento (`${projectId}:${entityId}`, función `toScopedChildId`). Así, `cam-01` del proyecto A se guarda como `proj-aaa:cam-01`, y `cam-01` del proyecto B como `proj-bbb:cam-01`.
-- Al **leer desde MySQL**, el repositorio quita ese prefijo (`fromScopedChildId`), devolviendo al frontend el ID limpio original (`cam-01`).
+Para resolverlo sin complicar al usuario:
+- Al **guardar en MySQL**, el mapeador antepone el ID del proyecto al ID de cada elemento (`${projectId}:${entityId}`, función `toScopedChildId`). Así, `cam-01` del proyecto A se guarda como `proj-aaa:cam-01`, y al **duplicar un proyecto** (`POST /api/projects/:id/duplicate`), la copia nace con su propio ID (`proj-bbb:cam-01`) en **versión `1`**.
+- Al **leer desde MySQL**, el mapeador quita ese prefijo (`fromScopedChildId`), devolviendo al frontend el ID limpio original (`cam-01`).
 
-### Usuarios espejo (*JIT Shadow Sync*)
+### Identidad inmutable (`core_user_id`) en Usuarios Espejo (*JIT Shadow Sync*)
 
-La autenticación corporativa centralizada vive en el servicio `ans-core`, pero los proyectos viven en la base local del simulador (`ans_cctv`). Para que las llaves foráneas (`projects.user_id -> usuarios.id`) nunca fallen:
-- Cada vez que un usuario entra con su sesión válida, `ShadowUserSyncService` verifica (con una caché en memoria de 5 minutos para no sobrecargar la base) que exista su registro espejo en la tabla `usuarios`, vinculándolo por su `email` y manteniendo siempre su mismo `id` numérico (`BigInt`).
+La autenticación corporativa centralizada vive en el servicio `ans-core`, que emite un identificador UUID único e inmutable (`sub`) para cada persona. Sin embargo, los proyectos viven en la base local del simulador (`ans_cctv`) enlazados a `usuarios.id` (`BigInt`).
 
----
+Antes, si una empresa corregía o cambiaba el correo electrónico de un ingeniero en `ans-core`, el simulador buscaba solo por correo y terminaba creándole un usuario nuevo, dejándolo sin acceso a sus proyectos antiguos.
 
-## 3. ¿Cómo evitamos que los proyectos se crucen entre usuarios?
-
-El aislamiento ocurre en **dos capas**: una en el servidor (la barrera de seguridad real) y otra en el navegador (la barrera de experiencia de usuario).
-
-### Capa 1: Seguridad real en el Backend (el servidor nunca confía en el navegador)
-
-Un error común en aplicaciones web es enviar el `userId` desde el frontend en el cuerpo de la petición. Cualquier persona con conocimientos técnicos podría modificar ese número en su navegador y ver proyectos ajenos. **Nosotros no hacemos eso.**
-
-1. **Identificación criptográfica (`authMiddleware.ts`):**
-   Todas las rutas de proyectos (`GET`, `POST`, `PUT`, `DELETE` en `/api/projects`) pasan primero por `requireAuth`. Este middleware lee la cookie `ans_access_token`, valida su firma criptográfica RS256 contra `ans-core`, y determina en el propio servidor quién es el usuario (`req.user.id`).
-2. **Listado filtrado (`listProjectsForUser`):**
-   Cuando pides tus proyectos, `ProjectController` pasa `req.user.id` y el repositorio ejecuta `where: { userId }`. Es físicamente imposible que la consulta devuelva proyectos de otra persona.
-3. **Verificación de propiedad en lectura, edición y borrado:**
-   Antes de abrir (`getProjectForUser`), sobrescribir (`saveProjectForUser`) o eliminar (`deleteProjectForUser`) un proyecto por su ID, `CctvSimulationFacade` consulta primero quién es el dueño real en MySQL (`findOwnerById`).
-   - Si el proyecto no existe → responde **404 (No encontrado)**.
-   - Si el `userId` del proyecto es nulo o **no coincide** con el `req.user.id` del usuario autenticado → responde inmediatamente **403 (Acceso denegado)**.
-
-### Capa 2: Aislamiento en el Navegador (`localStorage` por usuario)
-
-Si dos ingenieros distintos usan el mismo computador o navegador (cerrando sesión uno y entrando el otro), sus borradores locales tampoco deben mezclarse.
-
-En `useProjectStorage.ts`, todas las claves guardadas en `localStorage` llevan el prefijo único del usuario (`cctv_u${userId}_...`):
-- `cctv_u<id>_active_project_state_v3` (escena en curso)
-- `cctv_u<id>_active_pov_camera_id_v3` (cámara 3D seleccionada)
-- `cctv_u<id>_project_has_started_v3` (si ya inició el espacio de trabajo)
-- `cctv_u<id>_project_has_unsaved_changes_v3` (si tiene cambios pendientes)
-- `cctv_u<id>_saved_project_id_v3` (ID del proyecto en MySQL que está editando)
-
-De esta forma, cuando cambia el `userId` activo, `useWorkspacePersistence.ts` carga únicamente el espacio de trabajo correspondiente a ese usuario.
+**Cómo funciona ahora (`ShadowUserSyncService` + `PrismaUserRepository`):**
+1. La tabla `usuarios` tiene la columna única e indexada `core_user_id` donde se guarda el `sub` inmutable de `ans-core`.
+2. Cuando el usuario entra, el sistema busca **primero por `core_user_id`**.
+   - Si ya existe y cambió su correo o nombre en `ans-core`, actualiza esos datos localmente **conservando exactamente el mismo `id` interno (`BigInt`) y todos sus proyectos**.
+3. Si no aparece por `core_user_id` pero sí existe un usuario histórico con ese correo y `core_user_id` vacío, **lo vincula automáticamente** guardando su `core_user_id` sin tocar su `id` ni sus proyectos.
+4. Además, la caché en memoria (5 minutos) detecta si el correo o nombre del token cambió y fuerza la actualización inmediata en MySQL.
 
 ---
 
-## 4. ¿Por qué unas cosas se guardan en Base de Datos y otras en Archivos?
+## 3. Control de Versiones Optimista y Privacidad SaaS
 
-### Modelos 3D (`.glb`) y Miniaturas en Disco (`backend-node/uploads/`)
+### ¿Qué pasa si abres el mismo proyecto en dos pestañas o computadores? (`version`, `409` y Modal de Conflicto)
 
-En el simulador se pueden subir objetos 3D personalizados (`.glb`) que llegan a pesar hasta **250 MB**.
-Si intentáramos meter esos archivos dentro de MySQL (convertidos a texto Base64):
-- El tamaño aumentaría un **33% extra** por la codificación Base64.
-- Se saturaría la memoria del servidor y se alcanzarían los límites de paquete de MySQL (`max_allowed_packet`).
-- Cada vez que alguien abriera el catálogo, el navegador tendría que descargar cientos de megabytes solo para mostrar la lista de objetos.
+Cada proyecto en `projects` tiene una columna `version` (que inicia en `1` al crear o duplicar un proyecto y sube `+1` en cada actualización). En la interfaz del frontend, la versión actual (`v1`, `v2`, etc.) se muestra de forma discreta tanto en la cabecera del proyecto (`ProjectHeaderTitle`) como en cada tarjeta de *Mis Proyectos Guardados* (`SavedProjectRowCard`).
 
-**La solución implementada:**
-- **Archivos binarios puros en disco:** `GlbAssetStorageAdapter` guarda los `.glb` directamente en `backend-node/uploads/models/` (validando previamente que los primeros 4 bytes correspondan a la cabecera binaria real `glTF`).
-- **Miniaturas ligeras en disco:** `ThumbnailStorageAdapter` guarda capturas estáticas (`.webp`, `.png`, `.jpg`, máximo 2 MB, validando sus *magic bytes*) en `backend-node/uploads/thumbnails/`.
-- **Entrega rápida con caché:** Express sirve ambas carpetas como archivos estáticos (`/uploads/models` con caché de 7 días y `/uploads/thumbnails` con caché de 30 días).
-- **En MySQL solo vive la dirección:** Las tablas `scene_object_catalog` y `project_scene_objects` guardan únicamente la ruta/URL (`glbUrl` y `thumbnailUrl`), manteniendo la base de datos ligera y rápida.
+- **Bloqueo optimista (`expectedVersion`):** Al guardar o renombrar un proyecto existente en la nube, `ProjectApiClient` envía `expectedVersion`. Dentro de la transacción, MySQL verifica que la versión siga siendo exactamente esa. Si otro dispositivo o pestaña guardó una versión más reciente, el servidor **rechaza la sobrescritura con HTTP `409 Conflict` (`code: "VERSION_CONFLICT"`)**.
+- **Resolución amigable en el Frontend (`VersionConflictModal`):** En lugar de un error técnico genérico, aparece un modal comparando la versión local vs. la versión en la nube con dos salidas directas:
+  1. **"Guardar mis cambios como proyecto nuevo"** (crea una copia independiente con tus ediciones actuales).
+  2. **"Cargar la versión más reciente de la nube"** (reemplaza el borrador local con la versión actualizada tras confirmación explícita).
+- **Duplicación en un clic:** Desde *Mis Proyectos Guardados*, el botón **Duplicar** llama a `POST /api/projects/:id/duplicate` para generar variantes de diseño independientes (que nacen en `v1` y comparten de forma segura el mismo plano en disco).
 
-### Planos Arquitectónicos y Exportación JSON
+### Privacidad ante accesos cruzados (`404` uniforme) y Ventana 3D Desacoplada
 
-- **Planos 2D (`floorPlanDataUrl`):** Se almacenan dentro de la columna `floor_plan_data_url` (`LongText`) de la tabla `projects` (con un límite de transferencia HTTP de `60 MB` configurado en Express). Se decidió mantener el plano dentro del registro del proyecto para que el proyecto sea autocontenido en la base de datos y fácil de respaldar o migrar sin perder la imagen base.
-- **Exportación/Importación `.json`:** El usuario puede descargar su escena como archivo `.json` (`handleExportJson`) para guardarla en su PC o enviarla a un colega. Al importar un `.json` (`loadProjectFromJsonFile`), el sistema limpia el `savedProjectId` (`null`) para que, si el receptor decide guardarlo en la nube, se cree como un proyecto nuevo e independiente bajo su propio usuario, sin intentar sobrescribir el proyecto original de quien lo exportó.
+El aislamiento ocurre en **tres frentes**:
+
+1. **En el Backend (la barrera de seguridad real):**
+   - Todas las rutas de proyectos (`/api/projects`, `/api/projects/:id`, `/api/projects/:id/duplicate`) pasan primero por `requireAuth`, que verifica criptográficamente (RS256) la cookie `ans_access_token` contra `ans-core` para resolver el `req.user.id` real en el servidor. **Nunca se confía en un `userId` enviado por el navegador.**
+   - Al listar (`GET /api/projects`), MySQL filtra estrictamente `where: { userId }`.
+   - Al leer, editar, duplicar o eliminar un proyecto por ID, `ProjectService` verifica quién es el dueño real (`findOwnerById`). Si el proyecto **no existe, no tiene dueño o pertenece a otro usuario**, responde de forma uniforme con **HTTP `404` ("Proyecto no encontrado.")**. Nunca devuelve `403`, evitando confirmar a terceros que un identificador existe en la base de datos.
+
+2. **En el Navegador (`localStorage` anclado al identificador SSO):**
+   - `useProjectStorage.ts` guarda los borradores locales bajo el prefijo inmutable `cctv_sso_${userId}_...` (incluyendo la versión del proyecto guardado `saved_project_version_v3` y manteniendo lectura retrocompatible del prefijo previo `cctv_u${userId}_...`), evitando que dos cuentas en el mismo navegador se crucen o sobrescriban.
+
+3. **En la Ventana 3D Desacoplada (`/detached-3d` y `CrossWindowSyncBus`):**
+   - `CrossWindowSyncBus` abre un canal `BroadcastChannel` y clave de respaldo exclusivos por usuario (`app_workspace_sync_sso_${userId}`), rechazando mensajes de cualquier otra cuenta.
+   - La ventana `/detached-3d` valida su propia sesión SSO con `AuthProvider`. Si el usuario cierra sesión o cambia de cuenta en el Portal SSO (`AuthContext` revalida al enfocar la pestaña y emite `SESSION_CLEARED`), la ventana principal cierra o reinicia su estado y la ventana 3D desacoplada limpia inmediatamente su escena en memoria.
+
+---
+
+## 4. ¿Por qué los planos, modelos 3D y miniaturas se guardan en Archivos y no en Base de Datos?
+
+### Planos Arquitectónicos 2D en Disco (`backend-node/uploads/floorplans/`)
+
+Antes, los planos 2D se guardaban en MySQL como largas cadenas Base64 (`LongText`). A medida que entran más clientes, eso infla la base de datos, consume RAM innecesaria y vuelve lentos los respaldos.
+
+**Cómo funciona ahora (`FloorplanStorageAdapter`):**
+- **Validación binaria real (*magic bytes*):** Al recibir un plano Base64 (`data:image/...`), el adaptador decodifica el binario (máximo `50 MB`) y verifica su firma real de cabecera para aceptar únicamente imágenes válidas **PNG, JPEG o WebP**.
+- **Transición transparente:** El adaptador guarda el archivo físico en `backend-node/uploads/floorplans/` y en MySQL se almacena **solo la ruta corta** (`/uploads/floorplans/nombre-unico.png`). Si al actualizar un proyecto llega esa ruta (o su URL completa), el adaptador la conserva sin reescribir ni duplicar archivos en disco.
+- **Entrega rápida y compatible con Canvas 2D / WebGL 3D (CORS):** Express sirve `/uploads/floorplans` como archivo estático con caché HTTP de 30 días (`immutable`) y cabeceras `Cross-Origin-Resource-Policy: cross-origin` + `Vary: Origin`. En el frontend, tanto el visor 2D (`Canvas2DViewport` / `Canvas2DCaptureHelper`) como la textura del piso en Three.js (`EnvironmentMesh`) cargan las URLs de `/uploads/floorplans/...` usando `crossOrigin = "anonymous"` (a través de `FloorplanAssetUtils.ts`), evitando bloqueos de seguridad (*tainted canvas*) al generar capturas para informes PDF/DOCX.
+- **Limpieza segura con conteo de referencias:** Si un proyecto cambia de plano o se elimina, `ProjectService` consulta en MySQL cuántos proyectos siguen apuntando a esa ruta (`countByFloorPlanUrl`). **Solo borra el archivo del disco si ningún otro proyecto (por ejemplo, una copia duplicada) lo está usando.** Si falla la transacción en MySQL al guardar, también revierte el archivo recién escrito para no dejar basura.
+- **Migración idempotente (`npm run migrate:floorplans`):** El script `migrateFloorplansToDisk.ts` recorre los proyectos históricos en MySQL que todavía tenían planos Base64, los pasa a disco y reemplaza la columna por la ruta corta sin perder ninguna imagen.
+
+### Modelos 3D (`.glb`) y Miniaturas en Disco (`uploads/models/` y `uploads/thumbnails/`)
+
+- **Modelos 3D (`.glb`, hasta `250 MB`):** `GlbAssetStorageAdapter` los guarda como binarios puros en `backend-node/uploads/models/` validando la cabecera `glTF`, evitando el inflado +33% del Base64 y los límites de `max_allowed_packet` en MySQL. Express los sirve con caché de 7 días.
+- **Miniaturas (`.webp`, `.png`, `.jpg`, hasta `2 MB`):** `ThumbnailStorageAdapter` las guarda en `backend-node/uploads/thumbnails/` validando sus *magic bytes*, permitiendo navegar catálogos sin descargar los modelos `.glb` completos. Express las sirve con caché de 30 días.
+
+### Exportación e Importación `.json`
+
+El usuario puede descargar su escena como archivo `.json` (`useProjectExportActions.ts`) para respaldos manuales o compartir plantillas. Si el proyecto activo usa un plano almacenado por URL en `/uploads/floorplans/...`, el exportador descarga esa imagen vía CORS y la incrusta automáticamente como DataURL dentro de la copia exportada (sin alterar el estado en memoria), logrando un archivo `.json` 100% autocontenido. Al importar un `.json`, se limpian el `id`, `version`, `savedProjectId` y `savedProjectVersion` previos para que nazca como un proyecto nuevo bajo la cuenta del usuario actual.
 
 ---
 
 ## 5. El papel exacto de las Cookies y el `localStorage`
 
-Es muy común confundir ambos mecanismos, pero en esta aplicación tienen roles totalmente distintos:
-
-### Cookies (`ans_access_token`) → Seguridad e Identidad
-- **Qué son aquí:** Una cookie `HttpOnly` emitida por el portal SSO (`ans-core`).
-- **Por qué `HttpOnly`:** Significa que **el código JavaScript del navegador no puede leerla ni manipularla**. Esto protege la sesión contra robos mediante scripts maliciosos (ataques XSS).
-- **Cómo actúan:** El navegador la envía automáticamente en segundo plano en cada llamada al servidor gracias a `credentials: "include"` (configurado en `AuthClient.ts` y `CctvApiFacade.ts`). Si la cookie falta, expiró o fue alterada, el backend rechaza la operación con error `401`.
-
-### `localStorage` → Comodidad y Resiliencia (Borrador Local)
-- **Qué es aquí:** Un almacenamiento rápido dentro del navegador del usuario.
-- **Por qué se usa si ya existe MySQL:** Trabajar en un plano 2D/3D implica decenas de movimientos por minuto (mover una cámara, ajustar un muro, cambiar un ángulo). Enviar una petición a MySQL en cada milímetro que mueves el mouse saturaría el servidor.
-- **Cómo actúa:** Mientras trabajas, `useProjectStorage.ts` guarda silenciosamente tu escena en `localStorage` cada **250 milisegundos** (usando *debounce* para no frenar el navegador). Si cierras la pestaña sin querer o se va la luz, al volver verás tu borrador intacto exactamente donde lo dejaste, y el botón de guardado te recordará si tienes cambios pendientes por subir a MySQL (`hasUnsavedChanges`).
+- **Cookies (`ans_access_token` `HttpOnly`):** Son la **llave de identidad y seguridad**. Las emite `ans-core` al iniciar sesión y viajan automáticamente en cada petición con `credentials: "include"`. Al ser `HttpOnly`, JavaScript no puede leerlas ni robarlas (protección contra XSS).
+- **`localStorage`:** Es el **borrador de trabajo rápido en el navegador**. Guarda automáticamente la escena cada `250 ms` (con *debounce*) mientras el ingeniero dibuja, evitando saturar MySQL en cada movimiento del mouse y protegiendo los cambios sin guardar ante cierres accidentales.
 
 ---
 
-## 6. Preparación a futuro: venta a otras empresas (Multi-Tenant)
+## 6. Preparación a futuro: etapa Multi-Tenant (venta a otras empresas)
 
-Gracias a las decisiones anteriores, la aplicación ya resuelve el aislamiento estricto **por usuario** y separa correctamente los datos pesados (archivos en disco) de los datos transaccionales (MySQL).
-
-Cuando se decida dar el paso comercial de **vender el sistema a múltiples empresas externas** bajo una misma instalación en la nube (arquitectura *Multi-Tenant*), el camino natural sobre esta base será:
-
-1. **Agregar una entidad `Company` / `Tenant` (`organizationId`):** Asociar cada `Usuario` y cada `Project` a un `tenant_id` (empresa cliente).
-2. **Filtro obligatorio por empresa en el Backend:** Así como hoy `CctvSimulationFacade` valida `owner.userId === userId`, se añadirá la validación `owner.tenantId === req.user.tenantId` (permitiendo además que un administrador de una empresa vea o colabore en proyectos de su propia empresa, pero **jamás** en los de otra empresa).
-3. **Catálogos aislados o compartidos:** Decidir si el catálogo de cámaras y modelos 3D (`camera_catalog`, `scene_object_catalog`) tendrá una base global compartida para todos los clientes más ítems privados por `tenant_id`.
-4. **Almacenamiento en la nube (S3 / Object Storage):** Para los archivos `.glb` y miniaturas en `uploads/`, los adaptadores (`GlbAssetStorageAdapter` y `ThumbnailStorageAdapter`) ya están aislados tras el patrón *Adapter*, por lo que cambiar el guardado en disco local por un bucket en la nube (como AWS S3 o Cloudflare R2 con carpetas por empresa) requerirá modificar únicamente esos adaptadores sin tocar el resto de la aplicación.
+Con los cambios aplicados, el backend ya cuenta con:
+1. **Identidad inmutable (`core_user_id`)** resistente a cambios de correo.
+2. **Base de datos ligera y rápida** (planos, `.glb` y miniaturas fuera de MySQL, listados solo con conteos).
+3. **Concurrencia segura (`version` + `409 VERSION_CONFLICT`)** y **privacidad SaaS (`404` uniforme)**.
+4. **Semilla Multi-Tenant (`projects.organization_id` indexada):** Lista para que, al activar empresas clientes en `ans-core`, cada proyecto quede agrupado por organización y las reglas de acceso/catálogos puedan aislarse por empresa completa además de por usuario.
+5. **Adaptadores de almacenamiento desacoplados:** `FloorplanStorageAdapter`, `GlbAssetStorageAdapter` y `ThumbnailStorageAdapter` encapsulan la lectura y escritura en disco, facilitando migrar en el futuro a almacenamiento de objetos en la nube (como AWS S3 o Cloudflare R2) tocando únicamente esos adaptadores.

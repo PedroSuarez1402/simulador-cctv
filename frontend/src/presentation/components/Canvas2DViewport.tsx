@@ -28,6 +28,11 @@ import {
   SelectedEntityRef,
   useCanvasDraw,
 } from "@/presentation/hooks/useCanvasDraw";
+import { resolveFloorplanAssetUrl } from "@/infrastructure/floorplan/FloorplanAssetUtils";
+import {
+  renderFullPlanToDataUrl,
+  renderFullPlanToDataUrlAsync,
+} from "./2d-workspace/Canvas2DCaptureHelper";
 import { useDragAndDropHandler } from "./2d-workspace/DragAndDropHandler";
 import { CanvasFloatingToolbar } from "./2d-workspace/CanvasFloatingToolbar";
 import { CanvasLayersPopover } from "./2d-workspace/CanvasLayersPopover";
@@ -37,6 +42,7 @@ export type { ActiveToolMode, SelectedEntityRef };
 
 export interface Canvas2DViewportHandle {
   captureFullPlanDataUrl: () => string | null;
+  captureFullPlanDataUrlAsync: () => Promise<string | null>;
   fitToScreen: () => void;
 }
 
@@ -164,17 +170,31 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
     });
 
     useEffect(() => {
-      if (!scene.floorPlan.dataUrl) {
+      const resolvedUrl = resolveFloorplanAssetUrl(scene.floorPlan.dataUrl);
+      if (!resolvedUrl) {
         bgImageRef.current = null;
         setBgLoadedTick((t) => t + 1);
         return;
       }
+      let cancelled = false;
       const img = new Image();
+      if (!resolvedUrl.startsWith("data:")) {
+        img.crossOrigin = "anonymous";
+      }
       img.onload = () => {
+        if (cancelled) return;
         bgImageRef.current = img;
         setBgLoadedTick((t) => t + 1);
       };
-      img.src = scene.floorPlan.dataUrl;
+      img.onerror = () => {
+        if (cancelled) return;
+        bgImageRef.current = null;
+        setBgLoadedTick((t) => t + 1);
+      };
+      img.src = resolvedUrl;
+      return () => {
+        cancelled = true;
+      };
     }, [scene.floorPlan.dataUrl]);
 
     useEffect(() => {
@@ -230,58 +250,22 @@ export const Canvas2DViewport = forwardRef<Canvas2DViewportHandle, Props>(
       ref,
       () => ({
         fitToScreen,
-        captureFullPlanDataUrl: () => {
-          const pw = scene.floorPlan.widthPx || 1200;
-          const ph = scene.floorPlan.heightPx || 750;
-          const scale = scene.floorPlan.scalePxPerMeter || 25;
-
-          // Calcular bounding box extendido incluyendo todas las cámaras y sus etiquetas flotantes
-          let minX = 0;
-          let minY = 0;
-          let maxX = pw;
-          let maxY = ph;
-
-          for (const cam of scene.cameras) {
-            const cx = cam.xMeters * scale;
-            const cy = cam.yMeters * scale;
-            const estHalfLabelW = Math.max(48, (cam.name.length * 7.5 + 18) * 0.5);
-            minX = Math.min(minX, cx - estHalfLabelW - 14);
-            maxX = Math.max(maxX, cx + estHalfLabelW + 14);
-            minY = Math.min(minY, cy - 38);
-            maxY = Math.max(maxY, cy + 22);
-          }
-
-          // Margen de seguridad (6% del lado mayor, mínimo 56 px) para evitar recortes en el PDF
-          const pad = Math.max(56, Math.round(Math.max(pw, ph) * 0.06));
-          const outW = Math.ceil(maxX - minX + pad * 2);
-          const outH = Math.ceil(maxY - minY + pad * 2);
-
-          const off = document.createElement("canvas");
-          off.width = outW;
-          off.height = outH;
-          const ctx = off.getContext("2d");
-          if (!ctx) return null;
-
-          ctx.fillStyle = "#f8fafc";
-          ctx.fillRect(0, 0, outW, outH);
-
-          renderCompleteScene(
-            ctx,
+        captureFullPlanDataUrl: () =>
+          renderFullPlanToDataUrl(
             scene,
             analyses,
             bgImageRef.current,
-            null,
-            true,
-            1.0,
-            { x: Math.round(pad - minX), y: Math.round(pad - minY) },
-            null,
-            [],
-            DEFAULT_CANVAS_LAYERS,
-            null,
+            renderCompleteScene,
             catalog
-          );
-          return off.toDataURL("image/png");
-        },
+          ),
+        captureFullPlanDataUrlAsync: () =>
+          renderFullPlanToDataUrlAsync(
+            scene,
+            analyses,
+            bgImageRef.current,
+            renderCompleteScene,
+            catalog
+          ),
       }),
       [scene, catalog, analyses, fitToScreen, renderCompleteScene]
     );

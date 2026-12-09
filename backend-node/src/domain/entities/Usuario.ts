@@ -5,6 +5,7 @@
 
 export interface Usuario {
   id: bigint | number;
+  coreUserId: string | null;
   email: string;
   nombre: string;
   fotoUrl: string | null;

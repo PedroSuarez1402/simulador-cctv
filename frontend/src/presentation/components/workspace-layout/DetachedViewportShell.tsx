@@ -3,12 +3,11 @@
 /**
  * Capa de Presentación - Layout: DetachedViewportShell
  * Responsabilidad Única (SRP): Renderizar el visor 3D POV y el perfil de elevación
- * lateral a pantalla completa (100vw x 100vh) dentro de una ventana emergente nativa,
- * solicitando el estado inicial por CrossWindowSyncBus (REQUEST_SYNC) con fallback
- * local y controles de Pantalla Completa y Reacoplamiento.
+ * lateral a pantalla completa dentro de una ventana emergente aislada por usuario SSO,
+ * limpiando el estado en memoria si la sesión se cierra o cambia de cuenta.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, Minimize2, ArrowLeftToLine, Radio } from "lucide-react";
+import { Maximize2, Minimize2, ArrowLeftToLine, Lock, Radio } from "lucide-react";
 import {
   CameraCatalogItem,
   DEFAULT_LOCAL_CATALOG,
@@ -22,41 +21,71 @@ import {
 } from "@/domain/geometry/SceneTransform3D";
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
 import { crossWindowSyncBus } from "@/infrastructure/sync/CrossWindowSyncBus";
+import { useAuth } from "@/presentation/context/AuthContext";
 import { loadSavedProjectFromStorage } from "@/presentation/hooks/useProjectStorage";
 import { useOpticalMath } from "@/presentation/hooks/useOpticalMath";
 import { Viewport3DPov, Viewport3DPovHandle } from "@/presentation/components/Viewport3DPov";
 import { SideElevationCanvas } from "@/presentation/components/SideElevationCanvas";
 import { Button } from "@/presentation/components/ui";
 
+type SyncStatus = "connecting" | "synced" | "standalone" | "session_ended";
+
 export const DetachedViewportShell: React.FC = () => {
+  const { user, isAuthenticated, initializing } = useAuth();
   const viewport3dRef = useRef<Viewport3DPovHandle | null>(null);
   const hasHydratedRef = useRef(false);
 
   const [scene, setScene] = useState<ProjectSceneState>(createEmptyProject);
   const [catalog, setCatalog] = useState<CameraCatalogItem[]>(DEFAULT_LOCAL_CATALOG);
   const [activePovCameraId, setActivePovCameraId] = useState<string | null>(null);
-  const [syncStatus, setSyncStatus] = useState<"connecting" | "synced" | "standalone">(
-    "connecting"
-  );
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Motor óptico puro local (sin peticiones HTTP)
-  const { analyses, activeCamera } = useOpticalMath(scene, activePovCameraId, catalog);
+  const urlUid = useMemo(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("uid");
+  }, []);
 
+  const clearInMemoryWorkspace = useCallback(() => {
+    hasHydratedRef.current = false;
+    crossWindowSyncBus.setScopeUserId(null);
+    setScene(createEmptyProject());
+    setActivePovCameraId(null);
+    setSyncStatus("session_ended");
+  }, []);
+
+  const { analyses, activeCamera } = useOpticalMath(scene, activePovCameraId, catalog);
   const activeAnalysis = useMemo(
     () => (activeCamera ? analyses[activeCamera.id] ?? null : null),
     [activeCamera, analyses]
   );
 
-  // Hidratación inicial por REQUEST_SYNC con timeout de fallback aislado por usuario (?uid=...)
+  // Verificar sesión SSO y suscribirse al canal aislado por usuario
   useEffect(() => {
-    const scopeUid =
-      typeof window !== "undefined"
-        ? new URLSearchParams(window.location.search).get("uid")
-        : null;
-    crossWindowSyncBus.setScopeUserId(scopeUid);
+    if (initializing) return;
+
+    const sessionValidForWindow =
+      isAuthenticated &&
+      Boolean(user?.id) &&
+      (!urlUid || String(user?.id) === String(urlUid));
+
+    if (!sessionValidForWindow || !user?.id) {
+      clearInMemoryWorkspace();
+      return;
+    }
+
+    const activeUserId = user.id;
+    hasHydratedRef.current = false;
+    setSyncStatus("connecting");
+    crossWindowSyncBus.setScopeUserId(activeUserId);
 
     const unsubscribe = crossWindowSyncBus.subscribe((msg) => {
+      if (msg.type === "SESSION_CLEARED") {
+        if (!msg.payload.previousUserId || msg.payload.previousUserId === activeUserId) {
+          clearInMemoryWorkspace();
+        }
+        return;
+      }
       if (msg.type === "SYNC_STATE") {
         hasHydratedRef.current = true;
         crossWindowSyncBus.runWithRemoteSyncGuard(() => {
@@ -89,7 +118,7 @@ export const DetachedViewportShell: React.FC = () => {
 
     const fallbackTimer = window.setTimeout(() => {
       if (hasHydratedRef.current) return;
-      const saved = loadSavedProjectFromStorage(scopeUid);
+      const saved = loadSavedProjectFromStorage(activeUserId);
       crossWindowSyncBus.runWithRemoteSyncGuard(() => {
         if (saved.scene) {
           setScene(saved.scene);
@@ -113,9 +142,8 @@ export const DetachedViewportShell: React.FC = () => {
       window.clearTimeout(fallbackTimer);
       unsubscribe();
     };
-  }, []);
+  }, [initializing, isAuthenticated, user?.id, urlUid, clearInMemoryWorkspace]);
 
-  // Notificar a la ventana principal al cerrar esta ventana emergente
   useEffect(() => {
     const notifyClosed = () => {
       crossWindowSyncBus.publish({ type: "DETACHED_CLOSED" });
@@ -128,11 +156,8 @@ export const DetachedViewportShell: React.FC = () => {
     };
   }, []);
 
-  // Seguimiento de estado nativo de Pantalla Completa
   useEffect(() => {
-    const handleFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
+    const handleFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", handleFsChange);
     return () => document.removeEventListener("fullscreenchange", handleFsChange);
   }, []);
@@ -161,10 +186,7 @@ export const DetachedViewportShell: React.FC = () => {
 
   const handleSelectCamera = useCallback((cameraId: string) => {
     setActivePovCameraId(cameraId);
-    crossWindowSyncBus.publish({
-      type: "SELECT_ACTIVE_CAMERA",
-      payload: { cameraId },
-    });
+    crossWindowSyncBus.publish({ type: "SELECT_ACTIVE_CAMERA", payload: { cameraId } });
   }, []);
 
   const handleUpdateGlobalOffset3D = useCallback((patch: Partial<GlobalOffset3D>) => {
@@ -175,23 +197,36 @@ export const DetachedViewportShell: React.FC = () => {
         ...patch,
       }),
     }));
-    crossWindowSyncBus.publish({
-      type: "PATCH_GLOBAL_OFFSET_3D",
-      payload: patch,
-    });
+    crossWindowSyncBus.publish({ type: "PATCH_GLOBAL_OFFSET_3D", payload: patch });
   }, []);
 
   const handleResetGlobalOffset3D = useCallback(() => {
-    setScene((prev) => ({
-      ...prev,
-      globalOffset3D: { ...ZERO_GLOBAL_OFFSET_3D },
-    }));
+    setScene((prev) => ({ ...prev, globalOffset3D: { ...ZERO_GLOBAL_OFFSET_3D } }));
     crossWindowSyncBus.publish({ type: "RESET_GLOBAL_OFFSET_3D" });
   }, []);
 
+  if (syncStatus === "session_ended") {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center bg-slate-100 p-6 text-center text-slate-800">
+        <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-3">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-600">
+            <Lock className="h-5 w-5" />
+          </div>
+          <h2 className="text-base font-bold text-slate-900">Sesión cerrada o cambiada</h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            La cuenta activa en el portal cambió o cerró sesión. Por seguridad multiusuario, se
+            limpió el visor 3D de esta ventana.
+          </p>
+          <Button type="button" variant="primary" size="sm" onClick={() => window.close()}>
+            Cerrar ventana
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-100 font-sans text-slate-800 antialiased">
-      {/* Cabecera corporativa de la ventana desacoplada */}
       <header className="flex h-11 shrink-0 items-center justify-between gap-3 bg-[#005BAA] px-4 text-white shadow-xs">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="truncate text-xs font-bold tracking-wide uppercase">
@@ -205,16 +240,16 @@ export const DetachedViewportShell: React.FC = () => {
               syncStatus === "synced"
                 ? "bg-emerald-500/20 text-emerald-100"
                 : syncStatus === "standalone"
-                ? "bg-amber-500/25 text-amber-100"
-                : "bg-white/15 text-sky-100"
+                  ? "bg-amber-500/25 text-amber-100"
+                  : "bg-white/15 text-sky-100"
             }`}
           >
             <Radio className="h-3 w-3" />
             {syncStatus === "synced"
               ? "Sincronizado en tiempo real"
               : syncStatus === "standalone"
-              ? "Modo independiente"
-              : "Conectando..."}
+                ? "Modo independiente"
+                : "Conectando..."}
           </span>
         </div>
 
@@ -246,7 +281,6 @@ export const DetachedViewportShell: React.FC = () => {
         </div>
       </header>
 
-      {/* Área 100vw x 100vh apilada verticalmente: 3/4 Visor 3D POV/Global arriba + 1/4 Elevación Lateral abajo */}
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="min-h-0 w-full flex-[3_1_0%] border-b border-slate-200 bg-white">
           <Viewport3DPov

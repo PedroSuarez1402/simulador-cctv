@@ -34,6 +34,7 @@ export interface ExportActionsProps {
   };
   projectName: string;
   isSavedInServer: boolean;
+  projectVersion?: number | null;
   onRenameProject: (newName: string) => void;
   catalogCount: number;
   onOpenCatalog: () => void;
@@ -60,6 +61,7 @@ export interface ExportActionsProps {
 export const ExportActions: React.FC<ExportActionsProps> = ({
   projectName,
   isSavedInServer,
+  projectVersion = null,
   onRenameProject,
   catalogCount,
   onOpenCatalog,
@@ -107,6 +109,7 @@ export const ExportActions: React.FC<ExportActionsProps> = ({
         <ProjectHeaderTitle
           projectName={projectName}
           isSavedInServer={isSavedInServer}
+          projectVersion={projectVersion}
           hasUnsavedChanges={hasUnsavedChanges}
           isSavingProject={isSavingProject}
           onRenameProject={onRenameProject}

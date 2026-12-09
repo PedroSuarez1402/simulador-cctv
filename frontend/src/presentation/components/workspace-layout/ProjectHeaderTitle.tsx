@@ -13,6 +13,7 @@ import { Button, Input } from "@/presentation/components/ui";
 export interface ProjectHeaderTitleProps {
   projectName: string;
   isSavedInServer: boolean;
+  projectVersion?: number | null;
   hasUnsavedChanges: boolean;
   isSavingProject: boolean;
   onRenameProject: (newName: string) => void;
@@ -21,6 +22,7 @@ export interface ProjectHeaderTitleProps {
 export const ProjectHeaderTitle: React.FC<ProjectHeaderTitleProps> = ({
   projectName,
   isSavedInServer,
+  projectVersion = null,
   hasUnsavedChanges,
   isSavingProject,
   onRenameProject,
@@ -106,7 +108,16 @@ export const ProjectHeaderTitle: React.FC<ProjectHeaderTitleProps> = ({
         </Button>
       )}
 
-      {/* Indicador discreto de estado de guardado */}
+      {/* Indicador discreto de versión y estado de guardado */}
+      {isSavedInServer && typeof projectVersion === "number" && projectVersion >= 1 && (
+        <span
+          className="hidden sm:inline-flex items-center rounded-md border border-white/25 bg-white/15 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-sky-50"
+          title={`Versión actual en la nube: v${projectVersion}`}
+        >
+          v{projectVersion}
+        </span>
+      )}
+
       {isSavingProject ? (
         <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2 py-0.5 text-[10.5px] font-medium text-sky-100">
           <span className="h-1.5 w-1.5 rounded-full bg-sky-300 animate-pulse" />

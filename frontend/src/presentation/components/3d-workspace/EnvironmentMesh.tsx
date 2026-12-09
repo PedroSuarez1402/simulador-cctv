@@ -11,6 +11,7 @@ import {
   computeWorldGroupOffset3D,
 } from "@/domain/geometry/SceneTransform3D";
 import { disposeObject3D } from "@/infrastructure/three/ThreeDisposeHelper";
+import { resolveFloorplanAssetUrl } from "@/infrastructure/floorplan/FloorplanAssetUtils";
 
 export interface BuildEnvironmentOptions {
   scene: ProjectSceneState;
@@ -121,9 +122,13 @@ export class EnvironmentMeshBuilder {
       roughness: 0.9,
       metalness: 0.05,
     });
-    if (scene.floorPlan.dataUrl) {
+    const resolvedFloorplanUrl = resolveFloorplanAssetUrl(scene.floorPlan.dataUrl);
+    if (resolvedFloorplanUrl) {
       const texLoader = new THREE.TextureLoader();
-      texLoader.load(scene.floorPlan.dataUrl, (tex) => {
+      if (!resolvedFloorplanUrl.startsWith("data:")) {
+        texLoader.setCrossOrigin("anonymous");
+      }
+      texLoader.load(resolvedFloorplanUrl, (tex) => {
         if (cancelledCheck()) return;
         tex.colorSpace = THREE.SRGBColorSpace;
         groundMat.map = tex;

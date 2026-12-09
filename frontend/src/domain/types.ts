@@ -246,6 +246,8 @@ export interface ProjectSceneState {
 export interface SavedProjectSummary {
   id: string;
   userId: string | null;
+  organizationId?: string | null;
+  version?: number;
   name: string;
   author: string;
   organization: string;
@@ -260,6 +262,8 @@ export interface SavedProjectSummary {
 export interface RemoteCctvProject {
   id: string;
   userId?: string | null;
+  organizationId?: string | null;
+  version?: number;
   name: string;
   author: string;
   organization: string;

@@ -109,6 +109,7 @@ export class PrismaUserRepository {
       if (!existing) {
         existing = {
           id: mockIdCounter++,
+          coreUserId: null,
           email: cleanEmail,
           nombre: resolvedName.slice(0, 150),
           fotoUrl: resolvedPhoto,
@@ -181,15 +182,18 @@ export class PrismaUserRepository {
   }
 
   /**
-   * Sincronización espejo (JIT Shadow Sync) por correo electrónico desde `ans-core`.
-   * Preserva el `id` existente en `usuarios` para mantener intactas las llaves foráneas de proyectos.
+   * Sincronización espejo (JIT Shadow Sync) por `coreUserId` inmutable (`sub` de `ans-core`)
+   * con respaldo de vinculación automática por `email` para usuarios históricos.
+   * Preserva el `id` existente en `usuarios` aunque el correo o nombre cambien en `ans-core`.
    */
   public async upsertShadowSsoUser(input: {
+    coreUserId?: string | null;
     email: string;
     fullName?: string;
     avatarUrl?: string | null;
   }): Promise<Usuario> {
     const cleanEmail = normalizeEmail(input.email);
+    const cleanCoreUserId = input.coreUserId?.trim().slice(0, 64) || null;
     const fallbackName = cleanEmail
       .split("@")[0]
       .replace(/\./g, " ")
@@ -199,15 +203,39 @@ export class PrismaUserRepository {
     const resolvedAvatar = input.avatarUrl ? input.avatarUrl.trim().slice(0, 500) : undefined;
     const now = new Date();
 
-    try {
-      const record = await prisma.usuario.upsert({
-        where: { email: cleanEmail },
-        update: {
-          ultimoAcceso: now,
-          ...(trimmedName ? { nombre: resolvedName } : {}),
-          ...(resolvedAvatar ? { fotoUrl: resolvedAvatar } : {}),
-        },
-        create: {
+    const buildUpdateData = (includeCoreId: boolean, includeEmail: boolean) => ({
+      ultimoAcceso: now,
+      ...(includeCoreId && cleanCoreUserId ? { coreUserId: cleanCoreUserId } : {}),
+      ...(includeEmail ? { email: cleanEmail } : {}),
+      ...(trimmedName ? { nombre: resolvedName } : {}),
+      ...(resolvedAvatar ? { fotoUrl: resolvedAvatar } : {}),
+    });
+
+    const syncInPrisma = async (): Promise<Usuario> => {
+      if (cleanCoreUserId) {
+        const byCore = await prisma.usuario.findUnique({ where: { coreUserId: cleanCoreUserId } });
+        if (byCore) {
+          const updated = await prisma.usuario.update({
+            where: { id: byCore.id },
+            data: buildUpdateData(false, byCore.email !== cleanEmail),
+          });
+          return this.mapToDomain(updated);
+        }
+      }
+
+      const byEmail = await prisma.usuario.findUnique({ where: { email: cleanEmail } });
+      if (byEmail) {
+        const shouldLinkCore = Boolean(cleanCoreUserId && !byEmail.coreUserId);
+        const updated = await prisma.usuario.update({
+          where: { id: byEmail.id },
+          data: buildUpdateData(shouldLinkCore, false),
+        });
+        return this.mapToDomain(updated);
+      }
+
+      const created = await prisma.usuario.create({
+        data: {
+          coreUserId: cleanCoreUserId,
           email: cleanEmail,
           nombre: resolvedName,
           fotoUrl: resolvedAvatar ?? null,
@@ -215,18 +243,38 @@ export class PrismaUserRepository {
           ultimoAcceso: now,
         },
       });
+      return this.mapToDomain(created);
+    };
 
-      const domainUser = this.mapToDomain(record);
-      inMemoryUsers.set(cleanEmail, domainUser);
+    try {
+      let domainUser: Usuario;
+      try {
+        domainUser = await syncInPrisma();
+      } catch (err) {
+        const code = typeof err === "object" && err !== null && "code" in err ? String((err as { code?: unknown }).code) : "";
+        if (code === "P2002") {
+          domainUser = await syncInPrisma();
+        } else {
+          throw err;
+        }
+      }
+      inMemoryUsers.set(domainUser.email, domainUser);
       return domainUser;
     } catch {
       console.warn(
         `[PrismaUserRepository] MySQL offline durante upsertShadowSsoUser (${cleanEmail}). Usando memoria.`
       );
-      let existing = inMemoryUsers.get(cleanEmail);
+      let existing: Usuario | undefined;
+      if (cleanCoreUserId) {
+        for (const u of inMemoryUsers.values()) {
+          if (u.coreUserId === cleanCoreUserId) { existing = u; break; }
+        }
+      }
+      if (!existing) existing = inMemoryUsers.get(cleanEmail);
       if (!existing) {
         existing = {
           id: mockIdCounter++,
+          coreUserId: cleanCoreUserId,
           email: cleanEmail,
           nombre: resolvedName,
           fotoUrl: resolvedAvatar ?? null,
@@ -239,6 +287,11 @@ export class PrismaUserRepository {
           updatedAt: now,
         };
       } else {
+        if (existing.email !== cleanEmail) {
+          inMemoryUsers.delete(existing.email);
+          existing.email = cleanEmail;
+        }
+        if (cleanCoreUserId && !existing.coreUserId) existing.coreUserId = cleanCoreUserId;
         if (trimmedName) existing.nombre = resolvedName;
         if (resolvedAvatar) existing.fotoUrl = resolvedAvatar;
         existing.ultimoAcceso = now;
@@ -251,6 +304,7 @@ export class PrismaUserRepository {
 
   private mapToDomain(record: {
     id: bigint;
+    coreUserId?: string | null;
     email: string;
     nombre: string;
     fotoUrl: string | null;
@@ -264,6 +318,7 @@ export class PrismaUserRepository {
   }): Usuario {
     return {
       id: record.id,
+      coreUserId: record.coreUserId ?? null,
       email: record.email,
       nombre: record.nombre,
       fotoUrl: record.fotoUrl,

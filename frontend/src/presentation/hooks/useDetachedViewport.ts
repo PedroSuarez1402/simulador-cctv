@@ -4,7 +4,7 @@
  * del visor 3D mediante useSyncExternalStore, monitoreando pagehide, beforeunload,
  * polling de popupRef.closed y mensajes del bus entre ventanas.
  */
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { withBasePath } from "@/infrastructure/config/appPaths";
 import { openDetachedAppWindow } from "@/infrastructure/sync/DetachedWindowManager";
 import { crossWindowSyncBus } from "@/infrastructure/sync/CrossWindowSyncBus";
@@ -116,6 +116,14 @@ export function useDetachedViewport(
     getSnapshot,
     getServerSnapshot
   );
+  const prevUserIdRef = useRef<string | number | null | undefined>(userId);
+
+  useEffect(() => {
+    if (prevUserIdRef.current !== userId) {
+      prevUserIdRef.current = userId;
+      markReattached(true);
+    }
+  }, [userId]);
 
   // Escuchar señales de cierre o reacoplamiento emitidas desde la ventana secundaria
   useEffect(() => {

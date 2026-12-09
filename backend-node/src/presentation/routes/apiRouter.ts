@@ -112,6 +112,12 @@ export function createApiRouter(facade = new CctvSimulationFacade()): Router {
   router.get("/projects", requireAuth, requireModuleAccess, projectController.list);
   router.get("/projects/:id", requireAuth, requireModuleAccess, projectController.getById);
   router.post("/projects", requireAuth, requireModuleAccess, projectController.create);
+  router.post(
+    "/projects/:id/duplicate",
+    requireAuth,
+    requireModuleAccess,
+    projectController.duplicate
+  );
   router.put("/projects/:id", requireAuth, requireModuleAccess, projectController.update);
   router.delete("/projects/:id", requireAuth, requireModuleAccess, projectController.delete);
 

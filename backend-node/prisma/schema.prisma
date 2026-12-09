@@ -9,6 +9,7 @@ generator client {
 
 model Usuario {
   id           BigInt    @id @default(autoincrement())
+  coreUserId   String?   @unique @map("core_user_id") @db.VarChar(64)
   email        String    @unique @db.VarChar(191)
   nombre       String    @db.VarChar(150)
   fotoUrl      String?   @map("foto_url") @db.VarChar(500)
@@ -93,6 +94,8 @@ model SceneObjectCatalog {
 model Project {
   id                       String   @id @db.VarChar(64)
   userId                   BigInt?  @map("user_id")
+  organizationId           String?  @map("organization_id") @db.VarChar(64)
+  version                  Int      @default(1)
   name                     String   @db.VarChar(150)
   author                   String?  @db.VarChar(120)
   organization             String?  @db.VarChar(150)
@@ -112,6 +115,7 @@ model Project {
   walls   ProjectWall[]
   objects ProjectSceneObject[]
 
+  @@index([organizationId], map: "projects_organization_id_idx")
   @@map("projects")
 }
 

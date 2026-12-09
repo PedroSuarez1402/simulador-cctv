@@ -28,12 +28,7 @@ import { WorkspaceLeftSidebar } from "./workspace-layout/WorkspaceLeftSidebar";
 import { ScaleCalibrationModal } from "./workspace-layout/ScaleCalibrationModal";
 import { WorkspaceRightSidebar } from "./workspace-layout/WorkspaceRightSidebar";
 import { WorkspaceToast } from "./workspace-layout/WorkspaceToast";
-import { ProjectStartupModal } from "./workspace-layout/ProjectStartupModal";
-import { SavedProjectsModal } from "./workspace-layout/SavedProjectsModal";
-import { SaveProjectModal } from "./workspace-layout/SaveProjectModal";
-import { UnsavedChangesModal } from "./workspace-layout/UnsavedChangesModal";
-import { CatalogManagerModal } from "./CatalogManagerModal";
-import { NvrSizingModal } from "./nvr-sizing/NvrSizingModal";
+import { WorkspaceModals } from "./workspace-layout/WorkspaceModals";
 
 export function SimulatorWorkspace() {
   const router = useRouter();
@@ -147,6 +142,7 @@ export function SimulatorWorkspace() {
         backendHealth={persistence.backendHealth}
         projectName={workspaceState.scene.projectName}
         isSavedInServer={Boolean(persistence.savedProjectId)}
+        projectVersion={persistence.savedProjectVersion}
         onRenameProject={persistence.handleInlineRenameProject}
         catalogCount={persistence.catalog.length}
         onOpenCatalog={handleNavigateToCatalog}
@@ -332,77 +328,14 @@ export function SimulatorWorkspace() {
       </div>
 
       {/* Modales de Ciclo de Vida y Persistencia */}
-      <SaveProjectModal
-        isOpen={persistence.isSaveProjectModalOpen}
-        mode={persistence.saveProjectModalMode}
-        initialName={workspaceState.scene.projectName}
-        initialNotes={workspaceState.scene.notes}
-        authorName={user?.nombre || workspaceState.scene.author}
-        cameraCount={workspaceState.scene.cameras.length}
-        wallCount={workspaceState.scene.walls.length}
-        isSaving={persistence.isSavingProject}
-        onConfirm={persistence.handleConfirmSaveModal}
-        onCancel={persistence.closeSaveProjectModal}
-      />
-
-      <ProjectStartupModal
-        isOpen={persistence.isStartupModalOpen}
-        onSelectClean={persistence.handleSelectCleanProject}
-        onSelectDemo={persistence.handleSelectDemoProject}
-        onOpenSavedProjects={persistence.handleOpenSavedProjectsFromStartup}
-        savedProject={persistence.savedProjectAvailable}
-        onSelectResume={
-          persistence.savedProjectAvailable ? persistence.handleResumeSavedProject : undefined
-        }
-        onImportFloorplanFile={persistence.handleStartupFloorplanFile}
-        canDismiss={persistence.isProjectStarted}
-        onDismiss={() => persistence.setIsStartupModalOpen(false)}
-      />
-
-      <SavedProjectsModal
-        isOpen={persistence.isSavedProjectsModalOpen}
-        activeProjectId={persistence.savedProjectId}
-        onClose={() => persistence.setIsSavedProjectsModalOpen(false)}
-        onOpenProject={persistence.handleOpenSavedProjectFromServer}
-        onProjectDeleted={persistence.handleSavedProjectDeleted}
-      />
-
-      <CatalogManagerModal
-        isOpen={persistence.isCatalogOpen}
-        catalog={persistence.catalog}
+      <WorkspaceModals
+        user={user}
+        scene={workspaceState.scene}
         canManageCameras={canManageCameras}
-        onClose={() => persistence.setIsCatalogOpen(false)}
-        onSaveItem={persistence.handleSaveCatalogItem}
-        onDeleteItem={persistence.handleDeleteCatalogItem}
-        onImportCsv={persistence.handleImportCatalogCsv}
-      />
-
-      <UnsavedChangesModal
-        isOpen={persistence.pendingGuardedAction !== null && !persistence.isSaveProjectModalOpen}
-        projectName={workspaceState.scene.projectName}
-        actionDescription={
-          persistence.pendingGuardedAction?.kind === "import_json"
-            ? `Cargar proyecto '${persistence.pendingGuardedAction.file.name}'`
-            : persistence.pendingGuardedAction?.kind === "load_demo"
-              ? "Cargar maqueta de ejemplo"
-              : persistence.pendingGuardedAction?.kind === "open_saved_projects"
-                ? "Abrir Mis Proyectos Guardados"
-                : "Iniciar un nuevo proyecto"
-        }
-        isSaving={persistence.isSavingProject}
-        onSaveAndContinue={persistence.handleSaveAndContinue}
-        onDiscardAndContinue={persistence.handleDiscardAndContinue}
-        onCancel={persistence.handleCancelGuardedAction}
-      />
-
-      <NvrSizingModal
-        isOpen={isNvrSizingOpen}
-        projectName={workspaceState.scene.projectName}
-        cameras={workspaceState.scene.cameras}
-        catalog={persistence.catalog}
-        config={workspaceState.scene.nvrSizingConfig}
-        onChangeConfig={workspaceState.handleUpdateNvrSizingConfig}
-        onClose={() => setIsNvrSizingOpen(false)}
+        isNvrSizingOpen={isNvrSizingOpen}
+        onCloseNvrSizing={() => setIsNvrSizingOpen(false)}
+        onUpdateNvrSizingConfig={workspaceState.handleUpdateNvrSizingConfig}
+        persistence={persistence}
       />
 
       <WorkspaceToast message={toast} />

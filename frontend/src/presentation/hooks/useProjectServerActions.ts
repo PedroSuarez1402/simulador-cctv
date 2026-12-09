@@ -1,8 +1,8 @@
 /**
  * Capa de Presentación: Custom Hook useProjectServerActions
- * Responsabilidad Única (SRP): Gestionar el guardado remoto en MySQL (`SaveProjectModal`
- * para proyectos nuevos o "Guardar como..."), renombrado inline, carga/eliminación de
- * proyectos del servidor y exportación/importación de informes PDF/DOCX y JSON.
+ * Responsabilidad Única (SRP): Gestionar el guardado remoto en MySQL (`SaveProjectModal`),
+ * renombrado inline, control de versiones optimista (`expectedVersion` + modal `409`),
+ * acciones protegidas por cambios sin guardar y delegación de exportación a `useProjectExportActions`.
  */
 import React, { useCallback, useState } from "react";
 import {
@@ -11,17 +11,23 @@ import {
   ProjectSceneState,
   SceneObjectCatalogItem,
 } from "@/domain/types";
-import { buildProjectLprReportSummary } from "@/domain/optics/LprAnalysisEngine";
-import { calculateNvrSizing } from "@/domain/sizing/NvrSizingCalculator";
-import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
-import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
 import {
-  saveProjectToStorage,
+  CctvApiFacade,
+  ProjectVersionConflictError,
+} from "@/infrastructure/api/CctvApiFacade";
+import {
   saveRemoteProjectIdToStorage,
+  saveRemoteProjectVersionToStorage,
   saveUnsavedChangesFlag,
 } from "@/presentation/hooks/useProjectStorage";
+import {
+  isPlaceholderAuthor,
+  useProjectExportActions,
+} from "@/presentation/hooks/useProjectExportActions";
 import { Canvas2DViewportHandle } from "@/presentation/components/Canvas2DViewport";
 import { Viewport3DPovHandle } from "@/presentation/components/Viewport3DPov";
+
+export { isPlaceholderAuthor };
 
 export type PendingGuardedAction =
   | { kind: "new_project" }
@@ -29,8 +35,12 @@ export type PendingGuardedAction =
   | { kind: "open_saved_projects" }
   | { kind: "import_json"; file: File };
 
-export const isPlaceholderAuthor = (val?: string | null): boolean =>
-  !val || !val.trim() || /^ingenier[ií]a\s+cctv$/i.test(val.trim());
+export interface VersionConflictState {
+  projectId: string;
+  projectName: string;
+  currentVersion: number;
+  expectedVersion: number;
+}
 
 export interface UseProjectServerActionsOptions {
   userId: string | number | null | undefined;
@@ -39,12 +49,15 @@ export interface UseProjectServerActionsOptions {
   setScene: React.Dispatch<React.SetStateAction<ProjectSceneState>>;
   savedProjectId: string | null;
   setSavedProjectId: (id: string | null) => void;
+  savedProjectVersion: number | null;
+  setSavedProjectVersion: (version: number | null) => void;
   hasUnsavedChanges: boolean;
   setHasUnsavedChanges: React.Dispatch<React.SetStateAction<boolean>>;
   setIsProjectStarted: (started: boolean) => void;
   setIsStartupModalOpen: (open: boolean) => void;
   setIsSavedProjectsModalOpen: (open: boolean) => void;
   onSelectDemoProjectImmediate: () => void;
+  onReloadProjectFromServer: (projectId: string) => Promise<boolean>;
   catalog?: CameraCatalogItem[];
   objectsCatalog?: SceneObjectCatalogItem[];
   activeAnalyses: Record<string, CameraAnalysisResult>;
@@ -70,12 +83,15 @@ export function useProjectServerActions({
   setScene,
   savedProjectId,
   setSavedProjectId,
+  savedProjectVersion,
+  setSavedProjectVersion,
   hasUnsavedChanges,
   setHasUnsavedChanges,
   setIsProjectStarted,
   setIsStartupModalOpen,
   setIsSavedProjectsModalOpen,
   onSelectDemoProjectImmediate,
+  onReloadProjectFromServer,
   catalog,
   objectsCatalog,
   activeAnalyses,
@@ -95,10 +111,35 @@ export function useProjectServerActions({
   const [pendingGuardedAction, setPendingGuardedAction] = useState<PendingGuardedAction | null>(
     null
   );
-  const [exportingFormat, setExportingFormat] = useState<"pdf" | "docx" | null>(null);
+  const [versionConflict, setVersionConflict] = useState<VersionConflictState | null>(null);
+
+  const exportActions = useProjectExportActions({
+    userId,
+    resolvedAuthor,
+    scene,
+    hasUnsavedChanges,
+    setSavedProjectId,
+    setSavedProjectVersion,
+    setHasUnsavedChanges,
+    setIsProjectStarted,
+    setIsStartupModalOpen,
+    onRequestImportConfirm: (file) => setPendingGuardedAction({ kind: "import_json", file }),
+    catalog,
+    objectsCatalog,
+    activeAnalyses,
+    clientAnalyses,
+    canvas2dRef,
+    viewport3dRef,
+    onLoadScene,
+    notifyToast,
+  });
 
   const persistSceneToMysql = useCallback(
-    async (targetScene: ProjectSceneState, targetId?: string | null): Promise<boolean> => {
+    async (
+      targetScene: ProjectSceneState,
+      targetId?: string | null,
+      targetExpectedVersion?: number | null
+    ): Promise<boolean> => {
       try {
         setIsSavingProject(true);
         const sceneWithAuthor: ProjectSceneState = {
@@ -107,68 +148,52 @@ export function useProjectServerActions({
         };
         const saved = await CctvApiFacade.saveProjectToServer(
           sceneWithAuthor,
-          targetId ?? undefined
+          targetId ?? undefined,
+          targetExpectedVersion ?? undefined
         );
         setScene((prev) => ({
           ...prev,
           projectName: saved.name,
           author: saved.author || sceneWithAuthor.author,
           notes: sceneWithAuthor.notes,
+          floorPlan: saved.floorPlanDataUrl
+            ? { ...prev.floorPlan, dataUrl: saved.floorPlanDataUrl }
+            : prev.floorPlan,
         }));
         setSavedProjectId(saved.id);
+        setSavedProjectVersion(saved.version);
         saveRemoteProjectIdToStorage(userId, saved.id);
+        saveRemoteProjectVersionToStorage(userId, saved.version);
         setHasUnsavedChanges(false);
         saveUnsavedChangesFlag(userId, false);
-        notifyToast(`Proyecto '${saved.name}' guardado correctamente en MySQL.`);
+        setVersionConflict(null);
+        notifyToast(`Proyecto '${saved.name}' (v${saved.version}) guardado en MySQL.`);
         return true;
       } catch (err) {
+        if (err instanceof ProjectVersionConflictError && targetId) {
+          setIsSaveProjectModalOpen(false);
+          setVersionConflict({
+            projectId: targetId,
+            projectName: targetScene.projectName,
+            currentVersion: err.currentVersion,
+            expectedVersion: err.expectedVersion,
+          });
+          return false;
+        }
         notifyToast(`Error al guardar: ${err instanceof Error ? err.message : String(err)}`);
         return false;
       } finally {
         setIsSavingProject(false);
       }
     },
-    [userId, resolvedAuthor, setScene, setSavedProjectId, setHasUnsavedChanges, notifyToast]
-  );
-
-  const loadProjectFromJsonFile = useCallback(
-    (file: File) => {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        try {
-          const parsed = JSON.parse(ev.target?.result as string) as ProjectSceneState;
-          if (parsed && Array.isArray(parsed.cameras) && Array.isArray(parsed.walls)) {
-            parsed.globalOffset3D = normalizeGlobalOffset3D(parsed.globalOffset3D);
-            if (isPlaceholderAuthor(parsed.author)) parsed.author = resolvedAuthor;
-            const camId = parsed.cameras[0]?.id ?? null;
-            onLoadScene(parsed, camId, true);
-            setSavedProjectId(null);
-            saveRemoteProjectIdToStorage(userId, null);
-            setHasUnsavedChanges(false);
-            setIsProjectStarted(true);
-            setIsStartupModalOpen(false);
-            saveProjectToStorage(userId, parsed, camId, false);
-            notifyToast("Proyecto cargado exitosamente.");
-            setTimeout(() => canvas2dRef.current?.fitToScreen(), 80);
-          } else {
-            notifyToast("El archivo JSON no tiene una estructura de proyecto válida.");
-          }
-        } catch {
-          notifyToast("El archivo JSON no es válido.");
-        }
-      };
-      reader.readAsText(file);
-    },
     [
       userId,
       resolvedAuthor,
-      onLoadScene,
+      setScene,
       setSavedProjectId,
+      setSavedProjectVersion,
       setHasUnsavedChanges,
-      setIsProjectStarted,
-      setIsStartupModalOpen,
       notifyToast,
-      canvas2dRef,
     ]
   );
 
@@ -177,13 +202,13 @@ export function useProjectServerActions({
       if (action.kind === "new_project") setIsStartupModalOpen(true);
       else if (action.kind === "load_demo") onSelectDemoProjectImmediate();
       else if (action.kind === "open_saved_projects") setIsSavedProjectsModalOpen(true);
-      else if (action.kind === "import_json") loadProjectFromJsonFile(action.file);
+      else if (action.kind === "import_json") exportActions.loadProjectFromJsonFile(action.file);
     },
     [
       setIsStartupModalOpen,
       onSelectDemoProjectImmediate,
       setIsSavedProjectsModalOpen,
-      loadProjectFromJsonFile,
+      exportActions,
     ]
   );
 
@@ -194,8 +219,8 @@ export function useProjectServerActions({
       setIsSaveProjectModalOpen(true);
       return false;
     }
-    return persistSceneToMysql(scene, savedProjectId);
-  }, [savedProjectId, scene, persistSceneToMysql]);
+    return persistSceneToMysql(scene, savedProjectId, savedProjectVersion);
+  }, [savedProjectId, savedProjectVersion, scene, persistSceneToMysql]);
 
   const handleRequestSaveAs = useCallback(() => {
     setSaveProjectModalMode("save_as");
@@ -213,10 +238,21 @@ export function useProjectServerActions({
         return draft;
       });
       if (wasCleanSaved && savedProjectId) {
-        await persistSceneToMysql({ ...scene, projectName: cleanName }, savedProjectId);
+        await persistSceneToMysql(
+          { ...scene, projectName: cleanName },
+          savedProjectId,
+          savedProjectVersion
+        );
       }
     },
-    [scene, savedProjectId, hasUnsavedChanges, applyMutation, persistSceneToMysql]
+    [
+      scene,
+      savedProjectId,
+      savedProjectVersion,
+      hasUnsavedChanges,
+      applyMutation,
+      persistSceneToMysql,
+    ]
   );
 
   const handleConfirmSaveModal = useCallback(
@@ -227,8 +263,10 @@ export function useProjectServerActions({
         notes,
         author: isPlaceholderAuthor(scene.author) ? resolvedAuthor : scene.author,
       };
-      const targetId = saveProjectModalMode === "save_as" ? null : savedProjectId;
-      const ok = await persistSceneToMysql(nextScene, targetId);
+      const isSaveAs = saveProjectModalMode === "save_as";
+      const targetId = isSaveAs ? null : savedProjectId;
+      const targetExpectedVersion = isSaveAs ? null : savedProjectVersion;
+      const ok = await persistSceneToMysql(nextScene, targetId, targetExpectedVersion);
       if (!ok) return;
 
       setIsSaveProjectModalOpen(false);
@@ -244,6 +282,7 @@ export function useProjectServerActions({
       resolvedAuthor,
       saveProjectModalMode,
       savedProjectId,
+      savedProjectVersion,
       persistSceneToMysql,
       resumeGuardedAfterModal,
       pendingGuardedAction,
@@ -259,12 +298,19 @@ export function useProjectServerActions({
       setIsSaveProjectModalOpen(true);
       return;
     }
-    const savedOk = await persistSceneToMysql(scene, savedProjectId);
+    const savedOk = await persistSceneToMysql(scene, savedProjectId, savedProjectVersion);
     if (!savedOk) return;
     const actionToRun = pendingGuardedAction;
     setPendingGuardedAction(null);
     executeGuardedAction(actionToRun);
-  }, [pendingGuardedAction, savedProjectId, persistSceneToMysql, scene, executeGuardedAction]);
+  }, [
+    pendingGuardedAction,
+    savedProjectId,
+    savedProjectVersion,
+    persistSceneToMysql,
+    scene,
+    executeGuardedAction,
+  ]);
 
   const handleDiscardAndContinue = useCallback(() => {
     if (!pendingGuardedAction) return;
@@ -275,85 +321,22 @@ export function useProjectServerActions({
     executeGuardedAction(actionToRun);
   }, [userId, pendingGuardedAction, setHasUnsavedChanges, executeGuardedAction]);
 
-  const handleExportReport = useCallback(
-    async (format: "pdf" | "docx") => {
-      try {
-        setExportingFormat(format);
-        notifyToast(
-          `Capturando plano 2D general y vistas 3D POV de ${scene.cameras.length} cámaras para informe ${format.toUpperCase()}...`
-        );
-        const plan2dDataUrl = canvas2dRef.current?.captureFullPlanDataUrl() ?? null;
-        const povMap = (await viewport3dRef.current?.captureAllCameraPovs()) ?? {};
-        const reportScene: ProjectSceneState = {
-          ...scene,
-          author: isPlaceholderAuthor(scene.author) ? resolvedAuthor : scene.author,
-        };
-        const nvrSizing = calculateNvrSizing(
-          reportScene.cameras,
-          reportScene.nvrSizingConfig,
-          catalog
-        );
-        const lprValidations = buildProjectLprReportSummary(
-          reportScene,
-          catalog,
-          objectsCatalog
-        );
-        await CctvApiFacade.downloadEngineeringReport({
-          format,
-          scene: reportScene,
-          plan2dDataUrl,
-          cameraPayloads: reportScene.cameras.map((cam) => ({
-            camera: cam,
-            analysis: activeAnalyses[cam.id] ?? clientAnalyses[cam.id],
-            povSnapshotDataUrl: povMap[cam.id] ?? null,
-          })),
-          nvrSizing,
-          lprValidations,
-        });
-        notifyToast(`Informe ${format.toUpperCase()} descargado con éxito.`);
-      } catch (err) {
-        notifyToast(`Error generando informe: ${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        setExportingFormat(null);
-      }
-    },
-    [
-      scene,
-      resolvedAuthor,
-      catalog,
-      objectsCatalog,
-      canvas2dRef,
-      viewport3dRef,
-      activeAnalyses,
-      clientAnalyses,
-      notifyToast,
-    ]
-  );
+  const handleResolveConflictSaveAsCopy = useCallback(() => {
+    setVersionConflict(null);
+    setSaveProjectModalMode("save_as");
+    setResumeGuardedAfterModal(Boolean(pendingGuardedAction));
+    setIsSaveProjectModalOpen(true);
+  }, [pendingGuardedAction]);
 
-  const handleExportJson = useCallback(() => {
-    const blob = new Blob([JSON.stringify(scene, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${scene.projectName.toLowerCase().replace(/\s+/g, "_") || "proyecto_cctv"}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    notifyToast("Proyecto descargado en formato JSON.");
-  }, [scene, notifyToast]);
-
-  const handleImportJson = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      e.target.value = "";
-      if (!file) return;
-      if (hasUnsavedChanges) {
-        setPendingGuardedAction({ kind: "import_json", file });
-        return;
-      }
-      loadProjectFromJsonFile(file);
-    },
-    [hasUnsavedChanges, loadProjectFromJsonFile]
-  );
+  const handleResolveConflictLoadLatest = useCallback(async () => {
+    if (!versionConflict) return;
+    const targetId = versionConflict.projectId;
+    const loaded = await onReloadProjectFromServer(targetId);
+    if (loaded) {
+      setVersionConflict(null);
+      setPendingGuardedAction(null);
+    }
+  }, [versionConflict, onReloadProjectFromServer]);
 
   return {
     isSavingProject,
@@ -365,7 +348,11 @@ export function useProjectServerActions({
     },
     pendingGuardedAction,
     setPendingGuardedAction,
-    exportingFormat,
+    versionConflict,
+    handleDismissVersionConflict: () => setVersionConflict(null),
+    handleResolveConflictSaveAsCopy,
+    handleResolveConflictLoadLatest,
+    exportingFormat: exportActions.exportingFormat,
     handleSaveProject,
     handleRequestSaveAs,
     handleInlineRenameProject,
@@ -373,8 +360,8 @@ export function useProjectServerActions({
     handleSaveAndContinue,
     handleDiscardAndContinue,
     handleCancelGuardedAction: () => setPendingGuardedAction(null),
-    handleExportReport,
-    handleExportJson,
-    handleImportJson,
+    handleExportReport: exportActions.handleExportReport,
+    handleExportJson: exportActions.handleExportJson,
+    handleImportJson: exportActions.handleImportJson,
   };
 }

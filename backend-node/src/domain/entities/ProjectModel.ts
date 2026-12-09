@@ -106,6 +106,8 @@ export interface GlobalOffset3D {
 export interface ProjectSummary {
   id: string;
   userId: string | null;
+  organizationId: string | null;
+  version: number;
   name: string;
   author: string;
   organization: string;
@@ -120,6 +122,8 @@ export interface ProjectSummary {
 export interface CctvProject {
   id: string;
   userId?: string | null;
+  organizationId?: string | null;
+  version: number;
   name: string;
   author: string;
   organization: string;
@@ -131,3 +135,9 @@ export interface CctvProject {
   objects: PlacedSceneObject[];
   updatedAt: string;
 }
+
+export type ProjectSaveInput = Omit<CctvProject, "id" | "updatedAt" | "version"> & {
+  id?: string;
+  version?: number;
+  expectedVersion?: number;
+};

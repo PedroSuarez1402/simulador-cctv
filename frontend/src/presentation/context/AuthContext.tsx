@@ -11,6 +11,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { AuthUser } from "@/domain/authTypes";
@@ -19,6 +20,7 @@ import {
   clearStoredAuthToken,
 } from "@/infrastructure/auth/authClient";
 import { getSuitePortalUrl } from "@/infrastructure/config/appPaths";
+import { crossWindowSyncBus } from "@/infrastructure/sync/CrossWindowSyncBus";
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -55,15 +57,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState<boolean>(false);
+  const currentUserIdRef = useRef<string | null>(null);
+  const lastFocusRefreshRef = useRef<number>(0);
+
+  useEffect(() => {
+    currentUserIdRef.current = user?.id ?? null;
+  }, [user?.id]);
 
   const refreshSession = useCallback(async () => {
+    const prevUserId = currentUserIdRef.current;
     try {
       const session = await AuthClient.fetchSession();
+      if (prevUserId && prevUserId !== session.user.id) {
+        crossWindowSyncBus.broadcastSessionCleared(prevUserId);
+      }
+      crossWindowSyncBus.setScopeUserId(session.user.id);
       setUser(session.user);
       setPermissions(session.permissions);
       setIsAuthenticated(true);
       setAuthError(null);
     } catch {
+      if (prevUserId) {
+        crossWindowSyncBus.broadcastSessionCleared(prevUserId);
+      }
+      crossWindowSyncBus.setScopeUserId(null);
       setUser(null);
       setPermissions([]);
       setIsAuthenticated(false);
@@ -77,12 +94,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const session = await AuthClient.fetchSession();
         if (!isMounted) return;
+        crossWindowSyncBus.setScopeUserId(session.user.id);
         setUser(session.user);
         setPermissions(session.permissions);
         setIsAuthenticated(true);
         setAuthError(null);
       } catch {
         if (!isMounted) return;
+        crossWindowSyncBus.setScopeUserId(null);
         setUser(null);
         setPermissions([]);
         setIsAuthenticated(false);
@@ -95,10 +114,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     void initAuth();
 
+    const handleRevalidateOnFocus = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastFocusRefreshRef.current < 3000) return;
+      lastFocusRefreshRef.current = now;
+      void refreshSession();
+    };
+
+    window.addEventListener("focus", handleRevalidateOnFocus);
+    document.addEventListener("visibilitychange", handleRevalidateOnFocus);
+
     return () => {
       isMounted = false;
+      window.removeEventListener("focus", handleRevalidateOnFocus);
+      document.removeEventListener("visibilitychange", handleRevalidateOnFocus);
     };
-  }, []);
+  }, [refreshSession]);
 
   const hasPermission = useCallback(
     (permission: string): boolean => permissions.includes(permission),
@@ -138,6 +172,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {
+    const outgoingUserId = currentUserIdRef.current;
+    crossWindowSyncBus.broadcastSessionCleared(outgoingUserId);
+    crossWindowSyncBus.setScopeUserId(null);
     try {
       await AuthClient.logout();
     } catch {

@@ -23,15 +23,20 @@ export class ShadowUserSyncService {
   constructor(private readonly userRepo = new PrismaUserRepository()) {}
 
   public async resolveLocalUser(input: {
+    coreUserId?: string;
     email: string;
     fullName?: string;
     avatarUrl?: string | null;
   }): Promise<{ id: bigint; email: string; nombre: string }> {
     const cleanEmail = normalizeEmail(input.email);
+    const cleanCoreUserId = input.coreUserId?.trim().slice(0, 64) || "";
+    const trimmedName = input.fullName?.trim();
+    const cacheKey = cleanCoreUserId ? `core:${cleanCoreUserId}` : `email:${cleanEmail}`;
     const now = Date.now();
-    const cached = this.cache.get(cleanEmail);
+    const cached = this.cache.get(cacheKey);
 
-    if (cached && cached.expiresAt > now) {
+    const nameMatches = !trimmedName || cached?.nombre === trimmedName;
+    if (cached && cached.expiresAt > now && cached.email === cleanEmail && nameMatches) {
       return {
         id: cached.id,
         email: cached.email,
@@ -39,7 +44,7 @@ export class ShadowUserSyncService {
       };
     }
 
-    const pending = this.inFlight.get(cleanEmail);
+    const pending = this.inFlight.get(cacheKey);
     if (pending) {
       const resolved = await pending;
       return { id: resolved.id, email: resolved.email, nombre: resolved.nombre };
@@ -47,6 +52,7 @@ export class ShadowUserSyncService {
 
     const syncPromise = this.userRepo
       .upsertShadowSsoUser({
+        coreUserId: cleanCoreUserId || null,
         email: cleanEmail,
         fullName: input.fullName,
         avatarUrl: input.avatarUrl,
@@ -58,16 +64,16 @@ export class ShadowUserSyncService {
           nombre: user.nombre,
           expiresAt: Date.now() + SHADOW_SYNC_CACHE_TTL_MS,
         };
-        this.cache.set(cleanEmail, entry);
+        this.cache.set(cacheKey, entry);
         return entry;
       })
       .finally(() => {
-        if (this.inFlight.get(cleanEmail) === syncPromise) {
-          this.inFlight.delete(cleanEmail);
+        if (this.inFlight.get(cacheKey) === syncPromise) {
+          this.inFlight.delete(cacheKey);
         }
       });
 
-    this.inFlight.set(cleanEmail, syncPromise);
+    this.inFlight.set(cacheKey, syncPromise);
     const resolved = await syncPromise;
     return {
       id: resolved.id,

@@ -10,6 +10,7 @@ import { FloorplanLoader } from "@/infrastructure/floorplan/FloorplanLoader";
 import {
   saveProjectToStorage,
   saveRemoteProjectIdToStorage,
+  saveRemoteProjectVersionToStorage,
 } from "@/presentation/hooks/useProjectStorage";
 import { Canvas2DViewportHandle } from "@/presentation/components/Canvas2DViewport";
 
@@ -26,6 +27,7 @@ export interface UseFloorplanImportOptions {
     clearHistory?: boolean
   ) => void;
   setSavedProjectId: (id: string | null) => void;
+  setSavedProjectVersion: (version: number | null) => void;
   setIsProjectStarted: (started: boolean) => void;
   setIsStartupModalOpen: (open: boolean) => void;
   canvas2dRef: React.RefObject<Canvas2DViewportHandle | null>;
@@ -38,6 +40,7 @@ export function useFloorplanImport({
   applyMutation,
   onLoadScene,
   setSavedProjectId,
+  setSavedProjectVersion,
   setIsProjectStarted,
   setIsStartupModalOpen,
   canvas2dRef,
@@ -101,7 +104,9 @@ export function useFloorplanImport({
       const clean = createEmptyProject(authorName);
       onLoadScene(clean, null, true);
       setSavedProjectId(null);
+      setSavedProjectVersion(null);
       saveRemoteProjectIdToStorage(userId, null);
+      saveRemoteProjectVersionToStorage(userId, null);
       setIsProjectStarted(true);
       setIsStartupModalOpen(false);
       saveProjectToStorage(userId, clean, null, false);
@@ -112,6 +117,7 @@ export function useFloorplanImport({
       authorName,
       onLoadScene,
       setSavedProjectId,
+      setSavedProjectVersion,
       setIsProjectStarted,
       setIsStartupModalOpen,
       handleImportFloorplanFile,

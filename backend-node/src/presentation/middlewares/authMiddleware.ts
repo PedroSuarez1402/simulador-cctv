@@ -67,6 +67,7 @@ export async function requireAuth(
     const claims = await jwtVerifier.verifyAccessToken(token);
     const access = await permissionResolver.resolveAccess(claims, token);
     const localUser = await shadowUserSync.resolveLocalUser({
+      coreUserId: claims.sub,
       email: claims.email,
       fullName: access.fullName,
       avatarUrl: access.avatarUrl,

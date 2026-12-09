@@ -1,12 +1,16 @@
 /**
  * Capa de Presentación: Controlador de Proyectos CCTV.
- * Gestiona endpoints CRUD autenticados y aislados por propietario (user_id) en MySQL.
+ * Gestiona endpoints CRUD autenticados, aislamiento SaaS (404 uniforme),
+ * bloqueo optimista (409 VERSION_CONFLICT), duplicación y URLs públicas de planos.
  */
-import { Response } from "express";
+import { Request, Response } from "express";
 import {
   CctvSimulationFacade,
   ProjectAccessError,
+  ProjectVersionConflictError,
 } from "../../application/facades/CctvSimulationFacade";
+import { CctvProject } from "../../domain/entities/ProjectModel";
+import { FloorplanValidationError } from "../../infrastructure/storage/FloorplanStorageAdapter";
 import { AuthenticatedRequest } from "../middlewares/authMiddleware";
 
 export class ProjectController {
@@ -22,10 +26,56 @@ export class ProjectController {
     return req.user.id;
   }
 
+  private parseExpectedVersion(raw: unknown): { ok: true; value?: number } | { ok: false } {
+    if (raw === undefined || raw === null) {
+      return { ok: true, value: undefined };
+    }
+    if (typeof raw === "number") {
+      return Number.isInteger(raw) && raw >= 1 ? { ok: true, value: raw } : { ok: false };
+    }
+    if (typeof raw === "string" && /^\d+$/.test(raw.trim())) {
+      const parsed = Number(raw.trim());
+      return Number.isInteger(parsed) && parsed >= 1
+        ? { ok: true, value: parsed }
+        : { ok: false };
+    }
+    return { ok: false };
+  }
+
+  private toPublicProjectResponse(project: CctvProject, req: Request): CctvProject {
+    const rawUrl = project.floorPlan?.dataUrl;
+    if (typeof rawUrl === "string" && rawUrl.startsWith("/uploads/floorplans/")) {
+      const host = req.get("host") || "127.0.0.1:4000";
+      return {
+        ...project,
+        floorPlan: {
+          ...project.floorPlan,
+          dataUrl: `${req.protocol}://${host}${rawUrl}`,
+        },
+      };
+    }
+    return project;
+  }
+
   private handleControllerError(action: string, res: Response, err: unknown): void {
+    if (err instanceof ProjectVersionConflictError) {
+      console.warn(`[ProjectController.${action}] HTTP 409: ${err.message}`);
+      res.status(409).json({
+        error: err.message,
+        code: err.code,
+        currentVersion: err.currentVersion,
+        expectedVersion: err.expectedVersion,
+      });
+      return;
+    }
     if (err instanceof ProjectAccessError) {
       console.warn(`[ProjectController.${action}] HTTP ${err.statusCode}: ${err.message}`);
       res.status(err.statusCode).json({ error: err.message });
+      return;
+    }
+    if (err instanceof FloorplanValidationError) {
+      console.warn(`[ProjectController.${action}] HTTP 400: ${err.message}`);
+      res.status(400).json({ error: err.message });
       return;
     }
     console.error(`[ProjectController.${action}] Error inesperado:`, err);
@@ -52,7 +102,7 @@ export class ProjectController {
 
     try {
       const proj = await this.facade.getProjectForUser(String(req.params.id), userId);
-      res.json({ project: proj });
+      res.json({ project: this.toPublicProjectResponse(proj, req) });
     } catch (err) {
       this.handleControllerError("getById", res, err);
     }
@@ -62,12 +112,21 @@ export class ProjectController {
     const userId = this.resolveAuthenticatedUserId(req, res);
     if (userId === null) return;
 
+    const parsedVersion = this.parseExpectedVersion(req.body?.expectedVersion);
+    if (!parsedVersion.ok) {
+      res.status(400).json({ error: "expectedVersion debe ser un entero positivo (>= 1)." });
+      return;
+    }
+
     try {
-      const saved = await this.facade.saveProjectForUser(req.body, userId, false);
+      const saved = await this.facade.saveProjectForUser(req.body, userId, {
+        isUpdate: false,
+        expectedVersion: parsedVersion.value,
+      });
       console.log(
-        `[ProjectController.create] Proyecto persistido en MySQL: id=${saved.id}, userId=${userId}, autor="${saved.author}", nombre="${saved.name}", cámaras=${saved.cameras.length}, muros=${saved.walls.length}, objetos=${saved.objects.length}`
+        `[ProjectController.create] Proyecto persistido en MySQL: id=${saved.id}, v=${saved.version}, userId=${userId}, nombre="${saved.name}"`
       );
-      res.status(201).json({ project: saved });
+      res.status(201).json({ project: this.toPublicProjectResponse(saved, req) });
     } catch (err) {
       this.handleControllerError("create", res, err);
     }
@@ -77,19 +136,45 @@ export class ProjectController {
     const userId = this.resolveAuthenticatedUserId(req, res);
     if (userId === null) return;
 
+    const parsedVersion = this.parseExpectedVersion(req.body?.expectedVersion);
+    if (!parsedVersion.ok) {
+      res.status(400).json({ error: "expectedVersion debe ser un entero positivo (>= 1)." });
+      return;
+    }
+
     try {
       const projectId = String(req.params.id);
       const saved = await this.facade.saveProjectForUser(
         { ...req.body, id: projectId },
         userId,
-        true
+        { isUpdate: true, expectedVersion: parsedVersion.value }
       );
       console.log(
-        `[ProjectController.update] Proyecto actualizado en MySQL: id=${saved.id}, userId=${userId}, nombre="${saved.name}", cámaras=${saved.cameras.length}, muros=${saved.walls.length}, objetos=${saved.objects.length}`
+        `[ProjectController.update] Proyecto actualizado en MySQL: id=${saved.id}, v=${saved.version}, userId=${userId}, nombre="${saved.name}"`
       );
-      res.json({ project: saved });
+      res.json({ project: this.toPublicProjectResponse(saved, req) });
     } catch (err) {
       this.handleControllerError("update", res, err);
+    }
+  };
+
+  public duplicate = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const userId = this.resolveAuthenticatedUserId(req, res);
+    if (userId === null) return;
+
+    try {
+      const customName = typeof req.body?.name === "string" ? req.body.name : undefined;
+      const duplicated = await this.facade.duplicateProjectForUser(
+        String(req.params.id),
+        userId,
+        customName
+      );
+      console.log(
+        `[ProjectController.duplicate] Proyecto duplicado: source=${req.params.id} -> id=${duplicated.id}, userId=${userId}`
+      );
+      res.status(201).json({ project: this.toPublicProjectResponse(duplicated, req) });
+    } catch (err) {
+      this.handleControllerError("duplicate", res, err);
     }
   };
 
@@ -108,4 +193,3 @@ export class ProjectController {
     }
   };
 }
-

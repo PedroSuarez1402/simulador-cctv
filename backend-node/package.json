@@ -16,7 +16,9 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "optimize:glbs": "tsx src/scripts/optimizeExistingGlbs.ts",
-    "migrate:users-core": "tsx src/scripts/migrateUsersToAnsCore.ts"
+    "migrate:users-core": "tsx src/scripts/migrateUsersToAnsCore.ts",
+    "migrate:floorplans": "tsx src/scripts/migrateFloorplansToDisk.ts",
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

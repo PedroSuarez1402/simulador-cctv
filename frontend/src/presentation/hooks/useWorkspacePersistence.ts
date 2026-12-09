@@ -8,15 +8,17 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CameraAnalysisResult,
   ProjectSceneState,
+  RemoteCctvProject,
 } from "@/domain/types";
 import { resolveCameraCategory } from "@/domain/optics/CameraMetadataResolver";
-import { normalizeGlobalOffset3D } from "@/domain/geometry/SceneTransform3D";
 import { createEmptyProject, createInitialDemoProject } from "@/domain/demo/DemoProjectFactory";
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
+import { mapRemoteProjectToSceneState } from "@/infrastructure/api/ProjectApiClient";
 import {
   loadSavedProjectFromStorage,
   saveProjectToStorage,
   saveRemoteProjectIdToStorage,
+  saveRemoteProjectVersionToStorage,
   saveUnsavedChangesFlag,
   useProjectStorage,
 } from "@/presentation/hooks/useProjectStorage";
@@ -80,6 +82,7 @@ export function useWorkspacePersistence({
   const [isProjectStarted, setIsProjectStarted] = useState(false);
   const [savedProjectAvailable, setSavedProjectAvailable] = useState<ProjectSceneState | null>(null);
   const [savedProjectId, setSavedProjectId] = useState<string | null>(null);
+  const [savedProjectVersion, setSavedProjectVersion] = useState<number | null>(null);
 
   const [backendHealth, setBackendHealth] = useState({ nodeOnline: false, pythonOnline: false });
   const [backendAnalyses, setBackendAnalyses] = useState<Record<string, CameraAnalysisResult> | null>(null);
@@ -103,8 +106,6 @@ export function useWorkspacePersistence({
     setBackendAnalyses,
   });
 
-  // Para cámaras Fisheye preservamos siempre la geometría circular 360° / semicircular 180°
-  // calculada en cliente con catálogo resuelto, evitando que el modelo pinhole del backend la sobrescriba.
   const activeAnalyses = useMemo(() => {
     if (!backendAnalyses) return clientAnalyses;
     const merged: Record<string, CameraAnalysisResult> = { ...backendAnalyses };
@@ -125,6 +126,7 @@ export function useWorkspacePersistence({
     applyMutation,
     onLoadScene,
     setSavedProjectId,
+    setSavedProjectVersion,
     setIsProjectStarted,
     setIsStartupModalOpen,
     canvas2dRef,
@@ -135,7 +137,9 @@ export function useWorkspacePersistence({
     const clean = createEmptyProject(resolvedAuthor);
     onLoadScene(clean, null, true);
     setSavedProjectId(null);
+    setSavedProjectVersion(null);
     saveRemoteProjectIdToStorage(userId, null);
+    saveRemoteProjectVersionToStorage(userId, null);
     setHasUnsavedChanges(false);
     setIsProjectStarted(true);
     setIsStartupModalOpen(false);
@@ -148,7 +152,9 @@ export function useWorkspacePersistence({
     const demo = createInitialDemoProject(resolvedAuthor);
     onLoadScene(demo, "cam-01", true);
     setSavedProjectId(null);
+    setSavedProjectVersion(null);
     saveRemoteProjectIdToStorage(userId, null);
+    saveRemoteProjectVersionToStorage(userId, null);
     setHasUnsavedChanges(false);
     setIsProjectStarted(true);
     setIsStartupModalOpen(false);
@@ -166,6 +172,7 @@ export function useWorkspacePersistence({
       const camId = stored.activePovCameraId ?? synced.cameras[0]?.id ?? null;
       onLoadScene(synced, camId, false);
       setSavedProjectId(stored.savedProjectId);
+      setSavedProjectVersion(stored.savedProjectVersion);
       setHasUnsavedChanges(stored.hasUnsavedChanges);
       setIsProjectStarted(true);
       setIsStartupModalOpen(false);
@@ -174,6 +181,36 @@ export function useWorkspacePersistence({
     }
   }, [userId, resolvedAuthor, onLoadScene, setHasUnsavedChanges, notifyToast, canvas2dRef]);
 
+  const handleOpenSavedProjectFromServer = useCallback(
+    async (projectId: string): Promise<boolean> => {
+      try {
+        const remote = await CctvApiFacade.fetchProjectById(projectId);
+        const loadedScene = mapRemoteProjectToSceneState(remote, resolvedAuthor);
+        const remoteVersion = Number(remote.version ?? 1);
+        const firstCamId = loadedScene.cameras[0]?.id ?? null;
+
+        onLoadScene(loadedScene, firstCamId, true);
+        setSavedProjectId(remote.id);
+        setSavedProjectVersion(remoteVersion);
+        saveRemoteProjectIdToStorage(userId, remote.id);
+        saveRemoteProjectVersionToStorage(userId, remoteVersion);
+        setHasUnsavedChanges(false);
+        saveUnsavedChangesFlag(userId, false);
+        setIsProjectStarted(true);
+        setIsStartupModalOpen(false);
+        setIsSavedProjectsModalOpen(false);
+        saveProjectToStorage(userId, loadedScene, firstCamId, false);
+        notifyToast(`Proyecto '${loadedScene.projectName}' (v${remoteVersion}) cargado desde MySQL.`);
+        setTimeout(() => canvas2dRef.current?.fitToScreen(), 80);
+        return true;
+      } catch (err) {
+        notifyToast(`Error al abrir proyecto: ${err instanceof Error ? err.message : String(err)}`);
+        return false;
+      }
+    },
+    [userId, resolvedAuthor, onLoadScene, setHasUnsavedChanges, notifyToast, canvas2dRef]
+  );
+
   const serverActions = useProjectServerActions({
     userId,
     resolvedAuthor,
@@ -181,12 +218,15 @@ export function useWorkspacePersistence({
     setScene,
     savedProjectId,
     setSavedProjectId,
+    savedProjectVersion,
+    setSavedProjectVersion,
     hasUnsavedChanges,
     setHasUnsavedChanges,
     setIsProjectStarted,
     setIsStartupModalOpen,
     setIsSavedProjectsModalOpen,
     onSelectDemoProjectImmediate: handleSelectDemoProject,
+    onReloadProjectFromServer: handleOpenSavedProjectFromServer,
     catalog: catalogHooks.catalog,
     objectsCatalog: catalogHooks.sceneObjectsCatalog,
     activeAnalyses,
@@ -213,6 +253,17 @@ export function useWorkspacePersistence({
 
   useEffect(() => {
     setMounted(true);
+    if (!userId) {
+      setSavedProjectAvailable(null);
+      setSavedProjectId(null);
+      setSavedProjectVersion(null);
+      setIsProjectStarted(false);
+      setIsStartupModalOpen(true);
+      onLoadScene(createEmptyProject(resolvedAuthor), null, true);
+      setHasUnsavedChanges(false);
+      return;
+    }
+
     const stored = loadSavedProjectFromStorage(userId);
     if (stored.hasStarted && stored.scene) {
       const synced = isPlaceholderAuthor(stored.scene.author)
@@ -220,12 +271,15 @@ export function useWorkspacePersistence({
         : stored.scene;
       onLoadScene(synced, stored.activePovCameraId ?? synced.cameras[0]?.id ?? null, false);
       setSavedProjectId(stored.savedProjectId);
+      setSavedProjectVersion(stored.savedProjectVersion);
       setHasUnsavedChanges(stored.hasUnsavedChanges);
       setIsProjectStarted(true);
       setIsStartupModalOpen(false);
     } else {
       setSavedProjectAvailable(stored.scene);
       setSavedProjectId(null);
+      setSavedProjectVersion(null);
+      setIsProjectStarted(false);
       setIsStartupModalOpen(true);
       onLoadScene(createEmptyProject(resolvedAuthor), null, true);
       setHasUnsavedChanges(false);
@@ -259,48 +313,6 @@ export function useWorkspacePersistence({
     return () => clearTimeout(timer);
   }, [mounted, backendHealth.pythonOnline, scene.cameras, scene.walls, scene.objects]);
 
-  const handleOpenSavedProjectFromServer = useCallback(
-    async (projectId: string): Promise<boolean> => {
-      try {
-        const remote = await CctvApiFacade.fetchProjectById(projectId);
-        const loadedScene: ProjectSceneState = {
-          projectName: remote.name || "Proyecto CCTV",
-          author: isPlaceholderAuthor(remote.author) ? resolvedAuthor : remote.author,
-          organization: remote.organization || "Grupo ANS",
-          notes: remote.notes || "",
-          floorPlan: {
-            name: remote.floorPlan?.name ?? "Plano Base",
-            dataUrl: remote.floorPlan?.dataUrl ?? null,
-            widthPx: remote.floorPlan?.widthPx || 1200,
-            heightPx: remote.floorPlan?.heightPx || 750,
-            scalePxPerMeter: remote.floorPlan?.scalePxPerMeter || 25,
-          },
-          globalOffset3D: normalizeGlobalOffset3D(remote.globalOffset3D),
-          cameras: Array.isArray(remote.cameras) ? remote.cameras : [],
-          walls: Array.isArray(remote.walls) ? remote.walls : [],
-          objects: Array.isArray(remote.objects) ? remote.objects : [],
-        };
-        const firstCamId = loadedScene.cameras[0]?.id ?? null;
-        onLoadScene(loadedScene, firstCamId, true);
-        setSavedProjectId(remote.id);
-        saveRemoteProjectIdToStorage(userId, remote.id);
-        setHasUnsavedChanges(false);
-        saveUnsavedChangesFlag(userId, false);
-        setIsProjectStarted(true);
-        setIsStartupModalOpen(false);
-        setIsSavedProjectsModalOpen(false);
-        saveProjectToStorage(userId, loadedScene, firstCamId, false);
-        notifyToast(`Proyecto '${loadedScene.projectName}' cargado desde MySQL.`);
-        setTimeout(() => canvas2dRef.current?.fitToScreen(), 80);
-        return true;
-      } catch (err) {
-        notifyToast(`Error al abrir proyecto: ${err instanceof Error ? err.message : String(err)}`);
-        return false;
-      }
-    },
-    [userId, resolvedAuthor, onLoadScene, setHasUnsavedChanges, notifyToast, canvas2dRef]
-  );
-
   return {
     ...catalogHooks,
     ...floorplanHooks,
@@ -318,6 +330,7 @@ export function useWorkspacePersistence({
     setIsProjectStarted,
     savedProjectAvailable,
     savedProjectId,
+    savedProjectVersion,
     hasUnsavedChanges,
     backendHealth,
     backendAnalyses,
@@ -345,9 +358,14 @@ export function useWorkspacePersistence({
     handleSavedProjectDeleted: (deletedProjectId: string) => {
       if (savedProjectId === deletedProjectId) {
         setSavedProjectId(null);
+        setSavedProjectVersion(null);
         saveRemoteProjectIdToStorage(userId, null);
+        saveRemoteProjectVersionToStorage(userId, null);
       }
       notifyToast("Proyecto eliminado correctamente del servidor.");
+    },
+    handleSavedProjectDuplicated: (duplicated: RemoteCctvProject) => {
+      notifyToast(`Proyecto duplicado como '${duplicated.name}' (v${duplicated.version ?? 1}).`);
     },
     handleSelectCleanProject,
     handleSelectDemoProject,

@@ -2,25 +2,15 @@
 
 /**
  * Capa de Presentación - Layout: SavedProjectsModal
- * Responsabilidad Única (SRP): Listar, buscar, abrir y eliminar los proyectos CCTV
+ * Responsabilidad Única (SRP): Listar, buscar, abrir, duplicar y eliminar los proyectos CCTV
  * persistidos en MySQL pertenecientes exclusivamente al usuario autenticado.
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  AlertCircle,
-  Box,
-  CalendarClock,
-  Camera,
-  FolderOpen,
-  Layers,
-  RefreshCw,
-  Search,
-  Trash2,
-  X,
-} from "lucide-react";
-import { SavedProjectSummary } from "@/domain/types";
+import { AlertCircle, FolderOpen, RefreshCw, Search, X } from "lucide-react";
+import { RemoteCctvProject, SavedProjectSummary } from "@/domain/types";
 import { CctvApiFacade } from "@/infrastructure/api/CctvApiFacade";
 import { Button, Input } from "@/presentation/components/ui";
+import { SavedProjectRowCard } from "./SavedProjectRowCard";
 
 export interface SavedProjectsModalProps {
   isOpen: boolean;
@@ -28,19 +18,7 @@ export interface SavedProjectsModalProps {
   onClose: () => void;
   onOpenProject: (projectId: string) => Promise<boolean>;
   onProjectDeleted?: (projectId: string) => void;
-}
-
-function formatDateTime(isoString: string): string {
-  try {
-    const date = new Date(isoString);
-    if (Number.isNaN(date.getTime())) return isoString;
-    return new Intl.DateTimeFormat("es-CO", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(date);
-  } catch {
-    return isoString;
-  }
+  onProjectDuplicated?: (duplicated: RemoteCctvProject) => void;
 }
 
 export const SavedProjectsModal: React.FC<SavedProjectsModalProps> = ({
@@ -49,12 +27,14 @@ export const SavedProjectsModal: React.FC<SavedProjectsModalProps> = ({
   onClose,
   onOpenProject,
   onProjectDeleted,
+  onProjectDuplicated,
 }) => {
   const [projects, setProjects] = useState<SavedProjectSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -78,12 +58,13 @@ export const SavedProjectsModal: React.FC<SavedProjectsModalProps> = ({
     setSearchQuery("");
     setConfirmDeleteId(null);
     setOpeningId(null);
+    setDuplicatingId(null);
     setDeletingId(null);
     void loadProjects();
   }, [isOpen, loadProjects]);
 
   useEffect(() => {
-    if (!isOpen || openingId !== null || deletingId !== null) return;
+    if (!isOpen || openingId !== null || duplicatingId !== null || deletingId !== null) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -92,7 +73,7 @@ export const SavedProjectsModal: React.FC<SavedProjectsModalProps> = ({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, openingId, deletingId, onClose]);
+  }, [isOpen, openingId, duplicatingId, deletingId, onClose]);
 
   const filteredProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -122,6 +103,23 @@ export const SavedProjectsModal: React.FC<SavedProjectsModalProps> = ({
     }
   };
 
+  const handleDuplicateClick = async (project: SavedProjectSummary) => {
+    setDuplicatingId(project.id);
+    setConfirmDeleteId(null);
+    setErrorMessage(null);
+    try {
+      const duplicated = await CctvApiFacade.duplicateProjectOnServer(project.id);
+      await loadProjects();
+      onProjectDuplicated?.(duplicated);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "No se pudo duplicar el proyecto."
+      );
+    } finally {
+      setDuplicatingId(null);
+    }
+  };
+
   const handleConfirmDelete = async (projectId: string) => {
     setDeletingId(projectId);
     setErrorMessage(null);
@@ -141,7 +139,7 @@ export const SavedProjectsModal: React.FC<SavedProjectsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isBusy = openingId !== null || deletingId !== null;
+  const isBusy = openingId !== null || duplicatingId !== null || deletingId !== null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-fadeIn">
@@ -199,7 +197,7 @@ export const SavedProjectsModal: React.FC<SavedProjectsModalProps> = ({
           </div>
         </div>
 
-        {/* Barra de búsqueda fija cuando hay proyectos */}
+        {/* Barra de búsqueda */}
         {projects.length > 0 && (
           <div className="shrink-0 border-b border-slate-100 bg-slate-50/70 px-6 py-2.5">
             <Input
@@ -259,114 +257,23 @@ export const SavedProjectsModal: React.FC<SavedProjectsModalProps> = ({
             </div>
           ) : (
             <div className="flex flex-col gap-2.5">
-              {filteredProjects.map((project) => {
-                const isActive = project.id === activeProjectId;
-                const isConfirmingDelete = confirmDeleteId === project.id;
-                const isOpeningThis = openingId === project.id;
-                const isDeletingThis = deletingId === project.id;
-
-                return (
-                  <div
-                    key={project.id}
-                    className={`rounded-xl border p-3.5 transition ${
-                      isActive
-                        ? "border-[#005BAA]/40 bg-sky-50/40"
-                        : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50"
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm font-bold text-slate-900 truncate">
-                            {project.name}
-                          </h3>
-                          {isActive && (
-                            <span className="rounded-full bg-sky-100 border border-sky-200 px-2 py-0.5 text-[10px] font-semibold text-[#005BAA]">
-                              Proyecto activo
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                          <span className="inline-flex items-center gap-1 font-mono">
-                            <CalendarClock className="h-3 w-3 text-slate-400" />
-                            {formatDateTime(project.updatedAt)}
-                          </span>
-                          {project.floorPlanName && (
-                            <span className="truncate max-w-[240px]" title={project.floorPlanName}>
-                              Plano: <strong className="font-medium text-slate-700">{project.floorPlanName}</strong>
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-mono text-slate-600">
-                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5">
-                            <Camera className="h-3 w-3 text-[#005BAA]" />
-                            {project.cameraCount} cámara{project.cameraCount === 1 ? "" : "s"}
-                          </span>
-                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5">
-                            <Layers className="h-3 w-3 text-amber-600" />
-                            {project.wallCount} muro{project.wallCount === 1 ? "" : "s"}
-                          </span>
-                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5">
-                            <Box className="h-3 w-3 text-emerald-600" />
-                            {project.objectCount} obj. 3D
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0 self-center">
-                        {isConfirmingDelete ? (
-                          <>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="xs"
-                              disabled={isDeletingThis}
-                              onClick={() => setConfirmDeleteId(null)}
-                            >
-                              Cancelar
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="danger"
-                              size="xs"
-                              isLoading={isDeletingThis}
-                              onClick={() => void handleConfirmDelete(project.id)}
-                              icon={<Trash2 className="h-3.5 w-3.5" />}
-                            >
-                              {isDeletingThis ? "Eliminando..." : "Confirmar"}
-                            </Button>
-                          </>
-                        ) : (
-                          <>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              disabled={isBusy}
-                              onClick={() => setConfirmDeleteId(project.id)}
-                              icon={<Trash2 className="h-4 w-4 text-rose-600" />}
-                              title="Eliminar proyecto del servidor"
-                            />
-                            <Button
-                              type="button"
-                              variant="primary"
-                              size="sm"
-                              disabled={isBusy && !isOpeningThis}
-                              isLoading={isOpeningThis}
-                              onClick={() => void handleOpenClick(project.id)}
-                              icon={<FolderOpen className="h-3.5 w-3.5" />}
-                            >
-                              {isOpeningThis ? "Abriendo..." : "Abrir"}
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+              {filteredProjects.map((project) => (
+                <SavedProjectRowCard
+                  key={project.id}
+                  project={project}
+                  isActive={project.id === activeProjectId}
+                  isBusy={isBusy}
+                  isConfirmingDelete={confirmDeleteId === project.id}
+                  isOpeningThis={openingId === project.id}
+                  isDuplicatingThis={duplicatingId === project.id}
+                  isDeletingThis={deletingId === project.id}
+                  onOpen={(id) => void handleOpenClick(id)}
+                  onDuplicate={(proj) => void handleDuplicateClick(proj)}
+                  onRequestDelete={setConfirmDeleteId}
+                  onCancelDelete={() => setConfirmDeleteId(null)}
+                  onConfirmDelete={(id) => void handleConfirmDelete(id)}
+                />
+              ))}
             </div>
           )}
         </div>
@@ -374,7 +281,7 @@ export const SavedProjectsModal: React.FC<SavedProjectsModalProps> = ({
         {/* Pie fijo */}
         <div className="flex shrink-0 items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-3 text-xs">
           <span className="text-[11px] text-slate-500">
-            Al abrir un proyecto, los futuros guardados actualizarán ese mismo registro.
+            Puedes abrir o duplicar un proyecto para crear variantes independientes.
           </span>
           <Button
             type="button"

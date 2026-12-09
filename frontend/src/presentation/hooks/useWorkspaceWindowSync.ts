@@ -52,6 +52,7 @@ export function useWorkspaceWindowSync({
 
   // Suscripción a comandos entrantes desde la ventana desacoplada
   useEffect(() => {
+    if (!userId) return;
     return crossWindowSyncBus.subscribe((msg) => {
       switch (msg.type) {
         case "REQUEST_SYNC": {
@@ -95,11 +96,11 @@ export function useWorkspaceWindowSync({
           break;
       }
     });
-  }, [onResetGlobalOffset3D, onUpdateGlobalOffset3D, setActivePovCameraId]);
+  }, [userId, onResetGlobalOffset3D, onUpdateGlobalOffset3D, setActivePovCameraId]);
 
   // Emitir estado actualizado hacia la ventana desacoplada cuando haya cambios locales
   useEffect(() => {
-    if (!isComponentDetached) return;
+    if (!userId || !isComponentDetached) return;
     if (crossWindowSyncBus.isSyncingFromRemote) return;
 
     crossWindowSyncBus.publish({

@@ -2,6 +2,7 @@ import "dotenv/config";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { NextFunction, Request, Response } from "express";
+import { FloorplanStorageAdapter } from "./infrastructure/storage/FloorplanStorageAdapter";
 import { GlbAssetStorageAdapter } from "./infrastructure/storage/GlbAssetStorageAdapter";
 import { ThumbnailStorageAdapter } from "./infrastructure/storage/ThumbnailStorageAdapter";
 import { closeCoreAuthResources } from "./presentation/middlewares/authMiddleware";
@@ -56,6 +57,7 @@ function attachCommonMiddlewares(app: express.Express): void {
       setHeaders: (res) => {
         res.setHeader("Content-Type", "model/gltf-binary");
         res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+        res.setHeader("Vary", "Origin");
       },
     })
   );
@@ -67,6 +69,19 @@ function attachCommonMiddlewares(app: express.Express): void {
       immutable: true,
       setHeaders: (res) => {
         res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+        res.setHeader("Vary", "Origin");
+      },
+    })
+  );
+  // Servicio estático de planos arquitectónicos 2D (.png / .jpg / .webp) externalizados desde MySQL
+  app.use(
+    "/uploads/floorplans",
+    express.static(FloorplanStorageAdapter.getUploadsDir(), {
+      maxAge: "30d",
+      immutable: true,
+      setHeaders: (res) => {
+        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+        res.setHeader("Vary", "Origin");
       },
     })
   );
