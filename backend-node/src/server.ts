@@ -12,8 +12,10 @@ function getAllowedCorsOrigins(): string[] {
   const defaults = [
     "http://localhost:3000",
     "http://localhost:3100",
+    "http://localhost:8080",
     "http://127.0.0.1:3000",
     "http://127.0.0.1:3100",
+    "http://127.0.0.1:8080",
   ];
   const extras = [
     process.env.CORS_ORIGINS || "",
@@ -29,6 +31,7 @@ function getAllowedCorsOrigins(): string[] {
 }
 
 function attachCommonMiddlewares(app: express.Express): void {
+  app.set("trust proxy", 1);
   const allowedOrigins = getAllowedCorsOrigins();
   app.use(
     cors({

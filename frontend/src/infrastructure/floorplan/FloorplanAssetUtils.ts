@@ -8,7 +8,7 @@ export function getBackendPublicOrigin(): string {
   const apiBase =
     process.env.NEXT_PUBLIC_NODE_API_URL?.replace(/\/+$/, "") ||
     "http://localhost:4000/api";
-  return apiBase.replace(/\/api$/i, "");
+  return apiBase.replace(/\/api(?:\/cctv)?$/i, "");
 }
 
 export function resolveFloorplanAssetUrl(rawUrl?: string | null): string | null {

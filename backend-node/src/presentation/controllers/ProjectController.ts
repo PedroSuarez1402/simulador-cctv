@@ -12,6 +12,7 @@ import {
 import { CctvProject } from "../../domain/entities/ProjectModel";
 import { FloorplanValidationError } from "../../infrastructure/storage/FloorplanStorageAdapter";
 import { AuthenticatedRequest } from "../middlewares/authMiddleware";
+import { resolvePublicUploadUrl } from "../utils/publicUploadUrl";
 
 export class ProjectController {
   constructor(private readonly facade: CctvSimulationFacade) {}
@@ -44,17 +45,24 @@ export class ProjectController {
 
   private toPublicProjectResponse(project: CctvProject, req: Request): CctvProject {
     const rawUrl = project.floorPlan?.dataUrl;
-    if (typeof rawUrl === "string" && rawUrl.startsWith("/uploads/floorplans/")) {
-      const host = req.get("host") || "127.0.0.1:4000";
-      return {
-        ...project,
-        floorPlan: {
-          ...project.floorPlan,
-          dataUrl: `${req.protocol}://${host}${rawUrl}`,
-        },
-      };
-    }
-    return project;
+    const normalizedFloorPlanUrl = resolvePublicUploadUrl(rawUrl, req) ?? null;
+    const normalizedObjects = Array.isArray(project.objects)
+      ? project.objects.map((obj) => ({
+          ...obj,
+          glbUrl: resolvePublicUploadUrl(obj.glbUrl, req),
+        }))
+      : project.objects;
+
+    return {
+      ...project,
+      floorPlan: project.floorPlan
+        ? {
+            ...project.floorPlan,
+            dataUrl: normalizedFloorPlanUrl,
+          }
+        : project.floorPlan,
+      objects: normalizedObjects,
+    };
   }
 
   private handleControllerError(action: string, res: Response, err: unknown): void {

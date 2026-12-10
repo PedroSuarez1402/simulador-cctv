@@ -12,6 +12,7 @@ import { GlbAssetStorageAdapter } from "../../infrastructure/storage/GlbAssetSto
 import { GlbOptimizationAdapter } from "../../infrastructure/storage/GlbOptimizationAdapter";
 import { ThumbnailStorageAdapter } from "../../infrastructure/storage/ThumbnailStorageAdapter";
 import { AuthenticatedRequest } from "../middlewares/authMiddleware";
+import { resolvePublicUploadUrl } from "../utils/publicUploadUrl";
 
 export const catalogSchema = z.object({
   id: z.string().optional(),
@@ -219,9 +220,19 @@ export class CatalogController {
 
   // --- Catálogo Global de Objetos 3D (.glb) ---
 
-  public listObjects = async (_req: Request, res: Response): Promise<void> => {
+  private toPublicSceneObject<
+    T extends { glbUrl: string; thumbnailUrl?: string | null },
+  >(item: T, req: Request): T {
+    return {
+      ...item,
+      glbUrl: resolvePublicUploadUrl(item.glbUrl, req),
+      thumbnailUrl: resolvePublicUploadUrl(item.thumbnailUrl ?? null, req) ?? null,
+    };
+  }
+
+  public listObjects = async (req: Request, res: Response): Promise<void> => {
     const items = await this.facade.listSceneObjectCatalog();
-    res.json({ items });
+    res.json({ items: items.map((item) => this.toPublicSceneObject(item, req)) });
   };
 
   public uploadObjectGlb = async (req: Request, res: Response): Promise<void> => {
@@ -313,7 +324,10 @@ export class CatalogController {
         res.status(404).json({ error: "Objeto 3D no encontrado en el catálogo" });
         return;
       }
-      res.json(result);
+      res.json({
+        item: this.toPublicSceneObject(result.item, req),
+        thumbnailUrl: resolvePublicUploadUrl(result.thumbnailUrl, req),
+      });
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : "Error guardando miniatura del objeto.",
@@ -331,7 +345,7 @@ export class CatalogController {
       return;
     }
     const item = await this.facade.saveSceneObjectCatalogItem(parsed.data, extractActor(req));
-    res.status(201).json({ item });
+    res.status(201).json({ item: this.toPublicSceneObject(item, req) });
   };
 
   public updateObject = async (req: Request, res: Response): Promise<void> => {
@@ -347,7 +361,7 @@ export class CatalogController {
       return;
     }
     const item = await this.facade.saveSceneObjectCatalogItem(parsed.data, extractActor(req));
-    res.json({ item });
+    res.json({ item: this.toPublicSceneObject(item, req) });
   };
 
   public deleteObject = async (req: Request, res: Response): Promise<void> => {
